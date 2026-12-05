@@ -465,6 +465,67 @@ def _select_launch_client(
     )
 
 
+def _wayland_rail_app_ids() -> str:
+    """Map RAIL identities to installed desktop IDs and optional local raster icons."""
+    from pathlib import PureWindowsPath
+
+    from winpodx.core.app import list_available_apps
+    from winpodx.desktop.entry import _png_dimensions
+    from winpodx.utils.paths import applications_dir
+
+    desktop_dir = applications_dir()
+    ids: dict[str, str] = {}
+    icons: dict[str, str] = {}
+    ascii_lower = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+    ambiguous: set[str] = set()
+    for app in list_available_apps():
+        desktop_id = f"winpodx-{app.name}"
+        if app.hidden or not (desktop_dir / f"{desktop_id}.desktop").is_file():
+            continue
+        aumid = app.launch_uri.strip()
+        exe = PureWindowsPath(app.executable)
+        if _is_valid_aumid(aumid):
+            identities = (aumid,)
+        elif exe.is_absolute() and exe.suffix.lower() == ".exe":
+            identities = (str(exe), exe.name)
+        else:
+            continue
+        icon = Path(app.icon_path)
+        if (
+            icon.is_absolute()
+            and icon.suffix.lower() == ".png"
+            and not any(ord(c) < 32 or ord(c) == 127 for c in str(icon))
+            and not icon.is_symlink()
+            and icon.is_file()
+            and (dims := _png_dimensions(icon)) is not None
+            and max(dims) <= 256
+        ):
+            icons[desktop_id] = str(icon)
+        for identity in identities:
+            if any(ord(c) < 32 or ord(c) == 127 for c in identity):
+                continue
+            key = identity.translate(ascii_lower)
+            if ids.setdefault(key, desktop_id) != desktop_id:
+                ambiguous.add(key)
+
+    # Keep the environment entry below Linux's per-string execve limit, even
+    # when discovery feeds unusually long paths. Include only complete rows.
+    rows: list[str] = []
+    remaining = 64 * 1024
+    for key, desktop_id in ids.items():
+        if key in ambiguous:
+            continue
+        row = f"{key}\t{desktop_id}"
+        if icon_path := icons.get(desktop_id):
+            row += f"\t{icon_path}"
+        row += "\n"
+        size = len(row.encode())
+        if size <= remaining:
+            rows.append(row)
+            remaining -= size
+    return "".join(rows)
+
+
 def _resolve_password(cfg: Config) -> str:
     """Resolve the RDP password from askpass or config."""
     if cfg.rdp.askpass:
@@ -1905,7 +1966,11 @@ def launch_app(
     needs_x11_helpers = is_remoteapp and kind != "sdl-wayland"
     child_env = None
     if kind == "sdl-wayland":
-        child_env = {**os.environ, "SDL_VIDEODRIVER": "wayland"}
+        child_env = {
+            **os.environ,
+            "SDL_VIDEODRIVER": "wayland",
+            "FREERDP_RAIL_APP_ID_MAP": _wayland_rail_app_ids(),
+        }
     elif is_remoteapp and kind in ("xfreerdp", "flatpak"):
         child_env = resolve_x11_environment().env
         if not child_env.get("DISPLAY"):

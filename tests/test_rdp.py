@@ -2024,6 +2024,46 @@ def test_wayland_remoteapp_client_and_layout(
     assert ("/dynamic-resolution" in cmd) == (not app)
 
 
+def test_wayland_rail_app_ids_match_only_installed_unambiguous_launchers(monkeypatch, tmp_path):
+    from base64 import b64decode
+
+    from winpodx.core.app import AppInfo
+    from winpodx.core.rdp import _wayland_rail_app_ids
+
+    icon = tmp_path / "Calculator icon.png"
+    icon.write_bytes(
+        b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwC"
+            "AAAAC0lEQVR42mP8/x8AAwMCAO+jVioAAAAASUVORK5CYII="
+        )
+    )
+    linked = tmp_path / "linked.png"
+    linked.symlink_to(icon)
+    apps = [
+        AppInfo(
+            "calculator",
+            "Calculator",
+            "unused",
+            icon_path=str(icon),
+            launch_uri="Microsoft.Calculator_test!App",
+        ),
+        AppInfo("tool-a", "Tool A", r"C:\VendorA\Tool.exe", icon_path=str(linked)),
+        AppInfo("tool-b", "Tool B", r"C:\VendorB\Tool.exe"),
+        AppInfo("private", "Private", r"C:\private.exe", hidden=True),
+        AppInfo("uninstalled", "Uninstalled", r"C:\uninstalled.exe"),
+    ]
+    monkeypatch.setattr("winpodx.core.app.list_available_apps", lambda: apps)
+    monkeypatch.setattr("winpodx.utils.paths.applications_dir", lambda: tmp_path)
+    for app in apps[:-1]:
+        (tmp_path / f"winpodx-{app.name}.desktop").touch()
+
+    assert {tuple(row.split("\t")) for row in _wayland_rail_app_ids().splitlines()} == {
+        ("microsoft.calculator_test!app", "winpodx-calculator", str(icon)),
+        (r"c:\vendora\tool.exe", "winpodx-tool-a"),
+        (r"c:\vendorb\tool.exe", "winpodx-tool-b"),
+    }
+
+
 def test_find_freerdp_auto_prefers_current_native(monkeypatch):
     from winpodx.core import rdp as rdp_mod
 
