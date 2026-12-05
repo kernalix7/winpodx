@@ -1,0 +1,144 @@
+--- a/client/SDL/SDL3/sdl_rail_window.cpp
++++ b/client/SDL/SDL3/sdl_rail_window.cpp
+@@ -259,7 +259,8 @@
+ 	_gfxPresented = false;
+ 	_needsFullBlit = true;
+ 	_geometryDirty = true;
+-	_parentApplied = false;
++	_profileIconApplied = false;
++	_iconDirty = _profileIcon || !_icon.bgra.empty();
+ 	_fullscreen = false;
+ 	_appliedInsets = { 0, 0, 0, 0 };
+ 	_extentsApplied = { 0, 0, 0, 0 };
+@@ -442,6 +443,8 @@
+ void SdlRailWindow::setOwner(uint64_t ownerId)
+ {
+ 	std::unique_lock lock(_gfxLock);
++	if (_ownerId != ownerId && ownerId == 0)
++		_iconDirty = _iconDirty || !_icon.bgra.empty();
+ 	_ownerId = ownerId;
+ }
+ 
+@@ -887,30 +890,23 @@
+ 		return false;
+ 	}
+ 
+-	/* An app-id reported by Windows wins. Never infer an independent identity
+-	 * for a menu or a window attached to another window. */
+-	if (!_isPopup && !_ownerId && _iconDirty && (_appId.empty() || _appIdFromIcon))
++	/* Late small icons, badges, and theme changes must not ungroup a window
++	 * already mapped to a unique icon. A Windows AppID or owner wins instead. */
++	if ((_ownerId || _isPopup) && _appIdFromIcon)
+ 	{
++		_appId.clear();
++		_appIdFromIcon = false;
++		_appIdDirty = true;
++	}
++	else if (!_ownerId && !_isPopup && _iconDirty && _appId.empty())
++	{
+ 		if (const auto appId = sdl_rail_match_icon(_icon))
+ 		{
+-			if (_appId != *appId)
+-			{
+-				_appId = *appId;
+-				_appIdDirty = true;
+-			}
++			_appId = *appId;
++			_appIdDirty = true;
+ 			_appIdFromIcon = true;
+ 		}
+-		else if (_appIdFromIcon && _appId != SDL_CLIENT_UUID)
+-		{
+-			_appId = SDL_CLIENT_UUID;
+-			_appIdDirty = true;
+-		}
+ 	}
+-	else if ((_ownerId || _isPopup) && _appIdFromIcon && _appId != SDL_CLIENT_UUID)
+-	{
+-		_appId = SDL_CLIENT_UUID;
+-		_appIdDirty = true;
+-	}
+ 
+ 	if (!_win)
+ 	{
+@@ -1069,19 +1065,30 @@
+ 		/* Echo filtering is only tracked for top-level app windows. */
+ 		_geomApplyPending = applied && !_isPopup;
+ 	}
+-	/* Make dialog transient for owner. */
+-	/* Attach only to a shown owner: SDL hides child windows with their parent. */
+-	if (!_isPopup && parent && !_parentApplied &&
+-	    ((SDL_GetWindowFlags(parent) & SDL_WINDOW_HIDDEN) == 0))
++	/* Keep SDL's current transient relation in sync with the RAIL owner.
++	 * Don't latch the first owner: Windows can update or clear it. A remotely
++	 * visible dialog with a hidden owner must still be usable by itself. */
++	if (!_isPopup)
+ 	{
+-		if (SDL_SetWindowParent(_win->window(), parent))
++		auto* local = _win->window();
++		auto* shownOwner =
++		    parent && !(SDL_GetWindowFlags(parent) & SDL_WINDOW_HIDDEN) ? parent : nullptr;
++		if (SDL_GetWindowParent(local) != shownOwner)
+ 		{
+-			_parentApplied = true;
+-			/* Reattached after the owner was shown again: the owner was mapped on top. */
+-			if (((SDL_GetWindowFlags(_win->window()) & SDL_WINDOW_HIDDEN) == 0) &&
+-			    !railPlatformRaiseOwned(_win->window()))
+-				WLog_WARN(TAG, "raising dialog id=0x%08" PRIx32 " failed",
+-				          static_cast<uint32_t>(_id));
++			/* A stale or cyclic owner order must not create a native window cycle. */
++			for (auto* ancestor = shownOwner; ancestor; ancestor = SDL_GetWindowParent(ancestor))
++			{
++				if (ancestor == local)
++				{
++					shownOwner = nullptr;
++					break;
++				}
++			}
++			if (!SDL_SetWindowParent(local, shownOwner))
++				WLog_WARN(TAG, "setting dialog owner id=0x%08" PRIx32 " failed: %s",
++				          static_cast<uint32_t>(_id), SDL_GetError());
++			else if (shownOwner && !(SDL_GetWindowFlags(local) & SDL_WINDOW_HIDDEN))
++				(void)railPlatformRaiseOwned(local);
+ 		}
+ 	}
+ 	if (_titleDirty)
+@@ -1095,7 +1102,7 @@
+ 		/* The app_id can arrive after the window was created, and SDL sets its own on every show:
+ 		 * apply ours again, retrying until the xdg_toplevel exists. */
+ 		if ((_isPopup && !_fullscreen) || !sdl::utils::isWaylandDriver() ||
+-		    sdl_wayland_set_app_id(_win->window(), _appId.c_str()))
++		    sdl_wayland_set_app_id(_win->window(), _appId.empty() ? SDL_CLIENT_UUID : _appId.c_str()))
+ 			_appIdDirty = false;
+ 	}
+ 	if (_iconDirty)
+@@ -1129,19 +1136,7 @@
+ 	/* Defer show until first frame; this runs every reconcile, so skip the call once visible. */
+ 	if (!_minState.rail && _gfxPresented &&
+ 	    (SDL_GetWindowFlags(_win->window()) & SDL_WINDOW_HIDDEN))
+-	{
+-		/* If transient-for owner was closed or hidden, show dialog standalone. */
+-		SDL_Window* owner = _isPopup ? nullptr : SDL_GetWindowParent(_win->window());
+-		if (owner && ((SDL_GetWindowFlags(owner) & SDL_WINDOW_HIDDEN) != 0))
+-		{
+-			if (SDL_SetWindowParent(_win->window(), nullptr))
+-				_parentApplied = false; /* reattach once the owner is shown again */
+-			else
+-				WLog_WARN(TAG, "detaching dialog id=0x%08" PRIx32 " failed: %s",
+-				          static_cast<uint32_t>(_id), SDL_GetError());
+-		}
+ 		SDL_ShowWindow(_win->window());
+-	}
+ 	return true;
+ }
+ 
+--- a/client/SDL/SDL3/sdl_rail_window.hpp
++++ b/client/SDL/SDL3/sdl_rail_window.hpp
+@@ -299,7 +299,6 @@
+ 	bool _popupClassified = false; /* isPopup/_layered frozen after the first (creation) style */
+ 	bool _shadowAnchored = false;  /* a visible popup adjoins this shadow (see setShadowAnchored) */
+ 	bool _frame = false;           /* companion shadow frame */
+-	bool _parentApplied = false;   /* transient-for owner applied (owned non-popup dialogs) */
+ 	StateSync _maxState;           /* maximize sync */
+ 	StateSync _minState;           /* minimize sync */
+ 	std::string _title = "RdpRailWindow";

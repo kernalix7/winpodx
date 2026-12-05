@@ -1,0 +1,424 @@
+--- a/client/SDL/SDL3/sdl_context.cpp
++++ b/client/SDL/SDL3/sdl_context.cpp
+@@ -138,7 +138,10 @@
+ void SdlContext::setMetadata()
+ {
+ 	auto wmclass = freerdp_settings_get_string(_context->settings, FreeRDP_WmClass);
+-	if (!wmclass || (strlen(wmclass) == 0))
++	const auto map = SDL_getenv("FREERDP_RAIL_APP_ID_MAP");
++	/* Do not attribute unknown windows to the app that started the session. */
++	if (!wmclass || !*wmclass || (map && *map &&
++	    freerdp_settings_get_bool(_context->settings, FreeRDP_RemoteApplicationMode)))
+ 		wmclass = SDL_CLIENT_UUID;
+ 
+ 	SDL_SetAppMetadataProperty(SDL_PROP_APP_METADATA_IDENTIFIER_STRING, wmclass);
+@@ -207,6 +210,14 @@
+ 	auto settings = instance->context->settings;
+ 	WINPR_ASSERT(settings);
+ 
++	if (freerdp_settings_get_bool(settings, FreeRDP_RemoteApplicationMode))
++	{
++		const auto flags = freerdp_settings_get_uint32(settings, FreeRDP_RemoteAppFeatureFlags);
++		if (!freerdp_settings_set_uint32(settings, FreeRDP_RemoteAppFeatureFlags,
++		                                flags | TS_RAIL_CLIENTSTATUS_GET_APPID_RESPONSE_EX_SUPPORTED))
++			return FALSE;
++	}
++
+ 	if (!freerdp_settings_set_bool(settings, FreeRDP_CertificateCallbackPreferPEM, TRUE))
+ 		return FALSE;
+ 
+--- a/client/SDL/SDL3/sdl_rail.cpp
++++ b/client/SDL/SDL3/sdl_rail.cpp
+@@ -17,11 +17,16 @@
+  * limitations under the License.
+  */
+ #include <algorithm>
++#include <array>
++#include <map>
++#include <memory>
++#include <string_view>
+ #include <tuple>
+ #include <utility>
+ #include <vector>
+ 
+ #include <winpr/assert.h>
++#include <winpr/custom-crypto.h>
+ #include <winpr/platform.h>
+ #include <winpr/cast.h>
+ #include <winpr/string.h>
+@@ -909,6 +914,7 @@
+ 	rail->custom = this;
+ 	rail->ServerExecuteResult = SdlRail::server_execute_result;
+ 	rail->ServerGetAppIdResponse = SdlRail::server_app_id;
++	rail->ServerGetAppidResponseExtended = SdlRail::server_app_id_extended;
+ 	/* ServerSystemParam not implemented: the server only sends screensaver state here. */
+ 	rail->ServerLocalMoveSize = SdlRail::server_local_move_size;
+ 	rail->ServerMinMaxInfo = SdlRail::server_min_max_info;
+@@ -1008,27 +1014,197 @@
+ 
+ /* --- server callbacks --- */
+ 
+-UINT SdlRail::server_app_id(RailClientContext* context, const RAIL_GET_APPID_RESP_ORDER* response)
++/* Host-supplied mapping: Windows ID<TAB>desktop-entry ID[<TAB>PNG path]<LF>. */
++struct RailAppIdentity
+ {
+-	WINPR_ASSERT(context);
+-	WINPR_ASSERT(response);
+-	auto rail = static_cast<SdlRail*>(context->custom);
+-	if (!rail)
+-		return CHANNEL_RC_OK; /* late order after disconnect */
++	std::string desktopId;
++	std::string png;
++};
+ 
+-	char* appId = ConvertWCharToUtf8Alloc(response->applicationId, nullptr);
++static const auto& rail_app_id_map()
++{
++	static const auto map = [] {
++		std::map<std::string, RailAppIdentity, std::less<>> ids;
++		const auto env = SDL_getenv("FREERDP_RAIL_APP_ID_MAP");
++		if (!env || !sdl::utils::isWaylandDriver())
++			return ids;
++		std::string_view rows(env);
++		while (!rows.empty())
++		{
++			const auto end = rows.find('\n');
++			const auto row = rows.substr(0, end);
++			const auto tab = row.find('\t');
++			if (tab != std::string_view::npos && tab > 0 && tab + 1 < row.size())
++			{
++				const auto value = row.substr(tab + 1);
++				const auto separator = value.find('\t');
++				RailAppIdentity identity{ std::string(value.substr(0, separator)), {} };
++				if (separator != std::string_view::npos)
++					identity.png = value.substr(separator + 1);
++				if (!identity.desktopId.empty())
++					ids.emplace(row.substr(0, tab), std::move(identity));
++			}
++			if (end == std::string_view::npos)
++				break;
++			rows.remove_prefix(end + 1);
++		}
++		return ids;
++	}();
++	return map;
++}
++
++#if SDL_VERSION_ATLEAST(3, 4, 0)
++using IconKey = std::tuple<uint32_t, uint32_t, std::array<BYTE, 32>>;
++
++static std::optional<IconKey> icon_key(uint32_t w, uint32_t h, const uint8_t* bgra, size_t pitch)
++{
++	if (!bgra || w == 0 || h == 0 || w > 256 || h > 256)
++		return {};
++	const std::unique_ptr<WINPR_DIGEST_CTX, decltype(&winpr_Digest_Free)> hash(winpr_Digest_New(),
++	                                                                        winpr_Digest_Free);
++	if (!hash || !winpr_Digest_Init(hash.get(), WINPR_MD_SHA256))
++		return {};
++	std::array<uint8_t, 256 * 4> row;
++	size_t opaque = 0;
++	for (uint32_t y = 0; y < h; ++y)
++	{
++		const auto* pixel = bgra + y * pitch;
++		auto* target = row.data();
++		for (uint32_t x = 0; x < w; ++x, pixel += 4, target += 4)
++		{
++			/* Alpha and opaque RGB are stable across the PNG and RAIL renderers.
++			 * Ignore color under translucent pixels, where premultiplication rounds. */
++			const bool solid = pixel[3] == 255;
++			opaque += solid;
++			target[0] = solid ? pixel[0] : 0;
++			target[1] = solid ? pixel[1] : 0;
++			target[2] = solid ? pixel[2] : 0;
++			target[3] = pixel[3];
++		}
++		if (!winpr_Digest_Update(hash.get(), row.data(), w * 4))
++			return {};
++	}
++	std::array<BYTE, 32> digest;
++	if (opaque < 32 || !winpr_Digest_Final(hash.get(), digest.data(), digest.size()))
++		return {};
++	return IconKey{ w, h, digest };
++}
++#endif
++
++const std::string* sdl_rail_match_icon(const SdlRailIcon& icon)
++{
++#if SDL_VERSION_ATLEAST(3, 4, 0)
++	if (icon.bgra.empty() || rail_app_id_map().empty())
++		return nullptr;
++	static const auto index = [] {
++		std::map<IconKey, const std::string*> keys;
++		std::map<std::string_view, std::optional<IconKey>, std::less<>> byPath;
++		for (const auto& entry : rail_app_id_map())
++		{
++			const auto& identity = entry.second;
++			if (identity.png.empty())
++				continue;
++			auto [cached, first] = byPath.try_emplace(identity.png);
++			if (first)
++			{
++				using Surface = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
++				Surface png(SDL_LoadPNG(identity.png.c_str()), SDL_DestroySurface);
++				if (png && png->format != SDL_PIXELFORMAT_BGRA32)
++					png.reset(SDL_ConvertSurface(png.get(), SDL_PIXELFORMAT_BGRA32));
++				if (png)
++					cached->second =
++					    icon_key(static_cast<uint32_t>(png->w), static_cast<uint32_t>(png->h),
++					             static_cast<const uint8_t*>(png->pixels),
++					             static_cast<size_t>(png->pitch));
++			}
++			if (cached->second)
++			{
++				auto [it, added] = keys.try_emplace(*cached->second, &identity.desktopId);
++				if (!added && it->second && *it->second != identity.desktopId)
++					it->second = nullptr; /* Shared icon: don't guess. */
++			}
++		}
++		return keys;
++	}();
++	if (const auto key = icon_key(icon.w, icon.h, icon.bgra.data(), icon.w * 4))
++	{
++		const auto it = index.find(*key);
++		if (it != index.end())
++			return it->second;
++	}
++#else
++	(void)icon;
++#endif
++	return nullptr;
++}
++
++static const RailAppIdentity* lookup_app_id(char* id)
++{
++	if (!id || !*id)
++		return nullptr;
++	for (auto p = id; *p; ++p)
++	{
++		if (*p >= 'A' && *p <= 'Z')
++			*p = static_cast<char>(*p + ('a' - 'A'));
++		if (*p == '/')
++			*p = '\\';
++	}
++	const auto& ids = rail_app_id_map();
++	const auto it = ids.find(std::string_view(id));
++	return it == ids.end() ? nullptr : &it->second;
++}
++
++UINT SdlRail::set_window_app_id(UINT32 windowId, const WCHAR* id, const WCHAR* image)
++{
++	std::unique_ptr<char, decltype(&free)> appId(ConvertWCharToUtf8Alloc(id, nullptr), free);
+ 	if (!appId)
+ 		return CHANNEL_RC_NO_MEMORY;
++
++	if (!rail_app_id_map().empty())
+ 	{
+-		std::unique_lock lock(rail->_windowsLock);
+-		if (auto window = rail->getWindow(response->windowId))
+-			window->setAppId(appId);
++		auto desktopId = lookup_app_id(appId.get());
++		if (!desktopId && image && *image)
++		{
++			std::unique_ptr<char, decltype(&free)> executable(
++			    ConvertWCharToUtf8Alloc(image, nullptr), free);
++			desktopId = lookup_app_id(executable.get());
++		}
++		if (!desktopId)
++			return CHANNEL_RC_OK;
++		std::unique_lock lock(_windowsLock);
++		if (auto window = getWindow(windowId))
++			window->setAppId(desktopId->desktopId, &desktopId->png);
+ 	}
+-	free(appId);
++	else if (*appId)
++	{
++		std::unique_lock lock(_windowsLock);
++		if (auto window = getWindow(windowId))
++			window->setAppId(appId.get());
++	}
+ 	(void)sdl_push_user_event(SDL_EVENT_USER_UPDATE);
+ 	return CHANNEL_RC_OK;
+ }
+ 
++UINT SdlRail::server_app_id_extended(RailClientContext* context,
++                                    const RAIL_GET_APPID_RESP_EX* response)
++{
++	WINPR_ASSERT(context);
++	WINPR_ASSERT(response);
++	auto rail = static_cast<SdlRail*>(context->custom);
++	return rail ? rail->set_window_app_id(response->windowID, response->applicationID,
++	                                     response->processImageName)
++	            : CHANNEL_RC_OK;
++}
++
++UINT SdlRail::server_app_id(RailClientContext* context, const RAIL_GET_APPID_RESP_ORDER* response)
++{
++	WINPR_ASSERT(context);
++	WINPR_ASSERT(response);
++	auto rail = static_cast<SdlRail*>(context->custom);
++	return rail ? rail->set_window_app_id(response->windowId, response->applicationId)
++	            : CHANNEL_RC_OK;
++}
++
+ UINT SdlRail::server_execute_result(RailClientContext* context,
+                                     const RAIL_EXEC_RESULT_ORDER* execResult)
+ {
+--- a/client/SDL/SDL3/sdl_rail.hpp
++++ b/client/SDL/SDL3/sdl_rail.hpp
+@@ -35,6 +35,9 @@
+ 
+ class SdlContext;
+ 
++/* A fallback for otherwise unidentified, independent Wayland windows. */
++const std::string* sdl_rail_match_icon(const SdlRailIcon& icon);
++
+ /**
+  * RAIL channel handler for the SDL3 client.
+  *
+@@ -179,9 +182,13 @@
+ 	SDL_Point _localShift = { 0, 0 };   /* applied to local windows where positions work */
+ 	SDL_Point _inputOrigin = { 0, 0 };  /* top left of the remote desktop */
+ 
++	UINT set_window_app_id(UINT32 windowId, const WCHAR* id, const WCHAR* image = nullptr);
++
+ 	/* --- RAIL server callbacks (static, dispatched to the instance) --- */
+ 	static UINT server_app_id(RailClientContext* context,
+ 	                          const RAIL_GET_APPID_RESP_ORDER* response);
++	static UINT server_app_id_extended(RailClientContext* context,
++	                                   const RAIL_GET_APPID_RESP_EX* response);
+ 	static UINT server_execute_result(RailClientContext* context,
+ 	                                  const RAIL_EXEC_RESULT_ORDER* execResult);
+ 	static UINT server_local_move_size(RailClientContext* context,
+--- a/client/SDL/SDL3/sdl_rail_window.cpp
++++ b/client/SDL/SDL3/sdl_rail_window.cpp
+@@ -24,6 +24,8 @@
+ #include <freerdp/log.h>
+ #include <freerdp/window.h>
+ 
++#include "sdl_config.hpp"
++#include "sdl_rail.hpp"
+ #include "sdl_rail_platform.hpp"
+ #include "sdl_rail_window.hpp"
+ #include "sdl_rail_window_style.hpp"
+@@ -725,11 +727,20 @@
+ 	_titleDirty = true;
+ }
+ 
+-void SdlRailWindow::setAppId(const std::string& appId)
++void SdlRailWindow::setAppId(const std::string& appId, const std::string* iconPath)
+ {
+ 	std::unique_lock lock(_gfxLock);
+ 	_appId = appId;
+ 	_appIdDirty = !appId.empty();
++	_appIdFromIcon = false;
++	if (iconPath && iconPath->empty())
++		iconPath = nullptr;
++	if (_profileIcon != iconPath)
++	{
++		_profileIcon = iconPath;
++		_profileIconApplied = false;
++		_iconDirty = true;
++	}
+ }
+ 
+ void SdlRailWindow::setVisible(bool visible)
+@@ -876,6 +887,31 @@
+ 		return false;
+ 	}
+ 
++	/* An app-id reported by Windows wins. Never infer an independent identity
++	 * for a menu or a window attached to another window. */
++	if (!_isPopup && !_ownerId && _iconDirty && (_appId.empty() || _appIdFromIcon))
++	{
++		if (const auto appId = sdl_rail_match_icon(_icon))
++		{
++			if (_appId != *appId)
++			{
++				_appId = *appId;
++				_appIdDirty = true;
++			}
++			_appIdFromIcon = true;
++		}
++		else if (_appIdFromIcon && _appId != SDL_CLIENT_UUID)
++		{
++			_appId = SDL_CLIENT_UUID;
++			_appIdDirty = true;
++		}
++	}
++	else if ((_ownerId || _isPopup) && _appIdFromIcon && _appId != SDL_CLIENT_UUID)
++	{
++		_appId = SDL_CLIENT_UUID;
++		_appIdDirty = true;
++	}
++
+ 	if (!_win)
+ 	{
+ 		if (!create(parent, parentRect))
+@@ -1064,19 +1100,29 @@
+ 	}
+ 	if (_iconDirty)
+ 	{
+-		if (!_isPopup && !_icon.bgra.empty())
++		SDL_Surface* s = nullptr;
++#if SDL_VERSION_ATLEAST(3, 4, 0)
++		/* Desktop lookup can fail across a container boundary. Publish the local icon
++		 * directly for an identified toplevel, never for its popups or owned dialogs. */
++		if (!_isPopup && !_ownerId && _profileIcon && !_profileIconApplied)
++			s = SDL_LoadPNG(_profileIcon->c_str());
++#endif
++		const bool usesProfile = s != nullptr;
++		if (!s && !_isPopup && !_profileIconApplied && !_icon.bgra.empty())
+ 		{
+-			SDL_Surface* s = SDL_CreateSurfaceFrom(
+-			    static_cast<int>(_icon.w), static_cast<int>(_icon.h), SDL_PIXELFORMAT_BGRA32,
+-			    _icon.bgra.data(), static_cast<int>(_icon.w * 4));
+-			if (s)
+-			{
+-				if (!SDL_SetWindowIcon(_win->window(), s))
+-					WLog_WARN(TAG, "SDL_SetWindowIcon failed for window 0x%08" PRIx32 ": %s",
+-					          static_cast<uint32_t>(_id), SDL_GetError());
+-				SDL_DestroySurface(s);
+-			}
++			s = SDL_CreateSurfaceFrom(static_cast<int>(_icon.w), static_cast<int>(_icon.h),
++			                          SDL_PIXELFORMAT_BGRA32, _icon.bgra.data(),
++			                          static_cast<int>(_icon.w * 4));
+ 		}
++		if (s)
++		{
++			if (SDL_SetWindowIcon(_win->window(), s))
++				_profileIconApplied = usesProfile;
++			else
++				WLog_WARN(TAG, "SDL_SetWindowIcon failed for window 0x%08" PRIx32 ": %s",
++				          static_cast<uint32_t>(_id), SDL_GetError());
++			SDL_DestroySurface(s);
++		}
+ 		_iconDirty = false;
+ 	}
+ 
+--- a/client/SDL/SDL3/sdl_rail_window.hpp
++++ b/client/SDL/SDL3/sdl_rail_window.hpp
+@@ -160,7 +160,7 @@
+ 	void setStyle(uint32_t style, uint32_t exStyle);
+ 	void setTitle(const std::string& title);
+ 	/* Application ID reported by the server (RAIL Get AppID); used as the window's app_id. */
+-	void setAppId(const std::string& appId);
++	void setAppId(const std::string& appId, const std::string* iconPath = nullptr);
+ 	void setVisible(bool visible);
+ 	/* Window icon (WindowIcon/WindowCachedIcon orders); applied in reconcile. */
+ 	void setIcon(const SdlRailIcon& icon);
+@@ -304,12 +304,15 @@
+ 	StateSync _minState;           /* minimize sync */
+ 	std::string _title = "RdpRailWindow";
+ 	SdlRailIcon _icon;
++	const std::string* _profileIcon = nullptr; // points into the immutable host identity map
++	bool _profileIconApplied = false;
+ 	bool _iconDirty = false;
+ 	bool _visible = false;
+ 	bool _geometryDirty = true;
+ 	bool _titleDirty = false;
+ 	std::string _appId;
+ 	bool _appIdDirty = false;
++	bool _appIdFromIcon = false;
+ 	bool _topmost = false;
+ 	bool _topmostDirty = false;
+ 	bool _styleDirty = false;   /* resizability needs re-applying (style change) */
