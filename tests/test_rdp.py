@@ -2024,6 +2024,37 @@ def test_wayland_remoteapp_client_and_layout(
     assert ("/dynamic-resolution" in cmd) == (not app)
 
 
+@pytest.mark.parametrize("managed_works", [True, False])
+def test_wayland_prefers_managed_client(monkeypatch, tmp_path, managed_works):
+    from winpodx.core import rdp
+
+    prefix = tmp_path / "private venv"
+    binary = prefix / "share/winpodx/freerdp/bin/sdl3-freerdp"
+    binary.parent.mkdir(parents=True)
+    binary.touch()
+    monkeypatch.setattr(rdp.sys, "prefix", str(prefix))
+    monkeypatch.setenv("XDG_SESSION_TYPE", "wayland")
+    monkeypatch.setenv("WAYLAND_DISPLAY", str(tmp_path / "wl"))
+    monkeypatch.delenv("SDL_VIDEODRIVER", raising=False)
+    monkeypatch.setattr(rdp.shutil, "which", lambda name: "/usr/bin/sdl-freerdp")
+    monkeypatch.setattr(
+        rdp, "_sdl_wayland_has_rail", lambda path, _: managed_works or path != str(binary)
+    )
+    cfg = Config()
+    cfg.pod.backend = "manual"
+    cfg.rdp.user = "tester"
+    cfg.rdp.password = "fixture-password"
+    cfg.rdp.multimon = "span"
+    with socket.socket(socket.AF_UNIX) as wayland_socket:
+        wayland_socket.bind(str(tmp_path / "wl"))
+        found = rdp._select_launch_client(cfg, True, None)
+        assert found == (str(binary) if managed_works else "/usr/bin/sdl-freerdp", "sdl-wayland")
+        cmd, _ = rdp.build_rdp_command(
+            cfg, app_executable=r"C:\Windows\explorer.exe", _client=found
+        )
+        assert cmd[0] == found[0]
+
+
 def test_wayland_rail_app_ids_match_only_installed_unambiguous_launchers(monkeypatch, tmp_path):
     from base64 import b64decode
 

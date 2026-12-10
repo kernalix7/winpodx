@@ -213,10 +213,8 @@ _SDL_CLIENT_NAMES = ("sdl3-freerdp", "sdl-freerdp3", "sdl-freerdp")
 
 
 def _probe_freerdp_version(found: tuple[str, str]) -> tuple[int, int, int] | None:
-    path, _kind = found
-    # The launcher string may be a full command ("flatpak run …"), so split it
-    # rather than treating it as one executable path.
-    cmd = shlex.split(path) + ["--version"]
+    path, kind = found
+    cmd = (shlex.split(path) if kind == "flatpak" else [path]) + ["--version"]
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=5, check=False)
     except (FileNotFoundError, OSError, subprocess.TimeoutExpired):
@@ -349,6 +347,11 @@ def _find_wayland_sdl() -> tuple[str, str] | None:
         socket = Path(runtime) / socket
     if not socket.is_socket():
         return None
+    # The script installer owns this client inside the private venv, not the
+    # Windows data directory. Never add its libraries or binaries to PATH.
+    managed = Path(sys.prefix) / "share" / "winpodx" / "freerdp" / "bin" / "sdl3-freerdp"
+    if managed.is_file() and _sdl_wayland_has_rail(str(managed), str(socket)):
+        return str(managed), "sdl-wayland"
     for name in _SDL_CLIENT_NAMES:
         binary = shutil.which(name)
         if binary and _sdl_wayland_has_rail(binary, str(socket)):
@@ -685,7 +688,7 @@ def build_rdp_command(
     # --rootless-netns` wrap put FreeRDP *inside* the container's net ns
     # where the host-side publish is invisible -- which broke the launch
     # on modern podman + pasta (Ubuntu/Kubuntu 26.04 default). See #214.
-    cmd: list[str] = shlex.split(binary)
+    cmd: list[str] = shlex.split(binary) if variant == "flatpak" else [binary]
 
     # #758: the Flatpak FreeRDP sandbox only exposes $HOME (--filesystem=home).
     # A home_share OUTSIDE $HOME (e.g. /data/windows-share) would be invisible

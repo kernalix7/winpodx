@@ -1,0 +1,19 @@
+--- a/client/SDL/SDL3/sdl_rail_window.cpp
++++ b/client/SDL/SDL3/sdl_rail_window.cpp
+@@ -703,10 +703,14 @@
+ 		_everResizable = true;
+ 		_styleDirty = true;
+ 	}
+-	/* Classify popup and layered window types once on creation. */
+-	if (!_popupClassified)
++	/* A hidden app frame can start out as a tool window. Promote an unrealized
++	 * popup to a toplevel when the server sends the real app style. A realized
++	 * window must keep its role; a child window must not become a toplevel. */
++	if (!_popupClassified || (!_win && _isPopup && !(style & WS_CHILD)))
+ 	{
+ 		const auto classification = classifySdlRailWindowStyle(style, exStyle, _ownerId != 0);
++		if (_popupClassified && classification.popup)
++			return;
+ 		_isPopup = classification.popup;
+ 		_layered = classification.layered;
+ 		_overlay = classification.overlay;

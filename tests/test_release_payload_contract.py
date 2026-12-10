@@ -219,26 +219,34 @@ def _copy_from_local_body() -> str:
     return match.group(0)
 
 
-def test_copy_from_local_keeps_notices_and_recipe() -> None:
+def _packaging_recipes(body: str) -> list[str]:
+    loops = re.findall(r"for item in ([^;]+); do", body)
+    recipes = [loop.split() for loop in loops if "qemu-disguise" in loop.split()]
+    assert len(recipes) == 1, "copy_from_local packaging recipe loop not found"
+    return recipes[0]
+
+
+def test_copy_from_local_keeps_notices_and_recipes() -> None:
     # The --source / repo-rerun route must keep the aggregate notices and the
-    # QEMU recipe; without them the locally built wheel silently loses both
-    # (shipping-audit gap 2).
+    # runtime recipes; without them the locally built install silently loses
+    # the QEMU recipe (shipping-audit gap 2) or the managed FreeRDP client.
     body = _copy_from_local_body()
     assert "THIRD_PARTY_LICENSES.md" in body
-    assert "packaging/qemu-disguise" in body
+    assert set(_packaging_recipes(body)) == {"qemu-disguise", "freerdp"}
 
 
-def test_copy_from_local_copies_only_the_recipe_subdir() -> None:
-    # Only the qemu-disguise recipe comes across from packaging/ — the OBS/AUR/
-    # RPM/AppImage channels are not runtime payload — and it lands at
-    # packaging/qemu-disguise so the layout matches the wheel's shared data.
+def test_copy_from_local_copies_only_the_recipe_subdirs() -> None:
+    # Only runtime recipes come across from packaging/ — the OBS/AUR/RPM/
+    # AppImage channels are not runtime payload — and each lands at
+    # packaging/<recipe> so the layout matches the wheel's shared data.
     body = _copy_from_local_body()
     items = re.search(r"for item in ([^;]+); do", body)
     assert items, "copy_from_local item loop not found"
     listed = [i.strip().strip('"') for i in items.group(1).split()]
     assert "packaging" not in listed, "copy_from_local must not copy all of packaging/"
+    assert "packaging" not in _packaging_recipes(body)
     assert 'mkdir -p "$WORK_DIR/packaging"' in body
-    assert 'cp -r "$src/packaging/qemu-disguise" "$WORK_DIR/packaging/"' in body
+    assert 'cp -r "$src/packaging/$item" "$WORK_DIR/packaging/"' in body
 
 
 # ---- dependency floors -----------------------------------------------------

@@ -1,0 +1,80 @@
+--- a/client/SDL/SDL3/sdl_rail.cpp
++++ b/client/SDL/SDL3/sdl_rail.cpp
+@@ -1170,7 +1170,12 @@
+ 			desktopId = lookup_app_id(executable.get());
+ 		}
+ 		if (!desktopId)
++		{
++			std::unique_lock lock(_windowsLock);
++			if (auto window = getWindow(windowId))
++				window->noteAppIdUnmapped();
+ 			return CHANNEL_RC_OK;
++		}
+ 		std::unique_lock lock(_windowsLock);
+ 		if (auto window = getWindow(windowId))
+ 			window->setAppId(desktopId->desktopId, &desktopId->png);
+@@ -2117,6 +2122,14 @@
+ 			free(title);
+ 		}
+ 	}
++	/* An unidentified frame may be reported again once its app attaches. */
++	if (!(fieldFlags & WINDOW_ORDER_STATE_NEW) && rail->_rail &&
++	    rail->_rail->ClientGetAppIdRequest && appWindow->takeAppIdRetry())
++	{
++		const RAIL_GET_APPID_REQ_ORDER request = { orderInfo->windowId };
++		if (rail->_rail->ClientGetAppIdRequest(rail->_rail, &request) != CHANNEL_RC_OK)
++			WLog_WARN(TAG, "Get AppID retry failed for window 0x%08" PRIx32, orderInfo->windowId);
++	}
+ 
+ 	if (fieldFlags & WINDOW_ORDER_FIELD_VIS_OFFSET)
+ 	{
+--- a/client/SDL/SDL3/sdl_rail_window.cpp
++++ b/client/SDL/SDL3/sdl_rail_window.cpp
+@@ -746,6 +746,25 @@
+ 	}
+ }
+ 
++void SdlRailWindow::noteAppIdUnmapped()
++{
++	std::unique_lock lock(_gfxLock);
++	_appIdUnmapped = true;
++}
++
++bool SdlRailWindow::takeAppIdRetry()
++{
++	std::unique_lock lock(_gfxLock);
++	/* A UWP frame is reported as ApplicationFrameHost until the hosted app
++	 * attaches: after such a reply, ask again on the window's next update,
++	 * a few times at most. */
++	if (!_appIdUnmapped || !_appId.empty() || _isPopup || (_appIdRetries >= 3))
++		return false;
++	_appIdUnmapped = false;
++	_appIdRetries++;
++	return true;
++}
++
+ void SdlRailWindow::setVisible(bool visible)
+ {
+ 	std::unique_lock lock(_gfxLock);
+--- a/client/SDL/SDL3/sdl_rail_window.hpp
++++ b/client/SDL/SDL3/sdl_rail_window.hpp
+@@ -161,6 +161,10 @@
+ 	void setTitle(const std::string& title);
+ 	/* Application ID reported by the server (RAIL Get AppID); used as the window's app_id. */
+ 	void setAppId(const std::string& appId, const std::string* iconPath = nullptr);
++	/* The server reported an ID no installed launcher claims. */
++	void noteAppIdUnmapped();
++	/* True once per unmapped reply while an unidentified toplevel may retry. */
++	[[nodiscard]] bool takeAppIdRetry();
+ 	void setVisible(bool visible);
+ 	/* Window icon (WindowIcon/WindowCachedIcon orders); applied in reconcile. */
+ 	void setIcon(const SdlRailIcon& icon);
+@@ -312,6 +316,8 @@
+ 	std::string _appId;
+ 	bool _appIdDirty = false;
+ 	bool _appIdFromIcon = false;
++	uint8_t _appIdRetries = 0;
++	bool _appIdUnmapped = false;
+ 	bool _topmost = false;
+ 	bool _topmostDirty = false;
+ 	bool _styleDirty = false;   /* resizability needs re-applying (style change) */
