@@ -610,20 +610,19 @@ install_pkg() {
 }
 
 install_named_pkg() {
-    local actual="$1"
-    log "Installing $actual..."
+    log "Installing $*..."
 
     if command -v zypper >/dev/null 2>&1; then
-        sudo zypper install -y "$actual"
+        sudo zypper install -y "$@"
     elif command -v dnf >/dev/null 2>&1; then
-        sudo dnf install -y "$actual"
+        sudo dnf install -y "$@"
     elif command -v apt-get >/dev/null 2>&1; then
-        sudo apt-get install -y "$actual"
+        sudo apt-get install -y "$@"
     elif command -v pacman >/dev/null 2>&1; then
-        sudo pacman -S --noconfirm "$actual"
+        sudo pacman -S --noconfirm "$@"
     else
         err "No supported package manager found."
-        err "Please install '$actual' manually."
+        err "Please install '$*' manually."
         return 1
     fi
 }
@@ -1329,6 +1328,9 @@ else
     log "  FreeRDP:     install native package"
 fi
 [ -z "$SDL_FREERDP_PLAN" ] || log "  Wayland SDL3: $SDL_FREERDP_PLAN"
+if wants_sdl_rail && [ -z "$WINPODX_SKIP_DEPS" ]; then
+    log "  Patched SDL3: reuse or prepare a private FreeRDP client (optional build dependencies)"
+fi
 log "  KVM:         $(yesno "$KVM_PRESENT") /dev/kvm  [host virtualization — required, not installed]"
 log "  GUI:         $([ -n "$WINPODX_NO_GUI" ] && echo 'no (--no-gui)' || echo 'yes (PySide6, into venv)')"
 if [ "${#MISSING[@]}" -gt 0 ]; then
@@ -1540,13 +1542,13 @@ copy_from_local() {
             cp -r "$src/$item" "$WORK_DIR/"
         fi
     done
-    # Only the qemu-disguise recipe comes across from packaging/ (the OBS/AUR/
-    # RPM/AppImage channels are not runtime payload), staged at
-    # packaging/qemu-disguise so the layout matches the wheel's shared data.
-    if [ -d "$src/packaging/qemu-disguise" ]; then
-        mkdir -p "$WORK_DIR/packaging"
-        cp -r "$src/packaging/qemu-disguise" "$WORK_DIR/packaging/"
-    fi
+    # Preserve runtime build recipes in local-source installs too.
+    for item in qemu-disguise freerdp; do
+        if [ -d "$src/packaging/$item" ]; then
+            mkdir -p "$WORK_DIR/packaging"
+            cp -r "$src/packaging/$item" "$WORK_DIR/packaging/"
+        fi
+    done
 }
 
 # Resolve the install ref. Default (empty WINPODX_REF) -> latest release.
@@ -1728,6 +1730,72 @@ if ! "$WORK_VENV_PY" -c "import cairosvg, xdg" >/dev/null 2>&1; then
     "$WORK_VENV_PY" -m pip install --quiet "cairosvg>=2.7,<3.0" "pyxdg>=0.27,<1.0" || \
         warn "cairosvg/pyxdg install into venv failed; SVG/themed icons will use a placeholder."
 fi
+
+# The private client is installed in the staged venv, alongside the Python
+# program, never under the VM storage/data directory. The upgrade swap moves
+# it with the launcher. Older refs without this recipe still work.
+prepare_managed_sdl() {
+    local recipe="$WORK_DIR/packaging/freerdp/build.sh"
+    local target="$WORK_VENV_DIR/share/winpodx/freerdp"
+    local previous="$VENV_DIR/share/winpodx/freerdp"
+    [ -f "$recipe" ] || return 0
+    if bash "$recipe" "$target" "$previous" --reuse-only; then
+        return 0
+    fi
+    wants_sdl_rail || return 0
+    if [ -n "$WINPODX_SKIP_DEPS" ]; then
+        warn "Patched Wayland FreeRDP skipped (--skip-deps); using the existing client."
+        return 0
+    fi
+    if ! bash "$recipe" --check; then
+        local -a deps=()
+        case "$DISTRO" in
+            fedora)
+                deps=(gcc gcc-c++ cmake ninja-build pkgconf-pkg-config git curl tar gzip
+                    SDL3-devel SDL3_ttf-devel wayland-devel wayland-protocols-devel libxkbcommon-devel
+                    openssl-devel zlib-devel libjpeg-turbo-devel libpng-devel krb5-devel
+                    ffmpeg-free-devel pulseaudio-libs-devel cups-devel libusb1-devel fuse3-devel)
+                ;;
+            ubuntu|debian|linuxmint|pop)
+                deps=(build-essential cmake ninja-build pkg-config git curl
+                    libsdl3-dev libsdl3-ttf-dev libwayland-dev libwayland-bin wayland-protocols libxkbcommon-dev
+                    libssl-dev zlib1g-dev libjpeg-dev libpng-dev libkrb5-dev
+                    libavcodec-dev libavutil-dev libswscale-dev libswresample-dev
+                    libpulse-dev libcups2-dev libusb-1.0-0-dev libfuse3-dev)
+                ;;
+            arch|manjaro|endeavouros)
+                deps=(base-devel cmake ninja pkgconf git curl tar gzip sdl3 sdl3_ttf wayland wayland-protocols
+                    libxkbcommon openssl zlib libjpeg-turbo libpng krb5 ffmpeg libpulse libcups libusb fuse3)
+                ;;
+            opensuse*|sles)
+                deps=(gcc gcc-c++ cmake ninja pkg-config git curl tar gzip SDL3-devel SDL3_ttf-devel
+                    wayland-devel wayland-protocols-devel libxkbcommon-devel
+                    libopenssl-devel zlib-devel libjpeg-devel libpng-devel krb5-devel
+                    ffmpeg-devel libpulse-devel cups-devel libusb-1_0-devel fuse3-devel)
+                ;;
+        esac
+        if [ "${#deps[@]}" -gt 0 ] && ! command -v rpm-ostree >/dev/null 2>&1; then
+            log "Optional patched FreeRDP build dependencies: ${deps[*]}"
+            local answer=
+            if [ "$INTERACTIVE" = true ]; then
+                echo -n "  Install build dependencies for improved Wayland RemoteApp icons? (Y/n): "
+                read -r answer < "$TTY_DEV"
+            fi
+            if [[ ! "$answer" =~ ^[Nn] ]]; then
+                install_named_pkg "${deps[@]}" || warn "Could not install all optional build dependencies."
+            fi
+        fi
+    fi
+    if bash "$recipe" --check; then
+        log "Building patched SDL3 FreeRDP (one-time per recipe; this may take several minutes)..."
+        if bash "$recipe" "$target" "$previous"; then
+            return 0
+        fi
+    fi
+    warn "Patched Wayland FreeRDP unavailable; using the existing client (window icons/grouping may be limited)."
+}
+
+prepare_managed_sdl
 
 # =====================================================================
 # Atomic swap-in (#716-audit follow-up, upgrade only).

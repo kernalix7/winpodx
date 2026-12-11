@@ -22,7 +22,8 @@
 
 - 네이티브 Wayland RemoteApp을 열 때 SDL3 FreeRDP의 임시 연결창이 나타나지 않도록 수정했습니다. FreeRDP 오류는 계속 로그에 기록합니다. @kernalix7 제보.
 - `packaging/freerdp/`의 SDL3 FreeRDP 백포트로 네이티브 Wayland RemoteApp에 각자의 데스크톱 ID와 PNG 아이콘을 전달합니다. Windows 식별자가 매칭되지 않는 독립 창은 크기·알파·불투명 픽셀이 모두 일치하는 아이콘이 하나뿐일 때만 해당 앱에 연결합니다. 공유 아이콘으로는 앱을 추정하지 않고, RAIL이 부모를 지정한 창에는 독립 아이콘을 추정하지 않습니다. XWayland는 변경하지 않습니다. @kernalix7 제보.
-- RAIL이 창 소유 관계 변경을 보내면 네이티브 Wayland에 반영하고, 독립 앱 창은 별도로 표시합니다. 창 소유 관계 및 아이콘 수정은 `packaging/freerdp/`의 두 백포트(app-id-map, owner-refresh 순)를 적용해 빌드한 FreeRDP 3.34.1이 필요하며 PNG 지원에는 SDL 3.4 이상이 필요합니다. 설치 프로그램은 계속 배포판의 클라이언트를 사용합니다. @kernalix7 제보.
+- RAIL의 창 소유 관계 변경을 Wayland에 반영하고 독립 창은 별도로 표시합니다. curl 설치 프로그램은 SDL 3.4.22를 포함한 SDL 3.4 이상 호스트에서 패치된 FreeRDP 3.34.1을 전용 venv에 빌드하거나 재사용하며, Fedora·Arch·openSUSE에서는 필요한 빌드 패키지를 설치합니다. VM 데이터 정리는 클라이언트를 삭제하지 않으며, 선택적 빌드 의존성을 사용할 수 없거나 건너뛰면 아이콘·그룹 지원이 제한된 배포판 클라이언트를 사용합니다. @kernalix7 제보.
+- 첫 응답이 WinPodX 런처와 일치하지 않으면 네이티브 Wayland RemoteApp 창의 식별자를 Windows에 다시 요청합니다. 콜드 스타트 직후 `ApplicationFrameHost`로 보고되는 UWP 앱(예: 계산기)도 자기 런처와 아이콘을 받습니다. @kernalix7 제보.
 - 설치 중 `subprocess.TimeoutExpired` 트레이스백 대신 시간이 초과된 compose 단계와 진단 방법을 안내합니다. 공급자 출력을 노출하지 않고 이미지 다운로드 기록 여부를 알리며, `WINPODX_COMPOSE_TIMEOUT_SECS=0`은 기존과 같이 시간 제한을 해제합니다 (#903). @a012-alex 제보.
 - 내용이 바뀌지 않았으면 `clear()` 후 다시 추가하는 새로 고침을 건너뛰어 GNOME/AppIndicator에서 **Launch App**, **Terminate Session**, **USB Devices** 트레이 하위 메뉴가 열리도록 수정했습니다. 실행 매개변수, 세션 대상, USB 바인딩 ID, 체크 상태를 비교하며 실제 변경은 반영하고, USB 체크 상태만 바뀐 경우에는 기존 액션을 그대로 갱신합니다 (#909). @sundaysfantasy 기여.
 - GNOME에서 게스트 로컬 파일을 reverse-open할 때 GVfs의 Domain 질문에 답한 뒤 비밀번호를 전달하도록 수정했습니다 (#896, #898). @DBVamsi 기여.
