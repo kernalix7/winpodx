@@ -152,8 +152,9 @@ def test_deferred_provision_is_not_a_rollback(script: str) -> None:
 
 @pytest.mark.parametrize("exit_path", ["failure", "interrupt"])
 @pytest.mark.parametrize("compose_owns_oem", [False, True])
+@pytest.mark.parametrize("oem_relative", ["config/oem", ".venv/share/winpodx/config/oem"])
 def test_failed_setup_preserves_oem_owner_on_later_rollback(
-    tmp_path: Path, exit_path: str, compose_owns_oem: bool
+    tmp_path: Path, exit_path: str, compose_owns_oem: bool, oem_relative: str
 ) -> None:
     text = _INSTALL_SH.read_text(encoding="utf-8")
     rollback = text[
@@ -166,8 +167,9 @@ def test_failed_setup_preserves_oem_owner_on_later_rollback(
     symlink = home / ".local/bin/winpodx"
     compose = home / ".config/winpodx/compose.yaml"
     container_started = tmp_path / "container-started"
-    (install_dir / "config/oem").mkdir(parents=True)
-    (install_dir / "config/oem/install.bat").write_text("OEM script")
+    oem_dir = install_dir / oem_relative
+    oem_dir.mkdir(parents=True)
+    (oem_dir / "install.bat").write_text("OEM script")
     launcher.write_text("existing launcher")
     symlink.write_text("existing command")
     fake_python = tmp_path / "fake-python"
@@ -175,7 +177,7 @@ def test_failed_setup_preserves_oem_owner_on_later_rollback(
         f"#!{shutil.which('bash')}\n"
         'if [ "$COMPOSE_OWNS_OEM" = 1 ]; then\n'
         '    mkdir -p "$(dirname "$COMPOSE_PATH")"\n'
-        '    printf \'      - %s/config/oem:/oem:Z\\n\' "$INSTALL_DIR" > "$COMPOSE_PATH"\n'
+        '    printf \'      - %s:/oem:Z\\n\' "$OEM_DIR" > "$COMPOSE_PATH"\n'
         '    touch "$CONTAINER_STARTED"\n'
         "fi\n"
         "exit 17\n"
@@ -185,6 +187,7 @@ def test_failed_setup_preserves_oem_owner_on_later_rollback(
     env.update(
         HOME=str(home),
         INSTALL_DIR=str(install_dir),
+        OEM_DIR=str(oem_dir),
         COMPOSE_PATH=str(compose),
         COMPOSE_OWNS_OEM=str(int(compose_owns_oem)),
         CONTAINER_STARTED=str(container_started),
@@ -230,6 +233,7 @@ err() {{ :; }}
     assert launcher.exists() is compose_owns_oem
     assert symlink.exists() is compose_owns_oem
     if compose_owns_oem:
+        assert (oem_dir / "install.bat").read_text() == "OEM script"
         assert launcher.read_text() == "existing launcher"
         assert symlink.read_text() == "existing command"
 

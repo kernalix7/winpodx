@@ -417,10 +417,14 @@ cleanup_install_marker() {
 
 protect_install_if_oem_bound() {
     # setup writes compose before starting the container; an interrupted or
-    # failed setup can still leave /oem bound to this tree.
+    # failed setup can still leave /oem bound to this tree. pip installs use
+    # the venv's bundled data, while source installs can use the checkout.
     if [ "$IS_FRESH_INSTALL" -eq 1 ] \
        && [ -f "$CONFIG_HOME/winpodx/compose.yaml" ] \
-       && grep -Fxq -- "      - $INSTALL_DIR/config/oem:/oem:Z" "$CONFIG_HOME/winpodx/compose.yaml"; then
+       && grep -Fxq \
+           -e "      - $INSTALL_DIR/config/oem:/oem:Z" \
+           -e "      - $VENV_DIR/share/winpodx/config/oem:/oem:Z" \
+           -- "$CONFIG_HOME/winpodx/compose.yaml"; then
         ROLLBACK_ARMED=0
     fi
 }
