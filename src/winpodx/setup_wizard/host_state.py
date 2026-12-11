@@ -142,7 +142,7 @@ def inspect_preflight(
         )
     dep = checks.get(backend)
     if dep is not None and dep.found and dep.daemon_reachable is None:
-        reachable, hint = check_backend_daemon(backend, timeout=3)
+        reachable, hint = check_backend_daemon(backend)
         dep = type(dep)(dep.name, dep.found, dep.path, hint or dep.note, reachable)
         checks = {**checks, backend: dep}
 

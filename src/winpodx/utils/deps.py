@@ -85,12 +85,16 @@ def check_kvm() -> DepCheck:
 
 
 def check_backend_daemon(cmd: str, *, timeout: float = 8.0) -> tuple[bool, str]:
-    """Probe whether ``<cmd> info`` can actually reach its daemon / socket.
+    """Probe whether the backend can actually access its container runtime.
 
     ``shutil.which`` only proves the CLI is installed — not that the daemon is
     running or that ``DOCKER_HOST`` points somewhere valid. #395: a ``docker``
     CLI with ``DOCKER_HOST`` set to a non-running podman socket looks present,
     but every compose call fails with "Cannot connect to the Docker daemon".
+
+    Podman can run without a daemon. Listing containers exercises the local
+    runtime/storage (or the remote API) without the package-ownership queries
+    in ``podman info`` that are slow on apt-based distributions (#927).
 
     Returns ``(reachable, hint)``; ``hint`` is an actionable message when
     unreachable, else ``""``.
@@ -100,18 +104,26 @@ def check_backend_daemon(cmd: str, *, timeout: float = 8.0) -> tuple[bool, str]:
     exe = shutil.which(cmd)
     if not exe:
         return (False, "")
+    args = ["ps", "--all", "--quiet"] if cmd == "podman" else ["info"]
     try:
         result = subprocess.run(
-            [exe, "info"],
+            [exe, *args],
             capture_output=True,
             text=True,
             timeout=timeout,
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired):
+        if cmd == "podman":
+            return (
+                False,
+                f"podman runtime did not respond in {int(timeout)}s — run `podman ps -a`",
+            )
         return (False, f"{cmd} found but its daemon did not respond in {int(timeout)}s")
     if result.returncode == 0:
         return (True, "")
+    if cmd == "podman":
+        return (False, "podman CLI found but its runtime is unreachable — run `podman ps -a`")
     low = (result.stderr or result.stdout or "").lower()
     hint = f"{cmd} CLI found but its daemon is unreachable"
     if "podman.sock" in low or "/podman/" in low:
@@ -134,7 +146,7 @@ def check_all(probe_daemons: bool = False) -> dict[str, DepCheck]:
     in this function, never a missing dependency.
 
     ``probe_daemons`` (default False) additionally verifies, for any container
-    backend that's on PATH, that its daemon actually answers (``<cmd> info``)
+    backend that's on PATH, that its runtime actually answers
     and records the result in ``DepCheck.daemon_reachable`` + an actionable
     ``note`` when it doesn't. Off by default because the probe spawns a
     subprocess per backend; the setup wizard opts in, the fast callers (backend

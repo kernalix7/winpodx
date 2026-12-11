@@ -182,6 +182,49 @@ def test_check_backend_daemon_reachable(monkeypatch):
     assert D.check_backend_daemon("docker") == (True, "")
 
 
+def test_check_backend_daemon_podman_uses_container_list(monkeypatch):
+    import subprocess
+
+    import winpodx.utils.deps as D
+
+    monkeypatch.setattr(D.shutil, "which", lambda c: "/usr/bin/" + c)
+    with patch(
+        "subprocess.run",
+        return_value=subprocess.CompletedProcess(
+            [], 0, stdout="", stderr="WARN: no systemd user session"
+        ),
+    ) as run:
+        assert D.check_backend_daemon("podman") == (True, "")
+    assert run.call_args.args[0] == ["/usr/bin/podman", "ps", "--all", "--quiet"]
+
+
+def test_check_backend_daemon_podman_runtime_failure(monkeypatch):
+    import subprocess
+
+    import winpodx.utils.deps as D
+
+    monkeypatch.setattr(D.shutil, "which", lambda c: "/usr/bin/" + c)
+    with patch(
+        "subprocess.run",
+        return_value=subprocess.CompletedProcess([], 125, stdout="", stderr="connection refused"),
+    ):
+        ok, hint = D.check_backend_daemon("podman")
+    assert not ok
+    assert "podman ps -a" in hint
+
+
+def test_check_backend_daemon_podman_runtime_timeout(monkeypatch):
+    import subprocess
+
+    import winpodx.utils.deps as D
+
+    monkeypatch.setattr(D.shutil, "which", lambda c: "/usr/bin/" + c)
+    with patch("subprocess.run", side_effect=subprocess.TimeoutExpired("podman", 8)):
+        ok, hint = D.check_backend_daemon("podman")
+    assert not ok
+    assert "8s" in hint
+
+
 def test_check_backend_daemon_podman_socket_hint(monkeypatch):
     import subprocess
     import types
