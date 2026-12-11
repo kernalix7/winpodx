@@ -317,7 +317,7 @@ class MaintenanceMixin(MaintenanceCardsMixin):
         (it owns its own success / failure ``app_launched`` / ``app_launch_
         failed`` emission). The modal BusyDialog stays up for the duration so
         the user can see the op is working, with an honest ``eta_hint``; it is
-        closed from the GUI thread via ``QTimer.singleShot`` when the worker
+        closed from the GUI thread via ``BusyDialog.finish`` when the worker
         returns.
         """
         dlg = BusyDialog(self, title, message, eta_hint=eta_hint)
@@ -333,10 +333,10 @@ class MaintenanceMixin(MaintenanceCardsMixin):
                 # event loop, so it never fired and the dialog hung open.
                 dlg.finish()
 
-        # Start the worker only once dlg.exec()'s nested event loop is running:
-        # deferring the start via a GUI-thread 0-timer guarantees the thread
-        # launches from inside the running loop, so the queued accept() always
-        # lands on a live dialog.
+        # Showing a top-level widget can process pending events. Finish
+        # showing it before scheduling the worker, so an immediate failure
+        # cannot queue accept() during show(), before exec() enters its loop.
+        dlg.show()
         QTimer.singleShot(0, lambda: threading.Thread(target=_do, daemon=True).start())
         dlg.exec()
 
