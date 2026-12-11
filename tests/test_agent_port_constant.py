@@ -40,6 +40,9 @@ def test_compose_template_port_mapping_uses_constant() -> None:
     assert f'"127.0.0.1:{AGENT_PORT}:{AGENT_PORT}/tcp"' in rendered
     # Guest SMB share (reverse-open guest-disk) published on loopback only.
     assert f'"127.0.0.1:{SMB_HOST_PORT}:{GUEST_SMB_PORT}/tcp"' in rendered
+    # dockur otherwise reserves 445 for its own Samba server, not the VM.
+    # WinPodX shares host folders via RDP drive redirection instead.
+    assert 'SAMBA: "N"' in rendered
     # Sanity: only the AGENT_PORT-derived occurrences appear (3 total:
     # USER_PORTS env + the two halves of the loopback host:container map).
     occurrences = re.findall(r"\b8765\b", rendered)
