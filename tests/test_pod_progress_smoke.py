@@ -56,8 +56,8 @@ def test_pinned_dockur_msg_fixture_smoke(
     result = DockurProgressReader(vnc_port=8006).poll()
 
     assert DOCKUR_IMAGE_PIN == record["DOCKUR_IMAGE_PIN"]
-    assert record["dockur_tag"] == "v6.05"
-    assert record["base_image"] == "qemux/qemu:7.48"
+    assert record["dockur_tag"] == "v6.06"
+    assert record["base_image"] == "qemux/qemu:7.50"
     assert record["endpoint"] == "/msg.html"
     assert hashlib.sha256(body).hexdigest() == sample["sha256"]
     assert result == DockurProgress(

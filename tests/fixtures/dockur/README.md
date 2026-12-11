@@ -1,9 +1,11 @@
 # Dockur progress fixture
 
-The two `msg-v6.05-32cc9271-*.html` files reproduce the exact `/msg.html` bytes
-written by Dockur v6.05's `qemux/qemu:7.48` base scripts. `progress.sh` wraps a
-message ending in `...` with `<p class="loading">`; `finish.sh` sends a bare
-non-loading message through the same HTML escape/write path. `record.json`
+The two `msg-v6.06-59f8bed1-*.html` files reproduce the exact `/msg.html` bytes
+written by Dockur v6.06's `qemux/qemu:7.50` base scripts. The shipped
+`utils.sh` HTML helper wraps a message ending in `...` with
+`<p class="loading">`; `finish.sh` sends a bare non-loading message through
+the same helper. Both sample hashes were verified by running that helper
+in the exact pinned image without guest storage. `record.json`
 binds both samples and their source URLs to the shipped `DOCKUR_IMAGE_PIN`.
 Tests never start a container or contact localhost.
 
