@@ -71,7 +71,7 @@ def _agent_up(monkeypatch: pytest.MonkeyPatch, *, up: bool = True) -> None:
         def health(self):
             if not up:
                 raise agent_mod.AgentUnavailableError("down")
-            return {"ok": True}
+            return {"ok": True, "started_at": "old"}
 
     monkeypatch.setattr(agent_mod, "AgentClient", _Client)
 
@@ -239,13 +239,16 @@ def test_sync_guest_uses_windowless_transport_not_freerdp(monkeypatch: pytest.Mo
     monkeypatch.setattr(guest_sync, "_serve_oem", lambda cfg: None)
     monkeypatch.setattr(guest_sync, "_stop_oem_server", lambda cfg: None)
     monkeypatch.setattr(guest_sync, "write_guest_version", lambda cfg, ver: True)
-    monkeypatch.setattr(guest_sync, "_wait_agent_back", lambda cfg, **k: True)
+    _agent_up(monkeypatch)
+    wait_back = MagicMock(return_value=True)
+    monkeypatch.setattr(guest_sync, "_wait_agent_back", wait_back)
     monkeypatch.setattr(provisioner, "apply_windows_runtime_fixes", lambda cfg: {"fix:x": "ok"})
 
     results = guest_sync.sync_guest(_cfg(), force=True)
     assert results.get("oem_delivery") == "ok"
     assert results.get("agent_restart") == "ok"
     assert results.get("agent_back") == "ok"
+    wait_back.assert_called_once_with(_cfg(), previous_started_at="old")
 
 
 @pytest.mark.parametrize(
@@ -408,6 +411,7 @@ def test_sync_guest_records_step_errors_and_skips_stamp(monkeypatch: pytest.Monk
     monkeypatch.setattr(guest_sync, "_stop_oem_server", lambda cfg: None)
     monkeypatch.setattr("winpodx.core.windows_exec.run_via_transport", transport)
     monkeypatch.setattr(provisioner, "apply_windows_runtime_fixes", lambda cfg: {"rdp": "failed"})
+    _agent_up(monkeypatch, up=False)
     results = guest_sync.sync_guest(_cfg(), force=True)
     assert results["urlacl"] == "failed: agent dropped"
     assert results["stamp"] == "skipped (a step failed; will retry next sync)"
@@ -434,6 +438,36 @@ def test_wait_agent_back_retries_then_succeeds(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr("time.sleep", lambda _seconds: None)
     assert guest_sync._wait_agent_back(_cfg(), timeout=15, interval=0) is True
     assert attempts["n"] == 2
+
+
+def test_wait_agent_back_ignores_pre_restart_health(monkeypatch: pytest.MonkeyPatch) -> None:
+    from winpodx.core import agent, guest_sync
+
+    health = MagicMock(
+        side_effect=[
+            {"started_at": "old"},
+            agent.AgentUnavailableError("restarting"),
+            {"started_at": "new"},
+        ]
+    )
+    monkeypatch.setattr(agent, "AgentClient", lambda cfg: MagicMock(health=health))
+    times = iter([0.0, 0.0, 1.0, 2.0])
+    monkeypatch.setattr("time.monotonic", lambda: next(times))
+    sleeps = []
+    monkeypatch.setattr("time.sleep", sleeps.append)
+
+    assert guest_sync._wait_agent_back(_cfg(), previous_started_at="old", interval=1)
+    assert health.call_count == 3
+    assert sleeps == [1, 1]
+
+
+def test_sync_restart_targets_agent_not_restart_helper() -> None:
+    from winpodx.core.guest_sync import _RESTART_AGENT_SCRIPT
+
+    # "restart-agent.ps1" itself matches the old "*agent.ps1*" predicate.
+    assert "-like '*C:\\OEM\\agent.ps1*'" in _RESTART_AGENT_SCRIPT
+    assert "$_.ProcessId -ne $PID" in _RESTART_AGENT_SCRIPT
+    assert "Invoke-CimMethod -ClassName Win32_Process -MethodName Create" in _RESTART_AGENT_SCRIPT
 
 
 def test_maybe_autosync_handles_sync_precondition_error(monkeypatch: pytest.MonkeyPatch) -> None:

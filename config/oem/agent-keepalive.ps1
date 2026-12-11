@@ -55,19 +55,15 @@ $agentScript = 'C:\OEM\agent.ps1'
 $launcher    = 'C:\Users\Public\winpodx\launchers\hidden-launcher.vbs'
 $port        = 8765
 
-# 1. Is an agent.ps1 process alive? Match the command line the same way
-#    agent-respawn.ps1 does (classic powershell.exe + pwsh.exe), and
-#    exclude this keep-alive script + the respawn helper so we never
-#    treat our own process tree as "the agent".
+# 1. Match the actual agent script path, not e.g. restart-agent.ps1.
+#    Both classic powershell.exe and pwsh.exe count.
 function Test-AgentProcess {
     try {
         $procs = @(
             Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
                 Where-Object {
                     $_.CommandLine -and
-                    $_.CommandLine -like '*agent.ps1*' -and
-                    $_.CommandLine -notlike '*agent-keepalive*' -and
-                    $_.CommandLine -notlike '*agent-respawn*' -and
+                    $_.CommandLine -like "*$agentScript*" -and
                     ($_.Name -ieq 'powershell.exe' -or $_.Name -ieq 'pwsh.exe')
                 }
         )
@@ -123,23 +119,22 @@ if ((Test-AgentProcess) -or (Test-AgentPort)) {
 }
 
 # No agent process at all -> (re)launch via the windowless wrapper.
+# A Start-Process child inherits the scheduled task's job: Task Scheduler
+# can terminate it after this short-lived task finishes (#925). Have the
+# local WMI provider create the process in the same user's session instead.
 if (Test-Path -LiteralPath $launcher) {
-    Start-Process wscript.exe -ArgumentList @(
-        $launcher,
-        'powershell.exe',
-        '-NoProfile',
-        '-ExecutionPolicy', 'Bypass',
-        '-File', $agentScript
-    ) | Out-Null
+    $cmd = 'wscript.exe "' + $launcher + '" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + $agentScript + '"'
 } else {
-    # Launcher missing (manual delete / pre-OEM-v14 pod that somehow lost
-    # it). Direct hidden powershell flashes a ~50ms conhost, but a brief
-    # flash beats a dead agent. The apply chain's vbs_launchers step
-    # re-stages the wrapper, so this fallback is transient.
-    Start-Process powershell.exe -WindowStyle Hidden -ArgumentList @(
-        '-NoProfile',
-        '-ExecutionPolicy', 'Bypass',
-        '-File', $agentScript
-    ) | Out-Null
+    # The apply chain re-stages the wrapper if it is missing.
+    $cmd = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $agentScript + '"'
+}
+try {
+    $created = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmd } -ErrorAction Stop
+    if ($created.ReturnValue -ne 0) {
+        throw "Win32_Process.Create returned $($created.ReturnValue)"
+    }
+} catch {
+    Add-Content -LiteralPath 'C:\winpodx\agent-keepalive.log' -Value "$((Get-Date).ToString('o')) Agent launch failed: $_"
+    exit 1
 }
 exit 0

@@ -646,6 +646,8 @@ REM wscript hidden-launcher wrapper so the 1-min wakeups never flash a
 REM console. Registered via the ScheduledTasks cmdlets so we can attach
 REM BOTH an AtLogOn trigger AND a 1-minute repetition (schtasks.exe can
 REM only set one schedule per task).
+REM The 2-minute execution limit bounds the watchdog, not the agent it
+REM launches via WMI outside the task's job (#925).
 echo [WinPodX] Registering agent keep-alive scheduled task...
 echo [agent-install] step=keepalive-task status=enter>>"%SETUP_LOG%"
 if exist "C:\Users\Public\winpodx\launchers\agent-keepalive.ps1" (

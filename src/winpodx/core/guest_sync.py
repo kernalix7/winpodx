@@ -152,19 +152,25 @@ _URLACL_PS = (
 # mangled by the /exec wrapper.
 _LAUNCHER_VBS = r"C:\Users\Public\winpodx\launchers\hidden-launcher.vbs"
 _RESTART_AGENT_SCRIPT = (
+    # Match the actual agent path: restart-agent.ps1 also ends in
+    # agent.ps1, so a basename-only match kills the restart helper itself.
     "Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" |\n"
-    "  Where-Object { $_.CommandLine -like '*agent.ps1*' } |\n"
+    "  Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*C:\\OEM\\agent.ps1*' } |\n"
     "  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\n"
     "Start-Sleep -Seconds 2\n"
     f"$wrap = '{_LAUNCHER_VBS}'\n"
     "if (Test-Path -LiteralPath $wrap) {\n"
-    "  Start-Process wscript.exe -ArgumentList "
-    '("`"$wrap`"",\'"powershell.exe"\',\'"-NoProfile"\',\'"-ExecutionPolicy"\','
-    "'\"Bypass\"','\"-File\"','\"C:\\OEM\\agent.ps1\"')\n"
+    "  $cmd = 'wscript.exe \"' + $wrap + '\" powershell.exe -NoProfile "
+    '-ExecutionPolicy Bypass -File "C:\\OEM\\agent.ps1"\'\n'
     "} else {\n"
-    "  Start-Process powershell.exe -WindowStyle Hidden -ArgumentList "
-    "'-NoProfile','-ExecutionPolicy','Bypass','-File','C:\\OEM\\agent.ps1'\n"
+    "  $cmd = 'powershell.exe -NoProfile -ExecutionPolicy Bypass "
+    '-WindowStyle Hidden -File "C:\\OEM\\agent.ps1"\'\n'
     "}\n"
+    # Do not own the new agent as a child of this short-lived task (#925).
+    "$created = Invoke-CimMethod -ClassName Win32_Process -MethodName Create "
+    "-Arguments @{ CommandLine = $cmd } -ErrorAction Stop\n"
+    "if ($created.ReturnValue -ne 0) { "
+    'throw "Win32_Process.Create returned $($created.ReturnValue)" }\n'
 )
 
 
@@ -337,6 +343,7 @@ def sync_guest(cfg: Config, *, force: bool = False) -> dict[str, str]:
     idempotent; the version stamp is written only when delivery + fixes
     succeed so an interrupted run re-syncs on the next trigger.
     """
+    from winpodx.core.agent import AgentClient, AgentError
     from winpodx.core.provisioner import apply_windows_runtime_fixes
     from winpodx.core.windows_exec import WindowsExecError, run_via_transport
 
@@ -401,6 +408,13 @@ def sync_guest(cfg: Config, *, force: bool = False) -> dict[str, str]:
     # 5. Restart the agent LAST (one-shot scheduled task; fire-and-forget) so
     # it picks up the refreshed agent.ps1 + urlacl. Nothing else runs over
     # /exec after this.
+    previous_started_at = None
+    try:
+        health = AgentClient(cfg).health()
+        if isinstance(health, dict):
+            previous_started_at = health.get("started_at")
+    except AgentError:
+        pass
     try:
         r = run_via_transport(
             cfg, _restart_agent_ps(), timeout=60, description="guest-sync-agent-restart"
@@ -417,17 +431,27 @@ def sync_guest(cfg: Config, *, force: bool = False) -> dict[str, str]:
     # Poll generously; pending-resume stays the backstop if the relaunch is
     # unusually slow (e.g. a session teardown).
     if results.get("agent_restart") == "ok":
-        results["agent_back"] = "ok" if _wait_agent_back(cfg) else "timeout (still settling)"
+        results["agent_back"] = (
+            "ok"
+            if _wait_agent_back(cfg, previous_started_at=previous_started_at)
+            else "failed: agent did not return after restart"
+        )
 
     return results
 
 
-def _wait_agent_back(cfg: Config, *, timeout: int = 180, interval: float = 5.0) -> bool:
+def _wait_agent_back(
+    cfg: Config,
+    *,
+    previous_started_at: str | None = None,
+    timeout: int = 180,
+    interval: float = 5.0,
+) -> bool:
     """Poll the agent ``/health`` until it answers after a restart, or time out.
 
-    Returns True once the agent is reachable again. Bounded so a guest that
-    won't come back doesn't hang the caller forever -- the caller treats a
-    timeout as "deferred" and relies on the next pod start / pending-resume.
+    Returns True once the agent is reachable again, rejecting a response
+    from the old process while the scheduled restart is still pending.
+    Bounded so a guest that won't come back doesn't hang the caller forever.
     """
     import time
 
@@ -437,10 +461,16 @@ def _wait_agent_back(cfg: Config, *, timeout: int = 180, interval: float = 5.0) 
     deadline = time.monotonic() + max(15, timeout)
     while time.monotonic() < deadline:
         try:
-            client.health()
-            return True
+            health = client.health()
+            if previous_started_at is None:
+                return True
+            if isinstance(health, dict):
+                started_at = health.get("started_at")
+                if started_at and started_at != previous_started_at:
+                    return True
         except Exception:  # noqa: BLE001 -- agent transports raise varied types
-            time.sleep(interval)
+            pass
+        time.sleep(interval)
     return False
 
 

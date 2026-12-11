@@ -1269,6 +1269,8 @@ def _apply_agent_keepalive(cfg: Config) -> None:
         # Start Menu context intact for discovery + reverse-open.
         '$me = "$env:USERDOMAIN\\$env:USERNAME"',
         "$prin = New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunLevel Limited",
+        # Bound the watchdog itself, not the agent it launches via WMI
+        # outside the scheduled task's job (#925).
         "$set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries"
         " -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew"
         " -ExecutionTimeLimit (New-TimeSpan -Minutes 2)",
