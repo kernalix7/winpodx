@@ -598,7 +598,9 @@ def _install_query_fixture(bin_dir: Path, table: str = _QUERY_SESSION_TABLE) -> 
     """
     bin_dir.mkdir(parents=True, exist_ok=True)
     script = bin_dir / "query"
-    script.write_text(f"#!/bin/sh\ncat <<'TABLE'\n{table}TABLE\nexit 1\n", encoding="utf-8")
+    script.write_text(
+        f"#!{shutil.which('bash')}\ncat <<'TABLE'\n{table}TABLE\nexit 1\n", encoding="utf-8"
+    )
     script.chmod(0o755)
 
 

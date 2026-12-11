@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -17,7 +18,7 @@ def test_upgrade_reuses_only_the_compatible_patched_client(tmp_path, valid):
     binary = previous / "bin/sdl3-freerdp"
     binary.parent.mkdir(parents=True)
     binary.write_text(
-        "#!/bin/sh\n"
+        f"#!{shutil.which('bash')}\n"
         'test "$1" = /buildconfig || exit 1\n'
         "printf 'FreeRDP version 3.34.1\\nWITH_CLIENT_SDL3=ON WITH_WAYLAND=ON\\n'\n"
     )

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import subprocess
 import sys
 from contextlib import ExitStack
@@ -524,7 +525,7 @@ def _write_fake_podman_compose(tmp_path: Path, *, slow_phase: str | None = None)
             "fi\n"
         )
     script = tmp_path / "podman-compose"
-    script.write_text(f"#!/bin/sh\n{slow_case}exit 0\n", encoding="utf-8")
+    script.write_text(f"#!{shutil.which('bash')}\n{slow_case}exit 0\n", encoding="utf-8")
     script.chmod(0o755)
     return script
 
