@@ -107,6 +107,24 @@ def test_apply_max_sessions_runs_via_windows_exec(monkeypatch):
     assert "Restart-Service" not in payload
 
 
+def test_apply_max_sessions_checks_both_registry_values_before_noop(monkeypatch):
+    """An unchanged cap must not mask a drifted single-user restriction (#876)."""
+    from winpodx.core import provisioner
+    from winpodx.core.config import Config
+
+    cfg = Config()
+    cfg.pod.max_sessions = 25
+    captured = _mock_run_in_windows(monkeypatch)
+    provisioner._apply_max_sessions(cfg)
+    _, payload = captured[0]
+
+    assert payload.index(
+        "$single = (Get-ItemProperty $pTs -Name fSingleSessionPerUser"
+    ) < payload.index("if ($current -eq $desired -and $single -eq 0)")
+    assert "if ($single -ne 0) {" in payload
+    assert "Set-ItemProperty -Path $pTs -Name fSingleSessionPerUser -Value 0" in payload
+
+
 def test_apply_max_sessions_raises_on_nonzero_rc(monkeypatch):
     """v0.1.9.4: helpers no longer silently swallow non-zero rc."""
 
