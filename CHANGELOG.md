@@ -21,6 +21,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 - Document the manual RDP backend's provisioning limits and warn against running the managed VM's OEM installer on an existing Windows machine (#431). Thanks @sundaysfantasy for reporting the existing-VM use case.
 - Use the redesigned Dashboard and Applications screenshots in both READMEs and the Dashboard for the website's social preview, labeling the older RemoteApp demonstration as such (#899). Thanks @realahmed7777.
 - Clarify which Windows-on-KVM tuning settings WinPodX applies and which the tuning summary only reports, and document the supported `pod.tuning_profile` values (#526). Thanks @ismikes.
+- Document single-monitor selection per RemoteApp and the trade-offs of the X11, XWayland, and native Wayland monitor modes (#544). Thanks @srini1116 and @ismikes.
 
 ### Fixed
 

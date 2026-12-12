@@ -240,6 +240,22 @@ Native Wayland RemoteApps using SDL3 FreeRDP advertise each connected monitor au
 
 Change it with `winpodx config set rdp.multimon off` or via the GUI Settings page.
 
+### Use one monitor for a RemoteApp
+
+On the X11/XWayland client, `/span` presents all displays to Windows as one wide monitor. To use a single monitor, set `rdp.multimon` to `off` as shown above. To select which monitor FreeRDP uses for an app's session, run `xfreerdp /list:monitor` (or `xfreerdp3 /list:monitor` if that is your client binary). Add or update the `[rdp]` section of that app's `app.toml` under `${XDG_DATA_HOME:-$HOME/.local/share}/winpodx/discovered/<app>/` (or `winpodx/apps/<app>/` for a user profile, which takes precedence):
+
+```toml
+[rdp]
+multimon = "off"
+extra_flags = "/monitors:1"
+```
+
+Use one ID from the client's list, not the Linux display settings' monitor number. On Wayland, `off` selects the legacy client for this app and requires working XWayland. Reopen the RemoteApp for the change to take effect. This limits the RDP session to one monitor but does not guarantee where the Linux window manager places the local window.
+
+If you want to keep both monitors and maximize on just one, try `multimon` instead on X11. If pointer input is offset on a layout with a screen left of or above the primary, test with the primary at the top-left. FreeRDP has had [RAIL input bugs on such layouts](https://github.com/FreeRDP/FreeRDP/issues/10373); `off` remains the one-monitor alternative.
+
+This setting is for RemoteApps; it does not change the Full Desktop monitor layout.
+
 ## Health checks
 
 `winpodx doctor` checks the install source, dependencies, KVM / rootless setup, backend and ports, config / pending state, desktop entries, container health, guest agent, and OEM drift. It prints each finding with details and a suggested fix:
