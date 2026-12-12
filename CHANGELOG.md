@@ -17,6 +17,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 - Add `winpodx install compact-disk` to reclaim unused host storage with Windows ReTrim without changing the VM's disk capacity (#831). Thanks @codeart1st.
 - Add `winpodx install compact-disk` to reclaim unused host storage with Windows ReTrim without changing the VM's disk capacity. Compaction blocks unattended pause, stop, and disk auto-grow while it waits for Windows, and each run clears a bounded batch of stale results (#831). Thanks @codeart1st.
 - Add a Windows Desktop action to Windows app launchers on Linux desktops that show launcher actions (#469). Thanks @kernalix7.
+- Add opt-in `desktop.mime_icons` to import Windows document icons for supported file types without changing their default apps (#851). Thanks @GameSoul7Eugene.
 
 ### Changed
 
@@ -41,6 +42,11 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 - Clarify that PCI passthrough may require preparing other devices in the IOMMU group, but only explicitly assigned devices are added to Windows (#286). Thanks @vkkindia.
 - Distinguish a Windows readiness timeout from app discovery deferral in the shell installer. Keep the installed WinPodX files and guest storage without claiming the guest finished booting. Thanks @SeanJean09 and @KoustubhJain for the reports (#822).
 - Distinguish Windows readiness failures from app discovery deferral in the shell installer, on both fresh installs and upgrades. Readiness failures return exit code 4 without rolling back WinPodX or deleting guest storage; pending work can resume on a later launch. Thanks @SeanJean09 and @KoustubhJain for the reports (#822).
+- Explain why choosing a Windows app as the default on Linux changes how a file opens, but not its document icon (#851). Thanks @GameSoul7Eugene.
+
+### Fixed
+
+- Uninstall removes WinPodX entries from user MIME association lists without deleting other handlers for the same file type (#851). Thanks @GameSoul7Eugene.
 - Stop SDL3 FreeRDP's transient connection window from flashing when opening a native Wayland RemoteApp. FreeRDP errors are still logged. Thanks @kernalix7 for reporting it.
 - Match native Wayland RemoteApps to their own desktop IDs and publish their PNG icons directly using the FreeRDP SDL3 backport in `packaging/freerdp/`. When no Windows identity matches, an independent window can use a unique matching icon (same dimensions, alpha, and opaque pixels). Shared icons do not assign an identity, and a RAIL owner relationship is not used to infer an independent icon. XWayland is unchanged. Thanks @kernalix7 for reporting it.
 - Refresh native Wayland RemoteApp dialog ownership when RAIL changes it, keeping independent windows separate. The curl installer now builds/reuses a pinned patched FreeRDP 3.34.1 client inside its private venv on compatible SDL 3.4+ hosts, including SDL 3.4.22, and installs the needed build packages on Fedora, Arch, and openSUSE. VM data cleanup no longer removes the client; if optional build dependencies are unavailable or skipped, the distro client remains usable with limited icon/grouping support. Thanks @kernalix7 for reporting it.

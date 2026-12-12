@@ -4,6 +4,21 @@
 
 전체 기능 셋: 주변기기 & 공유, 멀티세션 RDP, 앱 프로필, reverse-open (Linux 앱이 Windows "Open with…" 메뉴에 등장).
 
+## Linux 파일 관리자에서 Windows 앱 사용하기
+
+찾아낸 Windows 앱은 처리 가능한 파일 형식의 Linux **연결 프로그램** 메뉴에 표시될 수 있습니다(`desktop.mime_associations`). 예를 들어 `.docx`의 기본 앱으로 Word를 선택하면 문서를 Word로 열지만 문서 아이콘은 바뀌지 않습니다. 앱 아이콘은 실행 메뉴나 앱 선택 창에서 Word를 표시하고, 파일 관리자는 Linux의 MIME 데이터베이스와 아이콘 테마에서 문서 아이콘을 별도로 가져옵니다.
+
+지원되는 파일 형식에 Windows 문서 아이콘을 사용하려면 다음과 같이 기능을 켜고 앱을 다시 탐색하세요.
+
+```bash
+winpodx config set desktop.mime_icons true
+winpodx app refresh
+```
+
+`desktop.mime_associations`와 `shared-mime-info` 패키지의 `update-mime-database`가 필요합니다. 파일을 어떤 앱으로 열든 Linux 사용자 계정의 MIME 유형 아이콘에 적용되며, 기본 앱은 바꾸지 않습니다. 사용자가 이미 지정한 MIME 아이콘은 건드리지 않고, 가져올 수 있는 문서 아이콘이 없는 파일은 기존 아이콘을 유지합니다. 이전 아이콘으로 돌아가려면 `winpodx config set desktop.mime_icons false`를 실행하세요. WinPodX 앱이나 WinPodX 자체를 제거해도 해당 아이콘 설정이 지워집니다. 캐시된 아이콘을 새로 읽으려면 파일 관리자를 다시 열어야 할 수 있습니다.
+
+이 기능은 Windows **연결 프로그램** 메뉴에 Linux 앱을 추가하는 reverse-open과 별개입니다.
+
 ## Reverse-open (Linux 앱이 Windows "Open with…" 에)
 
 v0.5.0 에 ship, 이후 기본 활성. Windows 게스트 안에서 아무 파일이나 우클릭하면 Linux 측 핸들러가 "Open with…" 메뉴에 등장 — `.txt` 는 Kate, `.png` 는 gwenview, `.html` 은 Firefox 등. 하나 선택하면 파일 열기가 호스트의 `xdg-open` 으로 round-trip 해서 실제로 Linux 에서 설정한 앱에 도착.

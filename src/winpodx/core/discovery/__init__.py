@@ -43,7 +43,7 @@ from pathlib import Path
 from typing import Any
 
 from winpodx.core.app import discovered_apps_dir as _app_discovered_apps_dir
-from winpodx.core.config import Config
+from winpodx.core.config import Config, DesktopConfig
 from winpodx.utils.paths import bundle_dir
 from winpodx.utils.toml_writer import dumps as toml_dumps
 
@@ -67,6 +67,9 @@ _MAX_ICON_BYTES = 1_048_576  # 1 MiB per icon
 # decode so a hostile guest can't hand us a multi-gigabyte icon_b64 that
 # base64.b64decode would materialise in full (RS-01 / CWE-400).
 _MAX_ICON_B64_LEN = 4 * ((_MAX_ICON_BYTES + 2) // 3)
+_MAX_DOCUMENT_ICON_BYTES = 16 * 1024
+_MAX_DOCUMENT_ICONS_PER_APP = 16
+_MAX_DOCUMENT_ICON_TOTAL = 1024 * 1024
 _MAX_NAME_LEN = 255
 _MAX_PATH_LEN = 1024
 
@@ -291,6 +294,8 @@ class DiscoveredApp:
     # scan in discover_apps.ps1), e.g. [".docx", ".xlsx"]. Mapped to MIME types
     # for the .desktop MimeType= when desktop.mime_associations is on (#545).
     extensions: list[str] = field(default_factory=list)
+    # None means the scan did not request document icons; {} means it found none.
+    document_icons: dict[str, bytes] | None = field(default=None, repr=False)
     # #581 Goal 2: the app's Start Menu subfolder, relative + sanitized, with
     # "/" separators (e.g. "Microsoft Office/Tools"). "" = top-level. Mirrored
     # into a nested winpodx submenu by the desktop-entry / menu generators.
@@ -734,6 +739,12 @@ def discover_apps(
             )
         script_body = patched
 
+    include_document_icons = cfg.desktop.mime_associations and cfg.desktop.mime_icons
+    if include_document_icons:
+        script_body = script_body.replace(
+            "$WinpodxMimeIcons = $false", "$WinpodxMimeIcons = $true", 1
+        )
+
     # Wait for at least one transport to answer before invoking the
     # script. Covers the install.sh race where migrate's apply chain
     # just cycled TermService (multi-session activation) and the
@@ -775,7 +786,9 @@ def discover_apps(
                     f"Discovery script failed (rc={tresult.rc}): {tresult.stderr.strip()}",
                     kind="timeout" if tresult.rc == 124 else "script_failed",
                 )
-            return _parse_discovery_output(tresult.stdout)
+            return _parse_discovery_output(
+                tresult.stdout, include_document_icons=include_document_icons
+            )
 
         # Agent unreachable — fall back to FreeRDP RemoteApp. Slower (30s
         # cap) but always available once the pod is up and RDP works.
@@ -822,7 +835,7 @@ def discover_apps(
                 kind="timeout" if result.rc == 124 else "script_failed",
             )
 
-        return _parse_discovery_output(result.stdout)
+        return _parse_discovery_output(result.stdout, include_document_icons=include_document_icons)
 
     def _uwp_count(found) -> int:
         return sum(1 for a in found if getattr(a, "source", "") == "uwp")
@@ -994,7 +1007,9 @@ def _run_bounded(
     return b"".join(stdout_chunks), b"".join(stderr_chunks), proc.returncode
 
 
-def _parse_discovery_output(stdout: str) -> list[DiscoveredApp]:
+def _parse_discovery_output(
+    stdout: str, *, include_document_icons: bool = False
+) -> list[DiscoveredApp]:
     """Parse the JSON array emitted by ``discover_apps.ps1``."""
     text = stdout.strip()
     if not text:
@@ -1020,6 +1035,7 @@ def _parse_discovery_output(stdout: str) -> list[DiscoveredApp]:
         )
 
     apps: list[DiscoveredApp] = []
+    document_icon_budget = _MAX_DOCUMENT_ICON_TOTAL if include_document_icons else None
     truncated = False
     for entry in raw:
         if not isinstance(entry, dict):
@@ -1027,9 +1043,11 @@ def _parse_discovery_output(stdout: str) -> list[DiscoveredApp]:
         if entry.get("_truncated") is True:
             truncated = True
             continue
-        parsed = _entry_to_discovered(entry)
+        parsed = _entry_to_discovered(entry, document_icon_budget=document_icon_budget)
         if parsed is not None:
             apps.append(parsed)
+            if document_icon_budget is not None and parsed.document_icons:
+                document_icon_budget -= sum(map(len, parsed.document_icons.values()))
         if len(apps) >= _MAX_APPS:
             truncated = True
             break
@@ -1074,7 +1092,35 @@ def _sanitize_start_menu_folder(raw: object) -> str:
     return "/".join(components)
 
 
-def _entry_to_discovered(entry: dict[str, Any]) -> DiscoveredApp | None:
+def _decode_document_icons(
+    raw: object, extensions: list[str], budget: int | None
+) -> dict[str, bytes] | None:
+    if not isinstance(raw, dict) or budget is None:
+        return None
+    if not budget:
+        return {}
+    icons: dict[str, bytes] = {}
+    for ext in extensions:
+        value = raw.get(ext)
+        limit = min(budget, _MAX_DOCUMENT_ICON_BYTES)
+        if not isinstance(value, str) or not value or len(value) > 4 * ((limit + 2) // 3):
+            continue
+        try:
+            png = base64.b64decode(value, validate=True)
+        except (binascii.Error, ValueError):
+            continue
+        if len(png) > limit or not _validate_png_bytes(png):
+            continue
+        icons[ext] = png
+        budget -= len(png)
+        if not budget or len(icons) == _MAX_DOCUMENT_ICONS_PER_APP:
+            break
+    return icons
+
+
+def _entry_to_discovered(
+    entry: dict[str, Any], *, document_icon_budget: int | None = None
+) -> DiscoveredApp | None:
     """Validate and convert one JSON entry into a ``DiscoveredApp``."""
     raw_name = entry.get("name")
     path = entry.get("path")
@@ -1185,6 +1231,9 @@ def _entry_to_discovered(entry: dict[str, Any]) -> DiscoveredApp | None:
         exe_hash=exe_hash,
         icon_bytes=icon_bytes,
         extensions=extensions,
+        document_icons=_decode_document_icons(
+            entry.get("document_icons"), extensions, document_icon_budget
+        ),
         start_menu_folder=start_menu_folder,
         url_schemes=url_schemes,
     )
@@ -1265,7 +1314,8 @@ def persist_discovered(
     from winpodx.core.app import suppressed_app_slugs
 
     suppressed = suppressed_app_slugs()  # user-deleted discovered apps (#514)
-    mime_enabled = _mime_associations_enabled()  # file associations on? (#545)
+    desktop = _desktop_config()
+    mime_enabled = desktop.mime_associations
 
     seen: set[str] = set()
     for app in apps:
@@ -1378,17 +1428,53 @@ def persist_discovered(
                 continue
             _safe_rmtree(child, root)
 
+    if replace and target_dir is None:
+        from winpodx.desktop.mime_icons import remove_mime_icons
+
+        if not (mime_enabled and desktop.mime_icons):
+            remove_mime_icons()
+        elif had_real_apps and any(app.document_icons is not None for app in apps):
+            _publish_discovered_document_icons(apps, written)
+
     return written
 
 
-def _mime_associations_enabled() -> bool:
-    """Whether to write file associations into discovered TOMLs (#545, default on)."""
+def _desktop_config() -> DesktopConfig:
     try:
-        from winpodx.core.config import Config
-
-        return bool(Config.load().desktop.mime_associations)
+        return Config.load().desktop
     except Exception:  # noqa: BLE001 — never let a config read break discovery
-        return True
+        return DesktopConfig()
+
+
+def _publish_discovered_document_icons(apps: list[DiscoveredApp], written: list[Path]) -> None:
+    """Publish only document icons for apps and file types we actually advertise."""
+    from winpodx.core.app import list_available_apps
+    from winpodx.core.mime_map import mime_for_extension
+    from winpodx.desktop.mime_icons import sync_mime_icons
+
+    available = {
+        app.name: app for app in list_available_apps() if not app.hidden and app.mime_types
+    }
+    persisted = {path.parent.name for path in written}
+    selected: dict[str, dict[str, bytes]] = {}
+    for app in apps:
+        if not app.document_icons or app.name not in persisted or app.name in selected:
+            continue
+        info = available.get(app.name)
+        if (
+            info is None
+            or info.executable.casefold() != app.executable.casefold()
+            or info.launch_uri.casefold() != app.launch_uri.casefold()
+        ):
+            continue
+        mime_types = set(info.mime_types)
+        by_mime: dict[str, bytes] = {}
+        for ext, icon in app.document_icons.items():
+            mime = mime_for_extension(ext)
+            if mime and mime in mime_types:
+                by_mime.setdefault(mime, icon)
+        selected[app.name] = by_mime
+    sync_mime_icons(selected)
 
 
 def _backfill_mime_types(toml_path: Path, app: DiscoveredApp, mime_enabled: bool = True) -> None:

@@ -528,6 +528,7 @@ language = "auto"                                # UI 언어: auto | en | ko | z
 
 [desktop]
 mime_associations = true                         # 탐지된 앱이 파일 관리자 "다른 프로그램으로 열기"에 실제 파일 타입 제공 (#545); 기본 핸들러로 설정 안 함
+mime_icons = false                               # 등록된 파일 형식에 Windows 문서 아이콘 사용(선택 사항). 기본 앱은 바꾸지 않음
 full_app_scan = false                            # false = 시작메뉴 전용 검출(깨끗한 메뉴, 폴더 그룹화); true = 레지스트리 App Paths / Chocolatey / Scoop / 전체 UWP 도 스캔 (#581) — 시작메뉴 항목 없는 포터블 앱용
 
 [reverse_open]

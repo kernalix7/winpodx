@@ -17,6 +17,7 @@
 - `winpodx install compact-disk`를 추가했습니다. VM 디스크 용량을 바꾸지 않고 Windows ReTrim으로 사용하지 않는 호스트 저장 공간을 회수합니다 (#831). @codeart1st 제보.
 - `winpodx install compact-disk`를 추가했습니다. VM 디스크 용량을 바꾸지 않고 Windows ReTrim으로 사용하지 않는 호스트 저장 공간을 회수합니다. Windows 작업의 완료를 기다리는 동안 자동 일시 정지·종료·디스크 확장을 막고, 매 실행마다 오래된 결과 파일을 일정 개수까지 정리합니다 (#831). @codeart1st 제보.
 - 런처 동작을 지원하는 Linux 데스크톱에서 Windows 앱 런처에 전체 Windows 데스크톱 바로가기를 추가했습니다 (#469). @kernalix7 제안.
+- 기본 앱을 바꾸지 않고 지원되는 파일 형식의 Windows 문서 아이콘을 가져오는 선택 설정 `desktop.mime_icons`를 추가했습니다 (#851). @GameSoul7Eugene 제보.
 
 ### Changed
 
@@ -41,6 +42,11 @@
 - PCI 패스스루에는 같은 IOMMU 그룹의 다른 장치에 대한 준비가 필요할 수 있지만, 명시적으로 할당한 장치만 Windows에 추가된다는 점을 명확히 했습니다 (#286). @vkkindia 제보.
 - 셸 설치 프로그램에서 Windows 응답 대기 시간 초과와 앱 검색 지연을 구분합니다. WinPodX 파일과 게스트 저장소는 유지하며 게스트가 부팅을 마쳤다고 표시하지 않습니다. @SeanJean09, @KoustubhJain 제보 (#822).
 - 셸 설치 프로그램이 첫 설치와 업그레이드 모두에서 Windows 준비 실패와 앱 검색 지연을 구분합니다. 준비 실패는 종료 코드 4를 반환하지만 WinPodX와 게스트 저장소를 유지하며, 남은 작업은 이후 실행에서 재개할 수 있습니다. @SeanJean09, @KoustubhJain 제보 (#822).
+- Linux에서 Windows 앱을 기본 앱으로 선택해도 파일을 여는 방식만 바뀌고 문서 아이콘은 바뀌지 않는 이유를 설명했습니다 (#851). @GameSoul7Eugene 제보.
+
+### Fixed
+
+- 제거할 때 사용자 MIME 연결 목록에서 WinPodX 항목만 삭제하고 같은 파일 형식의 다른 연결 프로그램은 유지합니다 (#851). @GameSoul7Eugene 제보.
 - 네이티브 Wayland RemoteApp을 열 때 SDL3 FreeRDP의 임시 연결창이 나타나지 않도록 수정했습니다. FreeRDP 오류는 계속 로그에 기록합니다. @kernalix7 제보.
 - `packaging/freerdp/`의 SDL3 FreeRDP 백포트로 네이티브 Wayland RemoteApp에 각자의 데스크톱 ID와 PNG 아이콘을 전달합니다. Windows 식별자가 매칭되지 않는 독립 창은 크기·알파·불투명 픽셀이 모두 일치하는 아이콘이 하나뿐일 때만 해당 앱에 연결합니다. 공유 아이콘으로는 앱을 추정하지 않고, RAIL이 부모를 지정한 창에는 독립 아이콘을 추정하지 않습니다. XWayland는 변경하지 않습니다. @kernalix7 제보.
 - RAIL의 창 소유 관계 변경을 Wayland에 반영하고 독립 창은 별도로 표시합니다. curl 설치 프로그램은 SDL 3.4.22를 포함한 SDL 3.4 이상 호스트에서 패치된 FreeRDP 3.34.1을 전용 venv에 빌드하거나 재사용하며, Fedora·Arch·openSUSE에서는 필요한 빌드 패키지를 설치합니다. VM 데이터 정리는 클라이언트를 삭제하지 않으며, 선택적 빌드 의존성을 사용할 수 없거나 건너뛰면 아이콘·그룹 지원이 제한된 배포판 클라이언트를 사용합니다. @kernalix7 제보.

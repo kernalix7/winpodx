@@ -46,12 +46,57 @@ chmod +x "$SANDBOX/.local/bin/winpodx-run"
 touch "$SANDBOX/.local/share/applications/winpodx.desktop"
 touch "$SANDBOX/.local/share/applications/winpodx-notepad.desktop"
 touch "$SANDBOX/.local/share/applications/winpodx-paint.desktop"
-echo "[Desktop Entry]" > "$SANDBOX/.local/share/applications/mimeinfo.cache"
+cat > "$SANDBOX/.local/share/applications/other.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Native app
+Exec=true
+MimeType=image/png;
+EOF
+echo "[MIME Cache]" > "$SANDBOX/.local/share/applications/mimeinfo.cache"
 echo "image/png=winpodx-paint.desktop;other.desktop;" \
     >> "$SANDBOX/.local/share/applications/mimeinfo.cache"
+cat > "$SANDBOX/.config/mimeapps.list" <<'EOF'
+[Default Applications]
+image/png=winpodx-paint.desktop;other.desktop;other-winpodx-editor.desktop;
+text/plain=winpodx-notepad.desktop;
+[Added Associations]
+image/png=other.desktop;winpodx-paint.desktop;another.desktop;
+[Removed Associations]
+image/png=other.desktop;winpodx-paint.desktop;
+[Other Section]
+image/png=winpodx-paint.desktop;
+EOF
+printf '[Default Applications]\r\nimage/png=winpodx-paint.desktop;other.desktop\r\n' \
+    > "$SANDBOX/.config/kde-mimeapps.list"
+printf '[Default Applications]\ntext/plain=winpodx-notepad.desktop;\n' \
+    > "$SANDBOX/.local/share/applications/mimeapps.list"
 
 touch "$SANDBOX/.local/share/icons/hicolor/scalable/apps/winpodx.svg"
 touch "$SANDBOX/.local/share/icons/hicolor/scalable/apps/winpodx-notepad.svg"
+
+MIME_ROOT="$SANDBOX/.local/share/mime"
+MIME_ICONS="$SANDBOX/.local/share/icons/hicolor/32x32/mimetypes"
+DOC_DIGEST="$(printf 'text/plain' | sha256sum)"
+OWNED_ICON="winpodx-document-notepad-${DOC_DIGEST:0:16}"
+FOREIGN_ICON="winpodx-document-foreign-${DOC_DIGEST:0:16}"
+mkdir -p "$MIME_ROOT/packages" "$MIME_ICONS"
+cat > "$MIME_ROOT/packages/winpodx-document-notepad.xml" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- winpodx:document-icons:v1 -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="text/plain"><icon name="$OWNED_ICON"/></mime-type>
+</mime-info>
+EOF
+cat > "$MIME_ROOT/packages/winpodx-document-foreign.xml" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- winpodx:document-icons:v1 -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="text/plain"><icon name="$FOREIGN_ICON"/></mime-type>
+  <mime-type type="text/plain"><comment>Additional user metadata</comment></mime-type>
+</mime-info>
+EOF
+touch "$MIME_ICONS/$OWNED_ICON.png" "$MIME_ICONS/$FOREIGN_ICON.png"
 
 echo 'placeholder' > "$SANDBOX/.config/winpodx/winpodx.toml"
 touch "$SANDBOX/.config/autostart/winpodx-tray.desktop"
@@ -109,10 +154,44 @@ assert_gone "$SANDBOX/.local/share/applications/winpodx-notepad.desktop"
 assert_gone "$SANDBOX/.local/share/applications/winpodx-paint.desktop"
 assert_gone "$SANDBOX/.local/share/icons/hicolor/scalable/apps/winpodx.svg"
 assert_gone "$SANDBOX/.local/share/icons/hicolor/scalable/apps/winpodx-notepad.svg"
+assert_gone "$MIME_ROOT/packages/winpodx-document-notepad.xml"
+assert_gone "$MIME_ICONS/$OWNED_ICON.png"
+if [[ ! -f "$MIME_ROOT/packages/winpodx-document-foreign.xml" || \
+      ! -f "$MIME_ICONS/$FOREIGN_ICON.png" ]]; then
+    echo "[smoke] FAIL: unrelated document icon files were removed" >&2
+    FAIL=$((FAIL + 1))
+fi
+if command -v update-mime-database >/dev/null &&
+   ! grep -Fxq "text/plain:$FOREIGN_ICON" "$MIME_ROOT/icons"; then
+    echo "[smoke] FAIL: MIME database did not restore the other icon" >&2
+    FAIL=$((FAIL + 1))
+fi
 assert_gone "$SANDBOX/.local/share/winpodx"
 assert_gone "$SANDBOX/.config/winpodx"
 assert_gone "$SANDBOX/.config/autostart/winpodx-tray.desktop"
 assert_mime_cleaned "$SANDBOX/.local/share/applications/mimeinfo.cache"
+assert_associations() {
+    if ! diff -u - "$1"; then
+        echo "[smoke] FAIL: wrong association cleanup -- $1" >&2
+        FAIL=$((FAIL + 1))
+    fi
+}
+grep -Fxq 'image/png=other.desktop;' "$SANDBOX/.local/share/applications/mimeinfo.cache" ||
+    { echo "[smoke] FAIL: native cache association removed" >&2; FAIL=$((FAIL + 1)); }
+assert_associations "$SANDBOX/.config/mimeapps.list" <<'EOF'
+[Default Applications]
+image/png=other.desktop;other-winpodx-editor.desktop;
+[Added Associations]
+image/png=other.desktop;another.desktop;
+[Removed Associations]
+image/png=other.desktop;
+[Other Section]
+image/png=winpodx-paint.desktop;
+EOF
+assert_associations "$SANDBOX/.config/kde-mimeapps.list" \
+    < <(printf '[Default Applications]\r\nimage/png=other.desktop;\r\n')
+assert_associations "$SANDBOX/.local/share/applications/mimeapps.list" \
+    < <(printf '[Default Applications]\n')
 
 if [ "$FAIL" -gt 0 ]; then
     echo "[smoke] $FAIL assertion(s) failed" >&2

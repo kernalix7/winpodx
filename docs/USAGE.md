@@ -534,6 +534,7 @@ language = "auto"                                # UI language: auto | en | ko |
 
 [desktop]
 mime_associations = true                         # Discovered apps offer their real file types in the file manager's "Open with" (#545); never set as the default handler
+mime_icons = false                               # Opt in to Windows document icons for registered file types; does not choose default apps
 full_app_scan = false                            # false = Start-Menu-only discovery (clean menu, folder-grouped); true = also scan registry App Paths / Chocolatey / Scoop / all UWP (#581) — for portable apps with no Start Menu entry
 
 [reverse_open]

@@ -433,11 +433,78 @@ fi
 
 # --- 3. Icons ---
 ICON_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor"
+# Match the ownership marker and PNG names emitted by desktop/mime_icons.py.
+# An unrelated package or icon at a colliding filename is not ours to remove.
+owned_document_icon_names() {
+    local file="$1" stem="$2" mime name digest previous=""
+    local LC_ALL=C
+    local -a rows=() names=()
+    local row='^  <mime-type type="([a-z0-9][a-z0-9.+_-]{0,126}/[a-z0-9][a-z0-9.+_-]{0,126})"><icon name="([a-z0-9_-]+)"/></mime-type>$'
+    mapfile -t rows < "$file" || return 1
+    (( ${#rows[@]} > 4 && ${#rows[@]} <= 20 )) || return 1
+    [[ "${rows[0]}" == '<?xml version="1.0" encoding="UTF-8"?>' &&
+       "${rows[1]}" == '<!-- winpodx:document-icons:v1 -->' &&
+       "${rows[2]}" == '<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">' &&
+       "${rows[-1]}" == '</mime-info>' ]] || return 1
+    local i
+    for ((i = 3; i < ${#rows[@]} - 1; i++)); do
+        [[ "${rows[i]}" =~ $row ]] || return 1
+        mime="${BASH_REMATCH[1]}" name="${BASH_REMATCH[2]}"
+        [[ "$mime" > "$previous" ]] || return 1
+        digest="$(printf '%s' "$mime" | sha256sum)" || return 1
+        [[ "$name" == "$stem-${digest:0:16}" ]] || return 1
+        previous="$mime"
+        names+=("$name")
+    done
+    printf '%s\n' "${names[@]}"
+}
+
+remove_document_icons() {
+    local mime_root="${XDG_DATA_HOME:-$HOME/.local/share}/mime"
+    local package stem icon_name size size_dir names
+    local changed=false
+    local -a icon_names=()
+    [[ ! -L "$mime_root" && ! -L "$mime_root/packages" ]] || return 0
+    for package in "$mime_root/packages"/winpodx-document-*.xml; do
+        [[ -f "$package" && ! -L "$package" ]] || continue
+        stem="${package##*/}"
+        stem="${stem%.xml}"
+        [[ "$stem" =~ ^winpodx-document-[a-z0-9_-]{1,64}$ ]] || continue
+        names="$(owned_document_icon_names "$package" "$stem")" || continue
+        mapfile -t icon_names <<< "$names"
+        rm -f -- "$package" || continue
+        changed=true
+        [[ ! -L "${ICON_DIR%/*}" && ! -L "$ICON_DIR" ]] || continue
+        for size in 16 22 24 32 48 64 128 256; do
+            size_dir="$ICON_DIR/${size}x${size}"
+            [[ -d "$size_dir/mimetypes" && ! -L "$size_dir" && ! -L "$size_dir/mimetypes" ]] ||
+                continue
+            for icon_name in "${icon_names[@]}"; do
+                rm -f -- "$size_dir/mimetypes/$icon_name.png" ||
+                    log "Could not remove WinPodX document icon: $icon_name"
+            done
+        done
+    done
+    if [[ "$changed" == true ]]; then
+        if command -v update-mime-database >/dev/null 2>&1 &&
+            [[ -z "$(find "$mime_root" -maxdepth 2 -path "$mime_root/packages" -prune \
+                -o -type l -print -quit)" ]] &&
+            update-mime-database "$mime_root" 2>/dev/null; then
+            log "Removed WinPodX document icon overrides"
+        else
+            log "Could not rebuild the user MIME database after removing WinPodX document icons"
+        fi
+    fi
+}
+remove_document_icons
+
 if [[ -d "$ICON_DIR" ]]; then
-    ICON_COUNT=$(find "$ICON_DIR" \( -name "winpodx-*" -o -name "winpodx.svg" \) 2>/dev/null | wc -l)
+    ICON_COUNT=$(find "$ICON_DIR" ! -path '*/mimetypes/*' \
+        \( -name "winpodx-*" -o -name "winpodx.svg" \) 2>/dev/null | wc -l)
     if [[ "$ICON_COUNT" -gt 0 ]]; then
         if ask "Remove $ICON_COUNT icons?"; then
-            find "$ICON_DIR" \( -name "winpodx-*" -o -name "winpodx.svg" \) -delete 2>/dev/null || true
+            find "$ICON_DIR" ! -path '*/mimetypes/*' \
+                \( -name "winpodx-*" -o -name "winpodx.svg" \) -delete 2>/dev/null || true
             log "Removed $ICON_COUNT icons"
             REMOVED=$((REMOVED + ICON_COUNT))
         fi
@@ -451,20 +518,60 @@ if [[ -d "$ICON_DIR" ]]; then
 fi
 
 # --- 4. MIME associations ---
-MIMEINFO="${XDG_DATA_HOME:-$HOME/.local/share}/applications/mimeinfo.cache"
-if [[ -f "$MIMEINFO" ]] && grep -q "winpodx" "$MIMEINFO" 2>/dev/null; then
-    sed -i '/winpodx/d' "$MIMEINFO" 2>/dev/null || true
-    log "Cleaned WinPodX MIME associations"
-fi
-# mimeapps.list keeps [Default Applications] / [Added Associations] entries
-# pointing at winpodx-*.desktop (written by `winpodx app install --mime` and
-# `winpodx doctor --fix` via xdg-mime default). Left behind they dangle at
-# removed handlers. Drop any line that references a winpodx handler.
-MIMEAPPS="${XDG_CONFIG_HOME:-$HOME/.config}/mimeapps.list"
-if [[ -f "$MIMEAPPS" ]] && grep -q "winpodx-" "$MIMEAPPS" 2>/dev/null; then
-    sed -i '/winpodx-/d' "$MIMEAPPS" 2>/dev/null || true
-    log "Cleaned WinPodX entries from mimeapps.list"
-fi
+# Remove individual desktop IDs, not whole MIME rows: native handlers may
+# share a row with a WinPodX app. Only edit user-level association files.
+scrub_winpodx_associations() {
+    local file="$1" tmp
+    [[ -f "$file" ]] && grep -q 'winpodx' "$file" || return 0
+    tmp="$(mktemp -- "$file.XXXXXX")" || return 1
+    if ! awk '
+        /^\[/ {
+            group = $0
+            sub(/\r$/, "", group)
+            associations = (group == "[MIME Cache]" || group == "[Default Applications]" ||
+                            group == "[Added Associations]" || group == "[Removed Associations]")
+        }
+        associations && /^[[:alnum:]][^=]*=/ {
+            eq = index($0, "=")
+            n = split(substr($0, eq + 1), ids, ";")
+            keep = ""
+            removed = 0
+            for (i = 1; i <= n; i++) {
+                id = ids[i]
+                gsub(/^[[:space:]]+|[[:space:]]+$/, "", id)
+                if (id ~ /^winpodx(-[^;[:space:]]+)?\.desktop$/) {
+                    removed = 1
+                } else if (id != "") {
+                    keep = keep id ";"
+                }
+            }
+            if (removed) {
+                if (keep != "") print substr($0, 1, eq) keep ($0 ~ /\r$/ ? "\r" : "")
+                next
+            }
+        }
+        { print }
+    ' "$file" > "$tmp"; then
+        rm -f -- "$tmp"
+        return 1
+    fi
+    if cmp -s -- "$tmp" "$file"; then
+        rm -f -- "$tmp"
+    elif chmod --reference="$file" -- "$tmp" && mv -f -- "$tmp" "$file"; then
+        log "Cleaned WinPodX associations in $file"
+    else
+        rm -f -- "$tmp"
+        return 1
+    fi
+}
+
+MIME_CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}"
+for associations_file in "$DESKTOP_DIR/mimeinfo.cache" \
+    "$MIME_CONFIG_DIR/mimeapps.list" "$MIME_CONFIG_DIR"/*-mimeapps.list \
+    "$DESKTOP_DIR/mimeapps.list" "$DESKTOP_DIR"/*-mimeapps.list; do
+    scrub_winpodx_associations "$associations_file" ||
+        log "Could not clean WinPodX associations in $associations_file"
+done
 
 # --- 5. App definitions ---
 DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/winpodx"

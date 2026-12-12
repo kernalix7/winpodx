@@ -148,6 +148,33 @@ def test_desktop_config_full_app_scan_round_trips(tmp_path, monkeypatch):
     assert Config.load().desktop.full_app_scan is True
 
 
+def test_desktop_config_mime_icons_defaults_off_and_round_trips(tmp_path, monkeypatch):
+    from winpodx.core.config import Config, DesktopConfig
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    assert DesktopConfig().mime_icons is False
+    assert DesktopConfig(mime_icons="false").mime_icons is False  # type: ignore[arg-type]
+    cfg = Config()
+    cfg.desktop.mime_icons = True
+    cfg.save()
+    assert Config.load().desktop.mime_icons is True
+
+
+def test_disabling_mime_icons_removes_overrides(monkeypatch):
+    from winpodx.cli.config_cmd import _set
+    from winpodx.core.config import Config
+    from winpodx.desktop import mime_icons
+
+    cleanup = []
+    monkeypatch.setattr(mime_icons, "remove_mime_icons", lambda: cleanup.append(True))
+    _set("desktop.mime_icons", "true")
+    assert Config.load().desktop.mime_icons is True
+    assert not cleanup
+    _set("desktop.mime_icons", "false")
+    assert Config.load().desktop.mime_icons is False
+    assert cleanup == [True]
+
+
 def test_pod_config_usb_live_defaults_true():
     # Core feature, default ON: binds the host USB bus so live attach works via
     # dockur's own monitor (no crashing custom QMP socket / cgroup rule).

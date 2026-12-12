@@ -504,6 +504,69 @@ def test_parse_happy_path():
     assert apps[1].full_name == "App B"
 
 
+def test_document_icons_require_opt_in_and_reported_extensions():
+    valid_png = _build_png()
+    encoded = base64.b64encode(valid_png).decode("ascii")
+    payload = json.dumps(
+        _valid_entry(
+            extensions=[".txt", ".jpg", ".png", ".gif"],
+            document_icons={
+                ".txt": encoded,
+                ".jpg": base64.b64encode(_TINY_PNG).decode("ascii"),
+                ".png": "invalid-base64!",
+                ".gif": base64.b64encode(b"x" * (16 * 1024 + 1)).decode("ascii"),
+                ".pdf": encoded,
+            },
+        )
+    )
+    assert _parse_discovery_output(payload)[0].document_icons is None
+    selected = _parse_discovery_output(payload, include_document_icons=True)[0]
+    assert selected.document_icons == {".txt": valid_png}
+
+
+def test_document_icons_respect_effective_app_file_types(monkeypatch):
+    from winpodx.core.app import user_apps_dir
+    from winpodx.desktop import mime_icons
+
+    published = []
+    monkeypatch.setattr(mime_icons, "sync_mime_icons", published.append)
+    cfg = Config()
+    cfg.desktop.mime_icons = True
+    cfg.save()
+
+    png = _build_png()
+    discovered = DiscoveredApp(
+        name="example",
+        full_name="Example App",
+        executable=r"C:\example.exe",
+        extensions=[".txt", ".pdf"],
+        document_icons={".txt": png, ".pdf": png},
+    )
+    override = user_apps_dir() / "example" / "app.toml"
+    override.parent.mkdir(parents=True)
+    override.write_text(
+        "name = 'example'\nfull_name = 'Example'\nexecutable = 'C:\\example.exe'\n"
+        "mime_types = ['text/plain']\n",
+        encoding="utf-8",
+    )
+    persist_discovered([discovered], add_essentials=False)
+    assert published == [{"example": {"text/plain": png}}]
+
+    override.write_text(
+        "name = 'example'\nfull_name = 'Example'\nexecutable = 'C:\\other.exe'\n"
+        "mime_types = ['text/plain']\n",
+        encoding="utf-8",
+    )
+    persist_discovered([discovered], add_essentials=False)
+    assert published[-1] == {}
+
+    # A scan from a tray started before opt-in or an older payload must not
+    # erase the overrides set by the explicit opt-in refresh.
+    discovered.document_icons = None
+    persist_discovered([discovered], add_essentials=False)
+    assert len(published) == 2
+
+
 def test_parse_malformed_json_raises():
     with pytest.raises(DiscoveryError, match="Malformed"):
         _parse_discovery_output("{ not json at all")
