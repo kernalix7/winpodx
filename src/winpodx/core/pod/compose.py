@@ -75,8 +75,7 @@ name: "winpodx"
       VMX: "{vmx}"
       HV: "{hv}"
       RNG: "{rng}"
-      VM: "{vm}"
-      BALLOONING: "N"
+{vm_env}      BALLOONING: "N"
       ARGUMENTS: "{qemu_arguments}"
       SAMBA: "N"
       USER_PORTS: "{user_ports}"
@@ -331,23 +330,19 @@ _DISK_ROTATION_HDD: Final = "7200"
 def _rng_env(cfg: Config) -> str:
     """``RNG:`` env -- ``N`` only at max disguise.
 
-    qemus/qemu's src/config.sh adds ``rng-random`` + ``virtio-rng-pci`` unless
-    this is disabled, so the base image already gives every guest exactly one
-    RNG. WinPodX used to append a second one of its own; worse, max disguise
-    merely skipped *our* copy and left the base image's virtio (VEN_1AF4)
-    device in place, which is the very ID that mode exists to hide (#853).
+    The base image owns device creation; for example, qemu-arm 7.48 skips
+    virtio-rng in Windows boot mode even with RNG enabled. WinPodX must not
+    append a second device or override the image's driver policy (#853).
     """
     return "N" if cfg.pod.disguise_max else "Y"
 
 
 def _vm_env(cfg: Config) -> str:
-    """``VM:`` env -- the base image's "hypervisor CPU bit" switch.
-
-    dockur defaults it to ``Y`` and appends ``+hypervisor`` to CPU_FEATURES.
-    Max disguise turns it off at the source instead of relying solely on our
-    ``-hypervisor`` CPU sub-flag winning the last-one-wins race (#853).
-    """
-    return "N" if cfg.pod.disguise_max else "Y"
+    """Render the x86 base image's hypervisor CPU-bit switch (#853)."""
+    if platform.machine() == "aarch64":
+        return ""
+    value = "N" if cfg.pod.disguise_max else "Y"
+    return f'      VM: "{value}"\n'
 
 
 def _disk_rotation_env(cfg: Config) -> str:
@@ -1001,7 +996,7 @@ def _build_compose_content(cfg: Config) -> str:
         vga=vga,
         hv=hv,
         rng=_rng_env(cfg),
-        vm=_vm_env(cfg),
+        vm_env=_vm_env(cfg),
         user=_yaml_escape(cfg.rdp.user),
         password=_yaml_escape(password),
         home=str(Path.home()),
