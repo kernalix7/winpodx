@@ -55,6 +55,11 @@ Run on a real install. `winpodx doctor` after each step is a quick health gate.
 - [ ] `winpodx app run desktop` — full desktop renders.
 - [ ] `winpodx app run <app>` — RAIL window appears (own window, taskbar entry), not the
       logon/lock screen, no `Invalid appWindow` corruption.
+- [ ] After a guest boot, before opening any RAIL app, run `winpodx app run <win32-app> "<host-file>"` (#833).
+      Put the file in the configured home share and include a space, a comma, or a non-ASCII
+      character in its name. Verify the intended file and its contents open on the first
+      attempt without waiting at an error dialog or manually reopening the file. Repeat on
+      an upgraded guest after applying the Windows runtime fixes.
 - [ ] `winpodx app refresh` — completes without `/exec timed out` (slow/cold guest too).
 - [ ] Multiple app windows / multi-session (rdprrap) work.
 - [ ] RAIL window shows the app's own icon in the taskbar, not FreeRDP's, on X11 too (#702).

@@ -50,6 +50,11 @@ winpodx 버그 대부분은 **게스트측** — Windows VM, FreeRDP/RAIL, OEM �
 - [ ] `winpodx app run desktop` — 풀 데스크탑 렌더.
 - [ ] `winpodx app run <app>` — RAIL 창 표시(자체 창, 작업표시줄 항목), 로그온/잠금화면 아님,
       `Invalid appWindow` 깨짐 없음.
+- [ ] 게스트 부팅 후 다른 RAIL 앱을 열기 전에 `winpodx app run <win32-app> "<host-file>"` 실행 (#833).
+      설정된 홈 공유에 파일을 두고 이름에 공백, 쉼표 또는 비 ASCII 문자를 넣습니다.
+      오류 창에서 기다리거나 파일을 수동으로 다시 열지 않아도 첫 시도에 올바른 파일과
+      내용이 표시되는지 확인합니다. 기존 게스트를 업그레이드한 뒤에는 Windows 런타임
+      수정 사항을 적용하고 같은 절차를 반복합니다.
 - [ ] `winpodx app refresh` — `/exec timed out` 없이 완료(느린/콜드 게스트 포함).
 - [ ] 다중 앱 창 / 멀티세션(rdprrap) 동작.
 
