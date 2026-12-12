@@ -22,6 +22,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 - Use the redesigned Dashboard and Applications screenshots in both READMEs and the Dashboard for the website's social preview, labeling the older RemoteApp demonstration as such (#899). Thanks @realahmed7777.
 - Clarify which Windows-on-KVM tuning settings WinPodX applies and which the tuning summary only reports, and document the supported `pod.tuning_profile` values (#526). Thanks @ismikes.
 - Document single-monitor selection per RemoteApp and the trade-offs of the X11, XWayland, and native Wayland monitor modes (#544). Thanks @srini1116 and @ismikes.
+- Document how to check whether an earlier Windows session is blocking Start or taskbar search in Full Desktop (#570). Thanks @ismikes for retesting.
 
 ### Fixed
 

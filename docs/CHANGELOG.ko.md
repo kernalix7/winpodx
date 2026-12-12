@@ -22,6 +22,7 @@
 - 양쪽 README에는 새 디자인의 Dashboard 및 Applications 스크린샷을, 웹사이트 소셜 미리보기에는 Dashboard 스크린샷을 사용하며 기존 RemoteApp 데모는 이전 버전으로 표시합니다 (#899). @realahmed7777 제보.
 - Windows-on-KVM 튜닝에서 실제 적용하는 항목과 요약에만 표시하는 항목을 구분하고 지원하는 `pod.tuning_profile` 값을 문서화했습니다 (#526). @ismikes 제보.
 - RemoteApp별 단일 모니터 선택 방법과 X11, XWayland, 네이티브 Wayland 모니터 모드의 차이를 문서화했습니다 (#544). @srini1116, @ismikes 제보.
+- 전체 데스크톱의 시작 메뉴나 작업 표시줄 검색이 이전 Windows 세션의 영향을 받는지 확인하는 방법을 문서화했습니다 (#570). @ismikes 재검증.
 
 ### Fixed
 
