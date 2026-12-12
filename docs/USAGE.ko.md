@@ -43,6 +43,12 @@ media_drive_enabled = false
 
 WinPodX는 이 PC를 프로비저닝하거나 제어하지 않습니다. 원격 데스크톱을 켠 것만으로 개별 RemoteApp 창, WinPodX 앱 검색, reverse-open을 사용할 수 있는 것은 아닙니다. Windows 클라이언트 에디션은 RDP 연결 중 로컬 화면이 잠길 수 있습니다.
 
+### 프로비저닝 제한
+
+기존 PC나 VM에 사용할 수 있는 `winpodx guest setup` 명령은 아직 없습니다. `winpodx provision`, `winpodx guest sync`, `winpodx guest recover-oem`은 manual 백엔드용 설치 명령이 아닙니다. 기존 Windows에 번들에 포함된 `config/oem/install.bat`를 실행하지 마세요. 이 스크립트는 관리형 VM의 첫 로그온을 전제로 하며 시스템 전체 설정을 바꾸고 Windows를 재시작할 수 있습니다.
+
+현재는 위에 설명한 RDP 데스크톱 연결을 사용하세요. WinPodX는 해당 컴퓨터에 게스트 에이전트를 설치하거나, reverse-open과 파일 연결을 등록하거나, Defender 제외 항목을 추가하거나, RemoteApp 또는 다중 세션을 설정하지 않습니다. 우회 방법으로 관리형 VM의 암호화되지 않은 HTTP 에이전트 포트를 LAN이나 인터넷에 공개하지 마세요. 이 기능들이 필요하면 WinPodX가 관리하는 Windows VM을 사용하세요. 기존 게스트의 프로비저닝 지원은 [#431](https://github.com/kernalix7/winpodx/issues/431)에서 추적합니다.
+
 ## CLI 레퍼런스
 
 ```bash

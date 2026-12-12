@@ -633,6 +633,21 @@ def test_sync_guest_rejects_backend_and_reports_exception(
     assert "offline" in capsys.readouterr().err
 
 
+def test_recover_oem_warns_against_using_managed_installer_on_manual_host(
+    cfg: Config, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cfg.pod.backend = "manual"
+    monkeypatch.setattr("winpodx.core.provisioner._ensure_config", lambda: cfg)
+    run = MagicMock()
+    monkeypatch.setattr("subprocess.run", run)
+
+    assert _exit_code(pod._recover_oem) == 1
+    out = capsys.readouterr().out
+    assert "only supports podman/docker backends (current: manual)" in out
+    assert "Do not run the managed VM's OEM installer" in out
+    run.assert_not_called()
+
+
 def test_recover_oem_happy_path_uses_scoped_serve_directory(
     cfg: Config, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

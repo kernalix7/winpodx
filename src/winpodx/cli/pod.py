@@ -2131,8 +2131,8 @@ def _recover_oem() -> None:
         print(
             tr(
                 "Error: recover-oem only supports podman/docker backends "
-                "(current: {backend}). For the manual backend, "
-                "copy /oem into the guest manually."
+                "(current: {backend}). Do not run the managed VM's OEM installer "
+                "on an existing Windows machine."
             ).format(backend=backend_name)
         )
         sys.exit(1)
