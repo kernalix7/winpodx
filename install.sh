@@ -323,15 +323,14 @@ fi
 
 # --- Detect distro & package manager ---
 detect_distro() {
+    local ID=unknown ID_LIKE=
     if [ -f /etc/os-release ]; then
         . /etc/os-release
-        echo "$ID"
-    else
-        echo "unknown"
     fi
+    printf '%s %s\n' "$ID" "$ID_LIKE"
 }
 
-DISTRO=$(detect_distro)
+read -r DISTRO DISTRO_LIKE < <(detect_distro)
 
 # Detect host architecture. winpodx ships two dockur image variants:
 #
@@ -687,9 +686,25 @@ sys.exit(0 if rdp.get("freerdp_source", "auto") == "auto" and rdp.get("multimon"
 PY
 }
 
+freerdp_package_family() {
+    local id
+    local -a like=()
+    read -r -a like <<< "$DISTRO_LIKE"
+    for id in "$DISTRO" "${like[@]}"; do
+        case "$id" in
+            fedora) printf '%s\n' fedora ;;
+            ubuntu|debian|linuxmint|pop|raspbian) printf '%s\n' debian ;;
+            arch|manjaro|endeavouros) printf '%s\n' arch ;;
+            opensuse*|sles|suse) printf '%s\n' suse ;;
+            *) continue ;;
+        esac
+        return
+    done
+}
+
 sdl_rail_repo_package() {
     local package version candidates
-    case "$DISTRO" in
+    case "$(freerdp_package_family)" in
         fedora)
             # The freerdp RPM includes xfreerdp and SDL3. Request a specific
             # repository version to upgrade an older installed RPM.
@@ -703,7 +718,7 @@ sdl_rail_repo_package() {
                 fi
             done <<< "$candidates"
             ;;
-        ubuntu|debian|linuxmint|pop)
+        debian)
             # Debian renamed the SDL package. Older suites may still have
             # freerdp3-sdl, or no compatible version of either package.
             for package in freerdp-sdl freerdp3-sdl; do
@@ -715,7 +730,7 @@ sdl_rail_repo_package() {
                 fi
             done
             ;;
-        arch|manjaro|endeavouros)
+        arch)
             version=$(LC_ALL=C pacman -Si freerdp 2>/dev/null \
                 | awk '$1 == "Version" && $2 == ":" {print $3}')
             if sdl_rail_version_ok "$version"; then
@@ -723,7 +738,7 @@ sdl_rail_repo_package() {
                 return
             fi
             ;;
-        opensuse*|sles)
+        suse)
             # Let zypper enforce the minimum against its enabled repos.
             printf 'freerdp-sdl>=%s\n' "$SDL_RAIL_MIN_VERSION"
             return
@@ -1749,25 +1764,25 @@ prepare_managed_sdl() {
     fi
     if ! bash "$recipe" --check; then
         local -a deps=()
-        case "$DISTRO" in
+        case "$(freerdp_package_family)" in
             fedora)
                 deps=(gcc gcc-c++ cmake ninja-build pkgconf-pkg-config git curl tar gzip
                     SDL3-devel SDL3_ttf-devel wayland-devel wayland-protocols-devel libxkbcommon-devel
                     openssl-devel zlib-devel libjpeg-turbo-devel libpng-devel krb5-devel
                     ffmpeg-free-devel pulseaudio-libs-devel cups-devel libusb1-devel fuse3-devel)
                 ;;
-            ubuntu|debian|linuxmint|pop)
+            debian)
                 deps=(build-essential cmake ninja-build pkg-config git curl
                     libsdl3-dev libsdl3-ttf-dev libwayland-dev libwayland-bin wayland-protocols libxkbcommon-dev
                     libssl-dev zlib1g-dev libjpeg-dev libpng-dev libkrb5-dev
                     libavcodec-dev libavutil-dev libswscale-dev libswresample-dev
                     libpulse-dev libcups2-dev libusb-1.0-0-dev libfuse3-dev)
                 ;;
-            arch|manjaro|endeavouros)
+            arch)
                 deps=(base-devel cmake ninja pkgconf git curl tar gzip sdl3 sdl3_ttf wayland wayland-protocols
                     libxkbcommon openssl zlib libjpeg-turbo libpng krb5 ffmpeg libpulse libcups libusb fuse3)
                 ;;
-            opensuse*|sles)
+            suse)
                 deps=(gcc gcc-c++ cmake ninja pkg-config git curl tar gzip SDL3-devel SDL3_ttf-devel
                     wayland-devel wayland-protocols-devel libxkbcommon-devel
                     libopenssl-devel zlib-devel libjpeg-devel libpng-devel krb5-devel
