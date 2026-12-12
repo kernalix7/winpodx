@@ -689,7 +689,7 @@ PY
 freerdp_package_family() {
     local id
     local -a like=()
-    read -r -a like <<< "$DISTRO_LIKE"
+    read -r -a like <<< "${DISTRO_LIKE:-}"
     for id in "$DISTRO" "${like[@]}"; do
         case "$id" in
             fedora) printf '%s\n' fedora ;;
