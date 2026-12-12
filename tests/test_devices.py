@@ -283,7 +283,9 @@ def test_classify_pci_is_risky_with_reason(cls, needle):
 
 def test_classify_pci_notes_iommu_group():
     s = D.classify_safety(D.HostDevice(dtype="pci", did="01:00.0", pci_class="04", iommu_group="9"))
-    assert any("IOMMU group 9" in r for r in s.reasons)
+    warning = next(reason for reason in s.reasons if "IOMMU group 9" in reason)
+    assert "detached from their host drivers" in warning
+    assert "Only explicitly assigned devices" in warning
 
 
 # --- qemu arg builders ---------------------------------------------------
