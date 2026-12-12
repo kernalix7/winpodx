@@ -14,6 +14,8 @@ winpodx app run desktop           # 전체 Windows 데스크톱
 
 또는 그냥 애플리케이션 메뉴에서 앱 아이콘 클릭 — WinPodX 가 pod 첫 부팅 시 발견된 모든 Windows 앱을 `.desktop` 엔트리로 등록함.
 
+런처 동작을 지원하는 데스크톱에서는 Windows 앱의 런처나 작업 표시줄의 그룹 아이콘을 우클릭한 뒤 **Windows 데스크톱**을 선택해 전체 데스크톱을 열 수 있습니다. 이 항목은 바로가기이며 Windows 앱의 점프 목록을 가져오거나 Linux 창 메뉴를 대체하지 않습니다. 기존 런처를 갱신하려면 `winpodx app install-all`을 실행하세요.
+
 ### 전체 데스크톱 다시 열기
 
 CLI, 트레이, GUI에서 **Full Desktop**을 다시 실행하면 추적 중인 FreeRDP 클라이언트를 재사용합니다. WinPodX는 선택적 도구인 `wmctrl` 또는 `xdotool`을 호출하여 해당 클라이언트 PID가 소유한 X11/XWayland 창의 활성화를 요청합니다. 제목이나 클래스가 비슷한 다른 창을 선택하지 않습니다. 이 도구들은 자동으로 설치하지 않으며 데스크톱 실행의 필수 조건도 아닙니다.

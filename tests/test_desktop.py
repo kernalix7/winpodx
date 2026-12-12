@@ -35,6 +35,7 @@ def test_desktop_template():
         mime_types=";".join(app.mime_types) + ";",
         wm_class="winword",
         folder_line="",
+        desktop_action_name="Windows Desktop",
     )
 
     assert "Name=Microsoft Word" in content
@@ -44,6 +45,9 @@ def test_desktop_template():
     assert "Categories=Office;WordProcessor;" in content
     assert "MimeType=application/msword;" in content
     assert "StartupWMClass=winword" in content
+    assert "Actions=WindowsDesktop;\n" in content
+    assert "[Desktop Action WindowsDesktop]\nName=Windows Desktop\n" in content
+    assert "Exec=winpodx app run desktop\n" in content
 
 
 def test_register_mime_excludes_http_https_from_default_grab(tmp_path, monkeypatch):
@@ -285,12 +289,12 @@ def test_install_desktop_entry_strips_newlines_in_full_name(tmp_path, monkeypatc
     desktop_path = install_desktop_entry(app)
     content = desktop_path.read_text(encoding="utf-8")
 
-    # The only Exec= line is winpodx's own; the injected one must be gone.
+    # Both Exec= lines must be WinPodX's; the injected one must be gone.
     exec_lines = [ln for ln in content.splitlines() if ln.startswith("Exec=")]
-    assert exec_lines == ["Exec=winpodx app run evil %u"]
+    assert exec_lines == ["Exec=winpodx app run evil %u", "Exec=winpodx app run desktop"]
     # Name= stays on a single line with the newline collapsed to a space.
     name_lines = [ln for ln in content.splitlines() if ln.startswith("Name=")]
-    assert len(name_lines) == 1
+    assert len(name_lines) == 2  # app name and the launcher action label
     assert "touch /tmp/pwned" in name_lines[0]  # payload neutralised into the name text
 
 
@@ -711,10 +715,15 @@ def test_install_desktop_entry_uses_absolute_exec_path(tmp_path, monkeypatch):
         name="notepad",
         full_name="Notepad",
         executable="C:\\notepad.exe",
+        start_menu_folder="Accessories",
     )
     desktop_path = install_desktop_entry(app)
-    content = desktop_path.read_text(encoding="utf-8")
-    assert "Exec=/home/u/.local/bin/winpodx app run notepad %u" in content
+    entry = configparser.ConfigParser(interpolation=None)
+    entry.read(desktop_path, encoding="utf-8")
+    assert entry["Desktop Entry"]["Exec"] == "/home/u/.local/bin/winpodx app run notepad %u"
+    assert entry["Desktop Entry"]["Actions"] == "WindowsDesktop;"
+    action = entry["Desktop Action WindowsDesktop"]
+    assert action["Exec"] == "/home/u/.local/bin/winpodx app run desktop"
 
 
 def test_winpodx_exe_falls_back_to_bare_name(monkeypatch):

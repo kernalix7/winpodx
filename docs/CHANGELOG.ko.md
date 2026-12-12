@@ -16,6 +16,7 @@
 - 관리 VM의 저장소, 설정 및 앱 연동 데이터를 중지 상태에서 백업하는 방법을 문서화했습니다. 스파스 이미지와 인증 정보 보관 방법도 포함합니다 (#759). @newyorkthink 제보.
 - `winpodx install compact-disk`를 추가했습니다. VM 디스크 용량을 바꾸지 않고 Windows ReTrim으로 사용하지 않는 호스트 저장 공간을 회수합니다 (#831). @codeart1st 제보.
 - `winpodx install compact-disk`를 추가했습니다. VM 디스크 용량을 바꾸지 않고 Windows ReTrim으로 사용하지 않는 호스트 저장 공간을 회수합니다. Windows 작업의 완료를 기다리는 동안 자동 일시 정지·종료·디스크 확장을 막고, 매 실행마다 오래된 결과 파일을 일정 개수까지 정리합니다 (#831). @codeart1st 제보.
+- 런처 동작을 지원하는 Linux 데스크톱에서 Windows 앱 런처에 전체 Windows 데스크톱 바로가기를 추가했습니다 (#469). @kernalix7 제안.
 
 ### Changed
 

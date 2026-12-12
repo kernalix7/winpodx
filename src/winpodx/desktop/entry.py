@@ -12,6 +12,7 @@ import tempfile
 from pathlib import Path
 
 from winpodx.core.app import AppInfo
+from winpodx.core.i18n import tr
 from winpodx.desktop._svg_export import _export_png_svg
 from winpodx.desktop.icons import _install_user_file
 from winpodx.desktop.menu import (
@@ -38,7 +39,12 @@ Keywords=windows;winpodx;rdp;{name};
 Terminal=false
 StartupNotify=true
 StartupWMClass={wm_class}
-{folder_line}"""
+{folder_line}Actions=WindowsDesktop;
+
+[Desktop Action WindowsDesktop]
+Name={desktop_action_name}
+Exec={winpodx_exe} app run desktop
+"""
 
 # Default Comment when discovery couldn't pull a real description from
 # the app's metadata. Better than nothing — keeps the .desktop spec's
@@ -223,6 +229,7 @@ def install_desktop_entry(app: AppInfo) -> Path:
         mime_types=";".join(mime_entries) + ";" if mime_entries else "",
         wm_class=wm_class,
         folder_line=folder_line,
+        desktop_action_name=tr("Windows Desktop"),
     )
 
     desktop_path = dest_dir / f"winpodx-{app.name}.desktop"
