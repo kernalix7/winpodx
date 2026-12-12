@@ -218,6 +218,31 @@ v0.5.5 부터 tray 가 GUI 창과 pod 를 건드리는 모든 CLI 서브커맨�
 
 tray 가 pod 상태 30초 주기로 감시. `RUNNING → UNRESPONSIVE` 전이 시 (컨테이너가 fresh boot 와 헷갈릴 수 없을 만큼 오래 살아있는데 RDP 포트 miss) 데스크톱 알림 발사 + 백그라운드 worker 가 agent 에게 Windows `TermService` cycle 요청. 회복 시 "Pod recovered" 알림; 실패 시 "needs manual restart" 알림이 `winpodx pod restart` 안내. `install.sh` 의 `[3/4]` / `[4/4]` Sysprep + OEM 재부팅 단계 진행 중에는 marker 파일 `~/.config/winpodx/.install_in_progress` 가 회복 경로 억제 — install 단계의 정당한 RDP 공백에 spurious 알림 발사 안 함.
 
+## 관리 Windows VM 백업
+
+WinPodX는 로컬 VM 한 대를 관리합니다. 아직 아카이브 가져오기나 스냅샷 명령은
+없습니다. VM을 중지한 상태에서 백업하려면 다음과 같이 하세요.
+
+1. Windows 앱을 닫으세요. `winpodx pod stop`을 실행한 뒤 `winpodx pod status`로
+   게스트가 중지됐는지 확인하고 WinPodX GUI와 트레이를 종료하세요. 복사 중에는
+   앱 실행, 자동 시작 또는 다른 컨테이너가 VM을 시작하지 않도록 하세요.
+2. 주 디스크 이미지만이 아니라 WinPodX 설정 및 데이터 디렉터리 전체를
+   복사하세요. 기본 경로는 `~/.config/winpodx`와 `~/.local/share/winpodx`이며,
+   XDG 경로를 지정했다면 해당 위치를 사용하세요. `pod.storage_path`가 데이터
+   디렉터리 밖을 가리키면 그 디렉터리 전체도 별도로 복사하세요. VM 디스크,
+   펌웨어 상태 및 추가 게스트 디스크가 들어 있습니다. 이전 설치가 컨테이너 엔진의
+   볼륨을 사용한다면 먼저 `winpodx setup --migrate-storage`를 실행한 뒤 VM을
+   다시 중지하세요.
+3. 스파스 파일을 지원하는 파일 시스템의 비공개 백업 위치에 `rsync -aS` 또는
+   GNU `cp -a --sparse=always`로 복사하세요. Windows 데이터, 인증 정보 및 에이전트
+   토큰이 포함되므로 백업을 암호화하거나 접근을 제한하세요.
+
+같은 호스트에서 복원하려면 게스트를 중지하고 GUI와 트레이를 다시 종료하세요.
+기존 디렉터리를 보관하고 백업을 원래 위치에 복원해야 compose 마운트와 인증
+정보가 일치합니다. 이전 사본을 삭제하기 전에 게스트와 앱이 정상 동작하는지 확인하세요.
+다른 호스트로 옮길 때는 컨테이너 백엔드, 이미지 아키텍처, 경로가 맞아야 하고
+호스트별 데스크톱 항목을 다시 만들어야 합니다.
+
 ## 호스트 장치 패스스루
 
 호스트 USB 또는 (GPU 가 아닌) PCI 장치를 Windows 게스트로 패스스루 (#286). 세 가지 표면이 같은 백엔드를 구동:
