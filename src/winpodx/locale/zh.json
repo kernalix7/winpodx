@@ -1,6 +1,8 @@
 {
   "Bare-metal compatibility": "裸机兼容模式",
   "Hide the KVM/QEMU hypervisor so GPU passthrough (Nvidia code 43) and apps that refuse to run in a VM work. Not an anti-cheat bypass.": "隐藏 KVM/QEMU 虚拟机管理程序特征，使 GPU 直通（解决 Nvidia 代码 43 问题）和拒绝在虚拟机中运行的应用能够正常工作。这并非反作弊绕过手段。",
+  "KVM device check failed: {error}. Check the KVM device or passthrough.": "KVM 设备检查失败：{error}。请检查 KVM 设备或直通设置。",
+  "Unsupported KVM API version: {version}": "不支持的 KVM API 版本：{version}",
   "\n  Could not start pod: {error}": "\n  无法启动 pod：{error}",
   "\n  Discovery failed: {error}": "\n  发现失败：{error}",
   "\n  Discovery unavailable in this build. Skipping.": "\n  此版本不支持应用发现。已跳过。",

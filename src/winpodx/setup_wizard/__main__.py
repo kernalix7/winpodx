@@ -35,7 +35,7 @@ def _print_status(state) -> None:  # type: ignore[no-untyped-def]
         print(f"  {mark}  {label}" + (f"  ({note})" if note else ""))
 
     line("/dev/kvm present", state.dev_kvm_present, "host kernel exposes KVM")
-    line("/dev/kvm readable by you", state.dev_kvm_readable, "rootless QEMU can open it")
+    line("/dev/kvm API usable", state.dev_kvm_readable, state.dev_kvm_error)
     line("kvm group exists", state.kvm_group_exists)
     line("you are in kvm group", state.in_kvm_group, "log out + back in after fix")
     line("subuid entry for you", state.subuid_configured, "rootless podman uid mapping")

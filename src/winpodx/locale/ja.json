@@ -1,6 +1,8 @@
 {
   "Bare-metal compatibility": "ベアメタル互換モード",
   "Hide the KVM/QEMU hypervisor so GPU passthrough (Nvidia code 43) and apps that refuse to run in a VM work. Not an anti-cheat bypass.": "KVM/QEMU ハイパーバイザーを隠して、GPU パススルー（Nvidia コード43）や VM での実行を拒否するアプリを動作させます。アンチチート回避ではありません。",
+  "KVM device check failed: {error}. Check the KVM device or passthrough.": "KVM デバイスの確認に失敗しました: {error}。KVM デバイスまたはパススルー設定を確認してください。",
+  "Unsupported KVM API version: {version}": "サポートされていない KVM API バージョン: {version}",
   "\n  Could not start pod: {error}": "\n  pod を起動できませんでした: {error}",
   "\n  Discovery failed: {error}": "\n  検出に失敗しました: {error}",
   "\n  Discovery unavailable in this build. Skipping.": "\n  このビルドでは検出を利用できません。スキップします。",

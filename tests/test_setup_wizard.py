@@ -223,6 +223,51 @@ def test_kvm_module_persistence_reads_configured_module(monkeypatch, tmp_path) -
     assert host_state._kvm_module_persistent() is True
 
 
+def test_kvm_probe_rejects_an_accessible_non_kvm_device() -> None:
+    import os
+    from pathlib import Path
+
+    from winpodx.setup_wizard.host_state import _probe_kvm
+
+    device = Path("/dev/null")
+    assert os.access(device, os.R_OK | os.W_OK)
+    usable, error = _probe_kvm(device)
+    assert not usable
+    assert error
+
+
+def test_kvm_probe_closes_a_working_device() -> None:
+    from pathlib import Path
+
+    from winpodx.setup_wizard import host_state
+
+    device = Path("/dev/kvm")
+    with (
+        patch.object(host_state.os, "open", return_value=74) as open_device,
+        patch.object(host_state.fcntl, "ioctl", return_value=12) as ioctl,
+        patch.object(host_state.os, "close") as close_device,
+    ):
+        assert host_state._probe_kvm(device) == (True, "")
+    open_device.assert_called_once_with(device, host_state.os.O_RDWR)
+    ioctl.assert_called_once_with(74, 0xAE00)
+    close_device.assert_called_once_with(74)
+
+
+@pytest.mark.parametrize("mode_allows_access", [True, False])
+def test_kvm_probe_keeps_group_remediation_for_permission_failure(mode_allows_access) -> None:
+    import errno
+    from pathlib import Path
+
+    from winpodx.setup_wizard import host_state
+
+    with (
+        patch.object(host_state.os, "open", side_effect=PermissionError(errno.EACCES, "denied")),
+        patch.object(host_state.os, "access", return_value=mode_allows_access),
+    ):
+        result = host_state._probe_kvm(Path("/dev/kvm"))
+    assert result == (False, "denied" if mode_allows_access else "")
+
+
 def test_detect_host_state_uses_isolated_probe_results(monkeypatch) -> None:
     from winpodx.setup_wizard import host_state
 
@@ -236,9 +281,7 @@ def test_detect_host_state_uses_isolated_probe_results(monkeypatch) -> None:
     )
     monkeypatch.setattr(host_state, "_kvm_module_persistent", lambda: True)
     monkeypatch.setattr(host_state.Path, "exists", lambda path: str(path) == "/dev/kvm")
-    monkeypatch.setattr(
-        host_state.os, "access", lambda path, mode: path == "/dev/kvm" and mode == 6
-    )
+    monkeypatch.setattr(host_state, "_probe_kvm", lambda path: (str(path) == "/dev/kvm", ""))
 
     assert host_state.detect_host_state() == HostState(
         in_kvm_group=True,
@@ -347,6 +390,24 @@ def test_preflight_reports_every_blocker_and_docker_ignores_rootless_ids() -> No
     }
     assert not report.ready
     assert all(not item.fixable for item in report.failures)
+
+
+def test_unusable_kvm_device_is_not_fixable_by_joining_the_kvm_group() -> None:
+    from winpodx.setup_wizard.host_state import PreflightFacts, assess_preflight
+    from winpodx.utils.deps import DepCheck
+
+    host = HostState(False, True, True, False, True, True, True, dev_kvm_error="not KVM")
+    deps = {"freerdp": DepCheck("freerdp", True), "podman": DepCheck("podman", True)}
+    report = assess_preflight(
+        PreflightFacts(host, True, 16, 100, 64, 8, "podman", deps, True, True)
+    )
+
+    assert host.blocking_failures == ["dev_kvm_readable"]
+    assert not host.missing_fixable
+    (issue,) = report.failures
+    assert issue.key == "dev_kvm_readable"
+    assert "not KVM" in issue.detail
+    assert not issue.fixable
 
 
 def test_preflight_readable_kvm_and_docker_need_no_kvm_group_or_subids() -> None:
