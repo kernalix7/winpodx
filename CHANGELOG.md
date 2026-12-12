@@ -14,6 +14,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 - Add advisory X11 display diagnostics to doctor, setup, and the GUI. Full doctor checks local connectivity and authentication; quick checks do not open an X client. Bridge installation and startup remain host responsibilities (#911). Thanks @kernalix7.
 - Document the persistent storage, container image, and KVM requirements for running an existing VM offline from removable media (#664). Thanks @pnogaret2019-code.
 - Document cold backups of managed VM storage, configuration, and app integration data, including sparse images and credential handling (#759). Thanks @newyorkthink.
+- Add `winpodx install compact-disk` to reclaim unused host storage with Windows ReTrim without changing the VM's disk capacity (#831). Thanks @codeart1st.
 
 ### Changed
 

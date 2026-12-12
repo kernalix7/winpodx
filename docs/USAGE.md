@@ -92,6 +92,7 @@ winpodx install disk-usage        # Show Windows C: size / free / used% + auto-g
 winpodx install grow-disk         # Add the auto-grow increment (default 32G) to the disk + extend C: (#318)
 winpodx install grow-disk 128G    # Grow to an absolute size
 winpodx install grow-disk --extend-only   # Just extend C: into existing unallocated space
+winpodx install compact-disk      # Ask Windows to discard unused C: blocks without resizing
 
 # Power management
 winpodx power --suspend           # Pause container (free CPU, keep memory)
@@ -185,6 +186,17 @@ Reboot that same environment with the Internet disconnected and run
 shortcut. Local RDP does not require Internet access, but Windows apps that
 need online services or licensing may still need it. Do not distribute a
 cloned ISO containing Windows data, credentials, or the WinPodX agent token.
+
+### Reclaim disk space
+
+With the managed Windows guest and its WinPodX agent running, delete files
+you no longer need, then run `winpodx install compact-disk`. Windows sends
+discard requests for unused blocks on C:. The virtual disk size and its
+partitions stay unchanged. If your guest driver, image, and host filesystem
+support discard, this can reduce the space the image takes on the host.
+For a bind-mounted raw image,
+compare `du -h /path/to/storage/data.img` before and after; `ls -lh` reports
+the unchanged logical size.
 
 ## Qt6 GUI tour
 

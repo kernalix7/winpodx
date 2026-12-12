@@ -45,9 +45,20 @@ def handle_install_group(args: argparse.Namespace) -> None:
         from winpodx.cli import pod as _pod
 
         _pod._disk_usage()
+    elif cmd == "compact-disk":
+        from winpodx.core.config import Config
+        from winpodx.core.disk import DiskError, compact_guest_disk
+        from winpodx.core.i18n import tr
+
+        try:
+            compact_guest_disk(Config.load())
+        except DiskError as exc:
+            print(exc, file=sys.stderr)
+            sys.exit(1)
+        print(tr("Windows ReTrim completed. Virtual disk capacity is unchanged."))
     else:
         print(
-            "Usage: winpodx install {status|resume|grow-disk|disk-usage}",
+            "Usage: winpodx install {status|resume|grow-disk|disk-usage|compact-disk}",
             file=sys.stderr,
         )
         sys.exit(1)

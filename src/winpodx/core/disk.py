@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Windows guest disk auto-grow + manual grow (#318).
+"""Windows guest disk usage, capacity growth, and host space reclamation.
 
 The Windows system volume sits on dockur's virtual disk, whose ceiling is
 ``cfg.pod.disk_size``. dockur grows the underlying image when ``disk_size``
@@ -35,8 +35,11 @@ import json
 import logging
 import re
 import shutil
+import time
+from base64 import b64encode
 from dataclasses import dataclass
 from pathlib import Path
+from uuid import uuid4
 
 from winpodx.core.config import Config
 
@@ -56,7 +59,7 @@ _UNIT_BYTES = {
 
 
 class DiskError(Exception):
-    """Raised when a grow operation can't proceed (validation / lifecycle)."""
+    """Raised when a disk maintenance operation cannot complete."""
 
 
 @dataclass
@@ -346,6 +349,85 @@ def get_guest_resources(cfg: Config, *, timeout: int = 6) -> GuestResources | No
         ram_used = None
         ram_total_out = None
     return GuestResources(disk=disk, ram_used_bytes=ram_used, ram_total_bytes=ram_total_out)
+
+
+def compact_guest_disk(cfg: Config, *, timeout: int = 900) -> None:
+    """Reissue discards for unused space on C: without changing disk capacity."""
+    from winpodx.core.i18n import tr
+    from winpodx.core.transport.policy import agent_only
+    from winpodx.core.windows_exec import WindowsExecError, run_via_transport
+
+    if cfg.pod.backend not in ("docker", "podman"):
+        raise DiskError(tr("Disk compaction requires a managed Podman or Docker guest."))
+
+    # dockur passes discard=unmap to QEMU. Let Windows report the unused
+    # ranges instead of editing the image, and let the guest operation outlive
+    # the agent's per-request timeout. Only a terminal status is published.
+    status_path = f"$path = Join-Path $env:LOCALAPPDATA 'winpodx-trim-{uuid4().hex}.json'"
+    worker = (
+        status_path
+        + r"""
+try {
+    Optimize-Volume -DriveLetter C -ReTrim -ErrorAction Stop
+    $status = @{ ok = $true }
+} catch {
+    $status = @{ ok = $false; error = $_.Exception.Message }
+}
+$tmp = "$path.tmp"
+[IO.File]::WriteAllText($tmp, ($status | ConvertTo-Json -Compress))
+[IO.File]::Move($tmp, $path)
+"""
+    )
+    encoded = b64encode(worker.encode("utf-16-le")).decode("ascii")
+    start = rf"""
+try {{
+    $start = New-Object Diagnostics.ProcessStartInfo
+    $start.FileName = Join-Path $PSHOME 'powershell.exe'
+    $start.Arguments = '-NoProfile -NonInteractive -EncodedCommand {encoded}'
+    # Do not inherit the agent's output pipes; it waits for EOF on both.
+    $start.UseShellExecute = $true
+    $start.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
+    [void][Diagnostics.Process]::Start($start)
+    exit 0
+}} catch {{
+    [Console]::Error.WriteLine($_.Exception.Message)
+    exit 1
+}}
+"""
+    read_status = (
+        status_path
+        + r"""
+if ([IO.File]::Exists($path)) {
+    [Console]::Out.Write([IO.File]::ReadAllText($path))
+    Remove-Item -LiteralPath $path
+}
+"""
+    )
+    try:
+        with agent_only():
+            result = run_via_transport(cfg, start, description="compact-disk-start")
+            if not result.ok:
+                raise WindowsExecError(result.stderr.strip() or f"exit {result.rc}")
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                result = run_via_transport(cfg, read_status, description="compact-disk-status")
+                if not result.ok:
+                    raise WindowsExecError(result.stderr.strip() or f"exit {result.rc}")
+                if result.stdout.strip():
+                    status = json.loads(result.stdout)
+                    if status["ok"] is True:
+                        return
+                    raise DiskError(
+                        tr("Windows ReTrim failed: {error}").format(error=status["error"])
+                    )
+                time.sleep(5)
+    except WindowsExecError as exc:
+        raise DiskError(
+            tr("Could not run disk compaction in Windows: {error}").format(error=exc)
+        ) from exc
+    except (ValueError, KeyError, TypeError) as exc:
+        raise DiskError(tr("Windows returned an invalid disk compaction status.")) from exc
+    raise DiskError(tr("Windows ReTrim has not finished; it may still be running in the guest."))
 
 
 def extend_guest_system_volume(cfg: Config, *, timeout: int = 120) -> bool:
