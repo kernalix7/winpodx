@@ -2113,6 +2113,7 @@ fi
 # hardcoding "$HOME/.config" -- otherwise resume/detection breaks for anyone
 # with a custom XDG_CONFIG_HOME.
 PENDING_FILE="$CONFIG_HOME/winpodx/.pending_setup"
+PROVISION_OK=0
 
 if [ -f "$CONFIG_HOME/winpodx/winpodx.toml" ] && [ "${WINPODX_NO_WAIT:-}" != "1" ]; then
     PROVISION_OUT="$(mktemp)"
@@ -2134,10 +2135,8 @@ if [ -f "$CONFIG_HOME/winpodx/winpodx.toml" ] && [ "${WINPODX_NO_WAIT:-}" != "1"
     #
     # Disarm the ERR-trap rollback around this call. `set +e` alone is NOT
     # enough: bash fires the ERR trap on a failing *pipeline* even with
-    # errexit off, so a deferred (exit 5) or slow (exit 4) provision —
-    # where Windows is already downloaded, booted, and recoverable via the
-    # pending machinery — would otherwise roll back the whole fresh install
-    # before the rc handling below ever runs. We branch on the rc ourselves.
+    # errexit off, so a nonzero provisioning exit would otherwise roll back
+    # WinPodX before the pending setup handling can preserve it.
     set +e
     trap - ERR
     PYTHONUNBUFFERED=1 "$SYMLINK" "${PROVISION_CMD[@]}" 2>&1 \
@@ -2158,17 +2157,16 @@ if [ -f "$CONFIG_HOME/winpodx/winpodx.toml" ] && [ "${WINPODX_NO_WAIT:-}" != "1"
         exit "$PROVISION_RC"
     fi
     if [ "$PROVISION_RC" -eq 4 ] || [ "$PROVISION_RC" -eq 5 ]; then
-        # DEFERRED, not failed. Windows is downloaded, booted, and the pod is
-        # up; only the agent-first discovery deferred (5) or wait-ready ran
-        # long (4). Rolling back here would throw away ~15 min of ISO download
-        # + boot for a state that finishes itself. Record the remaining steps
-        # as pending — they auto-resume on the next `winpodx` invocation — and
-        # treat the install as a SUCCESS so the artifacts stay in place.
-        warn "Windows is installed and the pod is up, but app discovery deferred"
-        warn "until the in-guest agent finishes coming up (it can lag a minute"
-        warn "after the first-boot reboot). This is not a failure — it finishes"
-        warn "automatically on your next \`winpodx\` run, or force it now with:"
-        warn "  winpodx app refresh"
+        # Preserve the host install and guest storage on readiness timeout
+        # or an agent/discovery deferral. Only the latter passed readiness.
+        if [ "$PROVISION_RC" -eq 4 ]; then
+            warn "Windows did not become ready in time. Setup may still be running or stuck."
+            warn "Check the VM screen and collect recent container logs:"
+            warn "  ${WINPODX_BACKEND:-podman} logs --tail 100 winpodx-windows"
+        else
+            warn "Windows responded, but agent setup or app discovery is still pending."
+        fi
+        warn "After Windows is responsive, run \`winpodx provision\` to finish."
         mkdir -p "$CONFIG_HOME/winpodx"
         printf 'wait_ready\nmigrate\ndiscovery\n' > "$PENDING_FILE"
         warn "Pending steps recorded at $PENDING_FILE."
@@ -2194,6 +2192,7 @@ if [ -f "$CONFIG_HOME/winpodx/winpodx.toml" ] && [ "${WINPODX_NO_WAIT:-}" != "1"
         fi
     else
         rm -f "$PENDING_FILE"
+        PROVISION_OK=1
         # #810: dockur removes the installation ISO only after Windows completes
         # its first full shutdown. The OEM tail reboots Windows, which is not the
         # same lifecycle event, so Explorer keeps showing the install media until
@@ -2268,15 +2267,20 @@ if [ "$SETUP_OK" -eq 1 ]; then
     if [ -z "$WINPODX_NO_GUI" ]; then
         echo "    winpodx gui                # open the GUI — system tray + app manager"
     fi
-    echo "    winpodx app run desktop    # the full Windows desktop"
-    echo "    winpodx app refresh        # rescan the apps installed in Windows"
+    if [ "$PROVISION_OK" -eq 1 ]; then
+        echo "    winpodx app run desktop    # the full Windows desktop"
+        echo "    winpodx app refresh        # rescan the apps installed in Windows"
+    else
+        echo "    winpodx provision          # finish Windows setup once the guest responds"
+    fi
     echo "    winpodx doctor             # health check if something looks off"
     echo "    winpodx --help             # every command"
     echo ""
-    echo "  Your Windows apps are already in the application menu — click any one"
-    echo "  and WinPodX handles the pod, the RDP session, and the window for you."
-    echo ""
-    log "Installation complete!"
+    if [ "$PROVISION_OK" -eq 1 ]; then
+        log "Installation complete!"
+    else
+        warn "WinPodX is installed, but Windows provisioning has not completed."
+    fi
 else
     echo "  WinPodX binary + venv installed at: $INSTALL_DIR  (private venv)"
     echo "  But \`winpodx setup\` did not finish — see the error output above."
