@@ -140,6 +140,29 @@ winpodx config import             # Import existing winapps.conf
 
 `winpodx gui` first run uses the same choices in six pages: Welcome, Configuration, Prerequisites, Review, Install, and Finish. Prerequisites check the backend, RAM, disk, storage, and optional ISO you just selected. Reinstall from Tools keeps backend, storage, and installation media fixed, and the destructive confirmation happens only after review. A selected local ISO does not by itself make the install fully offline.
 
+### Running an existing VM offline from removable media
+
+A Linux live ISO, including one made by cloning an installed Linux system,
+is not a self-contained WinPodX VM. The Linux host still needs KVM and the
+container engine; the engine needs its local dockur image; and Windows
+needs a writable VM disk. A desktop shortcut cannot supply any of these.
+
+For offline use, prefer a normal Linux installation on a writable external
+drive. If you use a live environment instead, configure persistent storage
+for the engine's image store, the WinPodX config and data, and the VM disk.
+Use a Linux filesystem supported by the backend, with sufficient free
+space, and keep it mounted at the same path between boots. While online,
+install the host dependencies, finish Windows setup, and install and test
+your Windows apps. If the Linux host itself runs under Hyper-V, confirm
+nested virtualization exposes `/dev/kvm` to that Linux host; a bare-metal
+live boot needs virtualization enabled in firmware instead.
+
+Reboot that same environment with the Internet disconnected and run
+`winpodx doctor --quick`, then `winpodx pod start --wait` before testing the
+shortcut. Local RDP does not require Internet access, but Windows apps that
+need online services or licensing may still need it. Do not distribute a
+cloned ISO containing Windows data, credentials, or the WinPodX agent token.
+
 ## Qt6 GUI tour
 
 Launch with `winpodx gui`. The Qt6 desktop app uses a Windows 11 Settings-style NavigationView with Fluent light and dark styling. It follows the system color scheme; set `WINPODX_COLOR_SCHEME=light` or `WINPODX_COLOR_SCHEME=dark` before launch to override it for that process. The font order is Segoe UI Variable, Segoe UI, bundled Selawik, then the desktop default. Selawik ships with WinPodX, so it needs no system font package.
