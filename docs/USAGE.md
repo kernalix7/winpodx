@@ -287,7 +287,7 @@ If you ran `winpodx setup` on an older release and can no longer log in:
 
 ## Performance tuning profile
 
-`cfg.pod.tuning_profile` controls how aggressively WinPodX resolves Windows-on-KVM tuning for the underlying host. It defaults to `"auto"` — WinPodX probes the host at compose time, applies the supported CPU / nested-virtualization / entropy tweaks, and reports additional host-side recommendations. Look at the `[Tuning]` block in the deprecated `winpodx info` alias (or the GUI Info page) to see what was detected and resolved:
+`pod.tuning_profile` defaults to `"auto"` and controls WinPodX's Windows-on-KVM tuning for a managed pod. The `[Tuning]` block printed by `winpodx setup` and `winpodx info`, or shown on the GUI Info page, reports detected capabilities and the resolved profile. It does not inspect the running QEMU process: a `yes` is not proof that a tuning is active in the guest.
 
 ```
 [Tuning]
@@ -314,10 +314,10 @@ Profiles:
 
 | `tuning_profile` | What it does |
 |---|---|
-| `auto` (default) | Detect host capability and resolve every safe tuning the host can support, including Hyper-V enlightenments, virtio-rng, and nested-virt pass-through when `/sys/module/kvm_*/parameters/nested` is set. CPU-pinning / no-balloon recommendations are gated on `dedicated_host` (idle CPU + free RAM ≥ 2× VM allocation) so we don't starve other host workloads. Recommended for most users. |
-| `performance` | Same as `auto` but bypasses the `dedicated_host` gate in the resolved profile: CPU pinning + no-balloon are recommended regardless of current host load. Use when the box is mostly dedicated to WinPodX. Hard-gated knobs (`+invtsc`, `io_uring`) still respect capability detection. |
-| `safe` | Apply the Windows-guest-only subset that requires no host configuration: `+invtsc` (when supported), `platform_tick` BCD tweak, Hyper-V enlightenments (`hv-relaxed`, `hv-vapic`, `hv-vpindex`, `hv-runtime`, `hv-synic`, `hv-reset`, `hv-frequencies`, `hv-reenlightenment`, `hv-tlbflush`, `hv-ipi`, `hv-spinlocks=0x1fff`, `hv-stimer`, `hv-stimer-direct`, `-no-hpet`), and `virtio-rng`. Excludes nested-virt + `hv-evmcs` which need explicit host-side opt-in. |
-| `off` | Apply nothing; the dockur defaults stand. Use when troubleshooting suspected tuning interaction. |
+| `auto` (default) | Select supported WinPodX tuning, including nested virtualization when the host exposes it. Recommend CPU pinning and no balloon only when the `dedicated_host` heuristic passes. |
+| `performance` | Like `auto`, but recommend CPU pinning and no balloon regardless of the `dedicated_host` result. It does not apply either setting or bypass capability checks. |
+| `safe` | Select the conservative guest settings, including `+invtsc` when supported and the Windows `platform_tick` tweak. Do not request nested virtualization. |
+| `off` | Disable optional WinPodX profile settings. Independent compatibility safeguards and base-image defaults still apply. Use this when troubleshooting a tuning interaction. |
 | `manual` | Same shape as `safe`; reserved for future per-knob overrides. |
 
 ### What each tuning does
@@ -329,7 +329,7 @@ Profiles:
 * **`hv-evmcs`** (#245) — Intel-only nested-VMCS optimisation, paired with `+vmx`. Zero overhead when the guest doesn't run nested VMs.
 * **`io_uring` AIO** — kernel ≥ 5.6 disk I/O backend; lower latency than legacy threads.
 * **Hugepages** — backs the QEMU memory with 2 MB pages. Requires `vm.nr_hugepages` reserved on the host (WinPodX does not auto-reserve).
-* **CPU pinning / no-balloon / hugepages / `io_uring`** — detected and shown in the resolved tuning profile, but not currently emitted into `compose.yaml`; apply host-side scheduling and memory setup yourself if desired.
+* **CPU pinning, explicit hugepage backing, and `io_uring`** — the profile reports capabilities or recommendations for these settings, but WinPodX does not select them in `compose.yaml`. The base image makes its own disk I/O choices. WinPodX requests `BALLOONING=N` for every profile.
 
 ### One-shot override
 
@@ -337,10 +337,8 @@ Profiles:
 
 ### Items that require host-side setup (not auto-applied)
 
-These are standard Windows-on-KVM tweaks that need operator action on the Linux host. The `[Tuning]` block in `winpodx info` reports their detected / resolved state.
-
-* **Transparent hugepages / explicit hugepages.** Set `vm.nr_hugepages` via `sysctl` (or use `madvise` THP) if you want QEMU backed by hugepages. WinPodX reports `HugePages_Total > 0` in the tuning summary but does not currently emit a hugepages compose setting.
-* **CPU pinning.** WinPodX flags the host as `dedicated` when the current idle CPU + RAM is at least twice the VM's allocation. Pinning the QEMU thread to specific cores via `taskset` (or systemd `CPUAffinity=`) is then up to the operator; WinPodX will not modify host scheduling.
+* **Hugepages.** WinPodX detects reserved pages but does not reserve them or configure QEMU to use them. Reserving pages alone does not enable explicit hugepage backing for the pod.
+* **CPU pinning.** The `dedicated` flag reflects whether the host's idle CPU and available RAM were at least twice the VM allocation when probed. It is not a check of QEMU's CPU affinity. WinPodX does not change host scheduling.
 * **VFIO GPU passthrough.** Out of scope for the RDP-based WinPodX architecture. (Non-GPU USB / PCI device passthrough *is* supported — see "Host device passthrough" below.) If you need bare-metal GPU performance, run your own GPU-passthrough Windows VM (for example with libvirt / virt-manager) and point WinPodX at its RDP endpoint using the `manual` backend.
 
 ## Configuration
@@ -371,6 +369,7 @@ win_version = "11"                               # 11 | 10 | ltsc11 | ltsc10 | i
 keyboard = ""                                    # Empty = host-detected; also mapped to the FreeRDP session layout (/kbd:layout)
 cpu_cores = 4
 ram_gb = 6
+tuning_profile = "auto"                          # auto | performance | safe | off | manual
 vnc_port = 8007
 auto_start = false                               # Opt-in login auto-start: tray starts the pod on login (toggle via `winpodx autostart on|off|status`)
 idle_timeout = 0                                 # Seconds before auto-suspend (0 = disabled)

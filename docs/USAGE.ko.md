@@ -289,7 +289,7 @@ cores / RAM / `win_version` 만 바꾸려고 `winpodx setup` 재실행은 안전
 
 ## 성능 튜닝 프로파일
 
-`cfg.pod.tuning_profile` 이 호스트에 대한 WinPodX 의 dockur compose 튜닝 적극성을 제어. 기본값 `"auto"` — WinPodX 가 compose 생성 시점에 호스트를 한 번 probe 하고 매칭되는 안전한 Windows-on-KVM 튜닝을 활성화. `winpodx doctor` 의 `[Tuning]` 블록에서 무엇이 감지되고 적용됐는지 확인 가능:
+`pod.tuning_profile`의 기본값은 `"auto"`이며, 관리형 pod의 Windows-on-KVM 튜닝을 제어합니다. `winpodx setup`, `winpodx info` 또는 GUI 정보 페이지의 `[Tuning]`에는 감지한 호스트 기능과 선택한 프로파일이 표시됩니다. 실행 중인 QEMU를 검사하는 것이 아니므로 `yes`가 게스트에 실제로 적용됐다는 뜻은 아닙니다.
 
 ```
 [Tuning]
@@ -316,10 +316,10 @@ cores / RAM / `win_version` 만 바꾸려고 `winpodx setup` 재실행은 안전
 
 | `tuning_profile` | 동작 |
 |---|---|
-| `auto` (기본) | 호스트 capability 감지 + 호스트가 지원하는 모든 안전 튜닝 적용 (Hyper-V enlightenments, virtio-rng, `/sys/module/kvm_*/parameters/nested == Y` 시 nested-virt pass-through 포함). CPU pinning + no-balloon 은 `dedicated_host` (idle CPU + free RAM ≥ VM 할당의 2배) gate 통과 시에만 — 다른 호스트 워크로드 starve 방지. 대부분 사용자에게 권장. |
-| `performance` | `auto` 와 동일하나 `dedicated_host` gate 우회: CPU pinning + no-balloon 이 호스트 현재 부하 무관하게 강제 on. 박스가 WinPodX 에 거의 dedicated 이고 다른 호스트 워크로드 희생해서라도 게스트 latency 최소화하고 싶을 때 사용. Hard-gated 항목 (`+invtsc`, `io_uring`) 은 여전히 capability 감지 존중 — `performance` 가 QEMU 가 거부할 CPU flag 나 kernel crash 일으킬 feature 를 강제할 수는 없음. |
-| `safe` | 호스트 설정 무관한 Windows-guest-only 부분만 적용: `+invtsc` (지원 시), `platform_tick` BCD, Hyper-V enlightenments (`hv-relaxed`, `hv-vapic`, `hv-vpindex`, `hv-runtime`, `hv-synic`, `hv-reset`, `hv-frequencies`, `hv-reenlightenment`, `hv-tlbflush`, `hv-ipi`, `hv-spinlocks=0x1fff`, `hv-stimer`, `hv-stimer-direct`, `-no-hpet`), `virtio-rng`. 호스트 측 명시적 opt-in 필요한 nested-virt + `hv-evmcs` 는 제외. |
-| `off` | 아무것도 적용 안 함; dockur 기본만 유지. 튜닝 간섭 디버깅 시 사용. |
+| `auto` (기본) | 호스트가 지원하는 WinPodX 튜닝을 선택합니다. 중첩 가상화는 호스트가 지원할 때 요청하고, CPU 고정과 메모리 벌루닝 비활성화는 `dedicated_host` 조건을 충족할 때만 권장합니다. |
+| `performance` | `auto`와 같지만 `dedicated_host` 결과와 무관하게 CPU 고정과 메모리 벌루닝 비활성화를 권장합니다. 두 설정을 실제로 적용하거나 호스트 기능 검사를 건너뛰지는 않습니다. |
+| `safe` | 지원되는 경우 `+invtsc`와 Windows `platform_tick` 등 보수적인 게스트 설정을 선택합니다. 중첩 가상화는 요청하지 않습니다. |
+| `off` | WinPodX의 선택적 프로파일 설정을 끕니다. 별도의 호환성 보호 조치와 기반 이미지의 기본값은 유지됩니다. 튜닝 문제를 진단할 때 사용하세요. |
 | `manual` | `safe` 와 동일 shape; 향후 개별 knob override 용 예약. |
 
 ### 각 튜닝 설명
@@ -331,18 +331,16 @@ cores / RAM / `win_version` 만 바꾸려고 `winpodx setup` 재실행은 안전
 * **`hv-evmcs`** (#245) — Intel 전용 nested-VMCS 최적화, `+vmx` 와 페어. nested VM 미실행 시 overhead zero.
 * **`io_uring` AIO** — kernel ≥ 5.6 디스크 I/O backend; 기존 thread 보다 latency 낮음.
 * **Hugepages** — QEMU 메모리를 2 MB 페이지로 backing. 호스트 `vm.nr_hugepages` 예약 필요 (WinPodX 자동 예약 없음).
-* **CPU pinning** — 호스트 idle CPU + RAM ≥ VM 할당의 2배일때 `dedicated` flag 세움, QEMU vCPU pinning 적용.
+* **CPU 고정, 명시적 Hugepage 메모리, `io_uring`** — 프로파일에 감지 결과나 권장 여부가 표시되지만 WinPodX는 이 항목을 `compose.yaml`에서 선택하지 않습니다. 디스크 I/O는 기반 이미지가 자체적으로 선택하며, WinPodX는 모든 프로파일에서 `BALLOONING=N`을 요청합니다.
 
 ### One-shot override
 
-`winpodx pod start --tuning {auto,safe,off,manual}` 이 컨테이너 실행 동안만 `cfg.pod.tuning_profile` 을 override. `winpodx.toml` 의 사용자 영구 설정은 그대로. A/B 테스트 시 `winpodx config set` round-trip 없이 왔다 갔다 가능.
+`winpodx pod start --tuning {auto,performance,safe,off,manual}`로 해당 실행에 사용할 `pod.tuning_profile`을 바꿀 수 있습니다. `winpodx.toml`에 저장한 설정은 그대로 유지됩니다.
 
 ### 호스트 사전 설정 필요 항목 (자동 적용 안 됨)
 
-다음은 Linux 호스트에서 운영자가 사전 작업해야 WinPodX 가 활용 가능한 표준 Windows-on-KVM 튜닝. 호스트 미설정 시 `winpodx doctor` 의 `[Tuning]` 블록에 `no` 로 표시; 호스트 설정 후 다음 `cfg.pod.tuning_profile = auto` 실행 시 자동 `yes`.
-
-* **Transparent hugepages / explicit hugepages.** `sysctl vm.nr_hugepages` 설정 (또는 `madvise` THP 사용) 으로 QEMU 프로세스 메모리 hugepage backing. WinPodX 가 `/proc/meminfo` 의 `HugePages_Total > 0` 감지 시 auto-apply, 미예약 시 skip.
-* **CPU pinning.** WinPodX 가 현재 idle CPU + RAM 이 VM 할당량의 2배 이상일 때 호스트를 `dedicated` 로 flag. QEMU 스레드를 특정 코어에 `taskset` 또는 systemd `CPUAffinity=` 으로 pin 하는 건 운영자 책임; WinPodX 는 호스트 스케줄링 수정 안 함.
+* **Hugepage.** WinPodX는 예약된 페이지를 감지하지만 페이지를 직접 예약하거나 QEMU가 이를 사용하도록 설정하지는 않습니다. 페이지만 예약해도 pod가 이를 명시적으로 사용하게 되는 것은 아닙니다.
+* **CPU 고정.** `dedicated`는 점검 당시 호스트의 유휴 CPU와 가용 RAM이 VM 할당량의 두 배 이상이었는지를 나타냅니다. QEMU가 특정 CPU에 고정됐는지 검사하는 항목이 아니며 WinPodX는 호스트 스케줄링을 변경하지 않습니다.
 * **VFIO GPU passthrough.** RDP 기반 WinPodX 아키텍처에 scope 밖. (GPU 가 아닌 USB / PCI 장치 패스스루는 지원됨 — 아래 "호스트 장치 패스스루" 참고.) 베어메탈 GPU 성능 필요 시 직접 GPU 패스스루 Windows VM (예: libvirt / virt-manager) 을 띄우고 `manual` 백엔드로 그 RDP 엔드포인트에 WinPodX 를 연결.
 
 ## 설정
@@ -373,6 +371,7 @@ win_version = "11"                               # 11 | 10 | ltsc11 | ltsc10 | i
 keyboard = ""                                    # 비어있으면 호스트에서 자동 감지; FreeRDP 세션 레이아웃(/kbd:layout)으로도 매핑
 cpu_cores = 4
 ram_gb = 6
+tuning_profile = "auto"                          # auto | performance | safe | off | manual
 vnc_port = 8007
 auto_start = false                               # opt-in 로그인 자동시작: 로그인 시 트레이가 pod 시작 (`winpodx autostart on|off|status` 로 토글)
 idle_timeout = 0                                 # 자동 suspend 까지 초 (0 = 비활성)
