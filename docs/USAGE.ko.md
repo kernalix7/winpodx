@@ -236,11 +236,16 @@ SDL3 FreeRDP를 사용하는 네이티브 Wayland RemoteApp은 연결된 모니�
 | `multimon` | FreeRDP의 `/multimon` 모드를 명시적으로 요청 |
 | `off` | 기존 경로에서 멀티모니터 플래그를 생략. SDL3는 기본적으로 모든 출력을 전달 |
 
-`winpodx config set rdp.multimon off` 또는 GUI Settings 페이지로 변경.
-
 ### RemoteApp에서 모니터 하나만 사용하기
 
-X11/XWayland 클라이언트에서 `/span`은 여러 디스플레이를 하나의 넓은 모니터로 Windows에 전달합니다. 한 모니터만 사용하려면 위와 같이 `rdp.multimon`을 `off`로 설정하세요. FreeRDP가 앱의 세션에 사용할 모니터를 지정하려면 `xfreerdp /list:monitor`(클라이언트 이름이 `xfreerdp3`이면 `xfreerdp3 /list:monitor`)를 실행하세요. `${XDG_DATA_HOME:-$HOME/.local/share}/winpodx/discovered/<app>/`에 있는 해당 앱의 `app.toml`에 `[rdp]` 섹션을 추가하거나 수정하세요. 우선 적용되는 사용자 프로필이 있다면 `winpodx/apps/<app>/`에 있는 파일을 수정하세요.
+X11/XWayland 클라이언트에서 `/span`은 여러 디스플레이를 하나의 넓은 모니터로 Windows에 전달합니다. 특정 앱에서 모니터 하나만 사용하려면 해당 앱의 프로필에서 `multimon = "off"`를 지정하세요. 전역 설정은 바꿀 필요가 없습니다.
+
+앱 실행에 사용하는 FreeRDP 클라이언트로 모니터 ID를 확인하세요.
+
+- 네이티브: `xfreerdp /list:monitor` 또는 `xfreerdp3 /list:monitor`.
+- Flatpak: `flatpak run --command=xfreerdp com.freerdp.FreeRDP /list:monitor`.
+
+`${XDG_DATA_HOME:-$HOME/.local/share}/winpodx/discovered/<app>/`에 있는 해당 앱의 `app.toml`에 `[rdp]` 섹션을 추가하거나 수정하세요. 우선 적용되는 사용자 프로필이 있다면 `winpodx/apps/<app>/`에 있는 파일을 수정하세요.
 
 ```toml
 [rdp]

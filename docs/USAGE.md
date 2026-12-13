@@ -238,11 +238,16 @@ Native Wayland RemoteApps using SDL3 FreeRDP advertise each connected monitor au
 | `multimon` | Explicitly request FreeRDP's `/multimon` mode |
 | `off` | Use the legacy path without a multi-monitor flag; SDL3 otherwise advertises all outputs automatically |
 
-Change it with `winpodx config set rdp.multimon off` or via the GUI Settings page.
-
 ### Use one monitor for a RemoteApp
 
-On the X11/XWayland client, `/span` presents all displays to Windows as one wide monitor. To use a single monitor, set `rdp.multimon` to `off` as shown above. To select which monitor FreeRDP uses for an app's session, run `xfreerdp /list:monitor` (or `xfreerdp3 /list:monitor` if that is your client binary). Add or update the `[rdp]` section of that app's `app.toml` under `${XDG_DATA_HOME:-$HOME/.local/share}/winpodx/discovered/<app>/` (or `winpodx/apps/<app>/` for a user profile, which takes precedence):
+On the X11/XWayland client, `/span` presents all displays to Windows as one wide monitor. To use just one monitor for an app, set `multimon = "off"` in that app's profile; leave the global setting unchanged.
+
+List monitor IDs using the same FreeRDP client you use to launch the app:
+
+- Native: `xfreerdp /list:monitor` (or `xfreerdp3 /list:monitor`).
+- Flatpak: `flatpak run --command=xfreerdp com.freerdp.FreeRDP /list:monitor`.
+
+Add or update the `[rdp]` section of that app's `app.toml` under `${XDG_DATA_HOME:-$HOME/.local/share}/winpodx/discovered/<app>/` (or `winpodx/apps/<app>/` for a user profile, which takes precedence):
 
 ```toml
 [rdp]
