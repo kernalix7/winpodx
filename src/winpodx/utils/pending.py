@@ -179,8 +179,8 @@ def resume(printer=print) -> None:
         # The "migrate" step also covers guest_sync — pushing refreshed guest
         # scripts (agent.ps1, OEM bundle) into an existing guest after a host
         # upgrade. finish_provisioning's apply-fixes does NOT do that, so run
-        # maybe_autosync here. Idempotent: a no-op when the guest version stamp
-        # already matches the host (fresh installs / already-current guests).
+        # maybe_autosync here. A no-op (e.g. an already-current guest) can
+        # clear migrate; an attempted sync failure raises and leaves it pending.
         synced = True
         try:
             from winpodx.core.guest_sync import maybe_autosync

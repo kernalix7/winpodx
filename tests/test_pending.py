@@ -158,27 +158,36 @@ class TestResume:
         sync.assert_called_once()
         assert "migrate" not in pending.list_pending()
 
-    def test_migrate_step_left_pending_when_guest_sync_fails(self, patched_config_dir):
+    def test_migrate_step_left_pending_when_guest_restart_times_out(self, patched_config_dir):
+        from winpodx.core.config import Config
+        from winpodx.core.guest_sync import GuestVersion
+
+        cfg = Config()
+        cfg.pod.backend = "podman"
+        cfg.pod.guest_autosync = True
         (patched_config_dir / ".pending_setup").write_text("migrate\n", encoding="utf-8")
+        messages = []
         with (
             patch(
-                "winpodx.core.provisioner.wait_for_windows_responsive",
-                return_value=True,
+                "winpodx.core.provisioner.finish_provisioning",
+                return_value={"wait_ready": "ok", "apply_fixes": {"max_sessions": "ok"}},
             ),
+            patch("winpodx.core.config.Config.load", return_value=cfg),
+            patch("winpodx.core.agent.AgentClient.health", return_value={"ok": True}),
             patch(
-                "winpodx.core.provisioner.apply_windows_runtime_fixes",
-                return_value={"max_sessions": "ok"},
+                "winpodx.core.guest_sync.read_guest_version",
+                return_value=GuestVersion("1", "1"),
             ),
-            patch("winpodx.core.discovery.discover_apps", return_value=[]),
-            patch("winpodx.core.discovery.persist_discovered", return_value=[]),
+            patch("winpodx.core.guest_sync.host_version", return_value=GuestVersion("2", "2")),
             patch(
-                "winpodx.core.guest_sync.maybe_autosync",
-                side_effect=RuntimeError("agent down"),
+                "winpodx.core.guest_sync.sync_guest",
+                return_value={"agent_restart": "ok", "agent_back": "failed: restart timed out"},
             ),
         ):
-            pending.resume(printer=lambda s: None)
+            pending.resume(printer=messages.append)
         # guest_sync failed -> migrate stays pending for the next resume.
         assert "migrate" in pending.list_pending()
+        assert any("agent_back: failed: restart timed out" in line for line in messages)
 
     def test_stops_when_wait_ready_still_failing(self, patched_config_dir):
         (patched_config_dir / ".pending_setup").write_text(

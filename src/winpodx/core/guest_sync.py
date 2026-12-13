@@ -317,12 +317,7 @@ _PULL_OEM_PS = (
 
 
 def _write_stamp_with_retry(cfg: Config, *, attempts: int = 4, wait: float = 5.0) -> bool:
-    """Write the guest stamp, retrying while the agent settles.
-
-    rdprrap re-activation in the preceding fix step briefly drops the RDP
-    session + agent, so the first stamp write can hit an unreachable guest.
-    Retry a few times (the agent rebinds within seconds) before giving up.
-    """
+    """Write the stamp after restart; retry transient /exec failures."""
     import time
 
     for i in range(attempts):
@@ -340,8 +335,8 @@ def sync_guest(cfg: Config, *, force: bool = False) -> dict[str, str]:
     Returns a per-step result map (``"ok"`` / ``"failed: ..."`` / ``"skipped"``)
     for CLI/GUI rendering. Raises :class:`GuestSyncError` only on a
     precondition failure (wrong backend, ``/oem`` missing). Each step is
-    idempotent; the version stamp is written only when delivery + fixes
-    succeed so an interrupted run re-syncs on the next trigger.
+    idempotent; the version stamp is written only after delivery, fixes and
+    a verified restart so an interrupted run re-syncs on the next trigger.
     """
     from winpodx.core.agent import AgentClient, AgentError
     from winpodx.core.provisioner import apply_windows_runtime_fixes
@@ -389,25 +384,12 @@ def sync_guest(cfg: Config, *, force: bool = False) -> dict[str, str]:
         results["urlacl"] = f"failed: {e}"
 
     # 3. Idempotent registry / runtime fixes + rdprrap re-activation.
-    for name, res in apply_windows_runtime_fixes(cfg).items():
+    for name, res in apply_windows_runtime_fixes(cfg, respawn_agent=False).items():
         results[f"fix:{name}"] = res
 
-    # 4. Stamp the guest -- BEFORE the agent restart. The restart kills the
-    # agent we're /exec-ing through (a ~5s scheduled task), so the stamp
-    # write must land while the agent is still up; doing it after races the
-    # restart and times out on the RDP fallback. The preceding multi_session
-    # / rdprrap re-activation also briefly disrupts the RDP session + agent,
-    # so retry a few times to let it settle before giving up.
-    delivery_ok = results.get("oem_delivery") == "ok"
-    fixes_ok = all(not v.startswith("failed") for k, v in results.items() if k.startswith("fix:"))
-    if delivery_ok and fixes_ok:
-        results["stamp"] = "ok" if _write_stamp_with_retry(cfg) else "failed: stamp write"
-    else:
-        results["stamp"] = "skipped (a step failed; will retry next sync)"
-
-    # 5. Restart the agent LAST (one-shot scheduled task; fire-and-forget) so
-    # it picks up the refreshed agent.ps1 + urlacl. Nothing else runs over
-    # /exec after this.
+    # 4. Schedule the restart and verify that a new agent answers. Without
+    # the old agent's identity, a healthy response could be from that same
+    # process, so leave the restart for a later sync.
     previous_started_at = None
     try:
         health = AgentClient(cfg).health()
@@ -415,6 +397,10 @@ def sync_guest(cfg: Config, *, force: bool = False) -> dict[str, str]:
             previous_started_at = health.get("started_at")
     except AgentError:
         pass
+    if not isinstance(previous_started_at, str) or not previous_started_at:
+        results["agent_restart"] = "failed: restart not verified (unknown agent start time)"
+        results["stamp"] = "skipped (a step failed; will retry next sync)"
+        return results
     try:
         r = run_via_transport(
             cfg, _restart_agent_ps(), timeout=60, description="guest-sync-agent-restart"
@@ -423,19 +409,19 @@ def sync_guest(cfg: Config, *, force: bool = False) -> dict[str, str]:
     except WindowsExecError as e:
         results["agent_restart"] = f"failed: {e}"
 
-    # 6. Wait for the agent to answer /health again before returning. The
-    # restart above is fire-and-forget over a scheduled task, and the
-    # preceding apply chain cycles TermService -- so without this the caller's
-    # downstream work (migrate apply, app discovery, reverse-open) races the
-    # relaunch, finds the agent unreachable, and degrades to a pending-resume.
-    # Poll generously; pending-resume stays the backstop if the relaunch is
-    # unusually slow (e.g. a session teardown).
+    # Do not let downstream work race the scheduled restart.
     if results.get("agent_restart") == "ok":
         results["agent_back"] = (
             "ok"
             if _wait_agent_back(cfg, previous_started_at=previous_started_at)
             else "failed: agent did not return after restart"
         )
+
+    # 5. Only stamp a completed sync. The replacement agent now owns /exec.
+    if any(outcome.startswith("failed") for outcome in results.values()):
+        results["stamp"] = "skipped (a step failed; will retry next sync)"
+    else:
+        results["stamp"] = "ok" if _write_stamp_with_retry(cfg) else "failed: stamp write"
 
     return results
 
@@ -449,8 +435,8 @@ def _wait_agent_back(
 ) -> bool:
     """Poll the agent ``/health`` until it answers after a restart, or time out.
 
-    Returns True once the agent is reachable again, rejecting a response
-    from the old process while the scheduled restart is still pending.
+    When ``previous_started_at`` is provided, require a replacement agent.
+    Otherwise this is a reachability check only (e.g. doctor recovery).
     Bounded so a guest that won't come back doesn't hang the caller forever.
     """
     import time
@@ -466,7 +452,7 @@ def _wait_agent_back(
                 return True
             if isinstance(health, dict):
                 started_at = health.get("started_at")
-                if started_at and started_at != previous_started_at:
+                if isinstance(started_at, str) and started_at and started_at != previous_started_at:
                     return True
         except Exception:  # noqa: BLE001 -- agent transports raise varied types
             pass
@@ -475,8 +461,10 @@ def _wait_agent_back(
 
 
 def maybe_autosync(cfg: Config) -> bool:
-    """Trigger hook: sync the guest when the host is newer. Returns True when
-    a sync ran. Honours ``pod.guest_autosync``; safe no-op when current.
+    """Sync the guest when the enabled auto-sync policy requires an upgrade.
+
+    Return True after a successful sync, False when no sync was attempted.
+    Raise GuestSyncError when an attempted sync fails so callers can defer.
 
     Crucially, this only auto-syncs when a stamp is **present and older**. An
     *absent* stamp is treated as "fresh install or pre-stamp pod": we record
@@ -521,9 +509,10 @@ def maybe_autosync(cfg: Config) -> bool:
         return False
 
     log.info("guest %s older than host %s; auto-syncing", guest, host_version())
-    try:
-        sync_guest(cfg)
-    except GuestSyncError as e:
-        log.warning("guest auto-sync skipped: %s", e)
-        return False
-    return True
+    results = sync_guest(cfg)
+    failures = [
+        f"{step}: {outcome}" for step, outcome in results.items() if outcome.startswith("failed")
+    ]
+    if failures:
+        raise GuestSyncError("; ".join(failures))
+    return any(outcome == "ok" for outcome in results.values())
