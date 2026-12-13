@@ -172,7 +172,7 @@ def test_failed_setup_preserves_oem_owner_on_later_rollback(
     symlink.write_text("existing command")
     fake_python = tmp_path / "fake-python"
     fake_python.write_text(
-        "#!/usr/bin/env bash\n"
+        f"#!{shutil.which('bash')}\n"
         'if [ "$COMPOSE_OWNS_OEM" = 1 ]; then\n'
         '    mkdir -p "$(dirname "$COMPOSE_PATH")"\n'
         '    printf \'      - %s/config/oem:/oem:Z\\n\' "$INSTALL_DIR" > "$COMPOSE_PATH"\n'
@@ -344,7 +344,7 @@ def test_fedora_wayland_installer_supplements_xfreerdp(
 
     def fake(name, body):
         path = bin_dir / name
-        path.write_text(f"#!/bin/bash\nset -eu\n{body}\n", encoding="utf-8")
+        path.write_text(f"#!{shutil.which('bash')}\nset -eu\n{body}\n", encoding="utf-8")
         path.chmod(0o755)
 
     fake(

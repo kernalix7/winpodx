@@ -59,6 +59,8 @@
 
             preCheck = ''
               export WINPODX_BUNDLE_DIR=$PWD
+              export QT_QPA_PLATFORM=offscreen
+              export FONTCONFIG_FILE=${pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; }}
             '';
 
             # scripts/, config/ and data/ ship via the wheel's shared-data

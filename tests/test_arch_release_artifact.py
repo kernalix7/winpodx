@@ -7,6 +7,7 @@ import hashlib
 import io
 import os
 import re
+import shutil
 import subprocess
 import tarfile
 from pathlib import Path
@@ -36,7 +37,7 @@ def build_fixture(tmp_path: Path) -> tuple[Path, dict[str, str]]:
             source.addfile(entry, io.BytesIO(content))
     curl = bin_dir / "curl"
     curl.write_text(
-        "#!/bin/bash\nset -euo pipefail\n"
+        f"#!{shutil.which('bash')}\nset -euo pipefail\n"
         'if [ "${FAKE_CURL_FAIL:-0}" = 1 ]; then exit 22; fi\n'
         'while [ "$#" -gt 0 ]; do\n'
         '  if [ "$1" = -o ]; then shift; output="$1"; fi\n'
@@ -48,7 +49,7 @@ def build_fixture(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     curl.chmod(0o755)
     makepkg = bin_dir / "makepkg"
     makepkg.write_text(
-        "#!/bin/bash\nset -euo pipefail\n"
+        f"#!{shutil.which('bash')}\nset -euo pipefail\n"
         "test -f winpodx.install\ncat PKGBUILD\n"
         'if [ "${FAKE_PACKAGE_COUNT:-1}" = 0 ]; then exit 0; fi\n'
         "printf 'package payload' > winpodx-0.11.0-1-x86_64.pkg.tar.zst\n"

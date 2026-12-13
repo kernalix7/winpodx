@@ -843,6 +843,33 @@ def test_debloat_empty_selection_runs_nothing(maint, picker, busy_dialogs, monke
     assert maint.info_label.texts == []
 
 
+def test_busy_worker_starts_after_dialog_show_events(maint, busy_dialogs, monkeypatch):
+    showing = False
+    starts = []
+    show_event = BusyDialog.showEvent
+    start_thread = threading.Thread.start
+
+    def reentrant_show(dialog, event):
+        nonlocal showing
+        showing = True
+        try:
+            show_event(dialog, event)
+            # Some platforms dispatch pending events while showing a widget.
+            QApplication.processEvents()
+        finally:
+            showing = False
+
+    def tracked_start(thread):
+        starts.append(showing)
+        start_thread(thread)
+
+    monkeypatch.setattr(BusyDialog, "showEvent", reentrant_show)
+    monkeypatch.setattr(threading.Thread, "start", tracked_start)
+    maint._run_busy_op("Working", "Running", lambda: None)
+    assert starts == [False]
+    _assert_busy_dialog_closed(busy_dialogs)
+
+
 def test_debloat_runs_selection_and_closes_dialog(
     maint, picker, busy_dialogs, load_cfg, monkeypatch
 ):
