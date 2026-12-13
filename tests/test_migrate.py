@@ -359,10 +359,12 @@ def _stub_guest_apply(monkeypatch) -> None:
     for name in (
         "_probe_password_sync",
         "_refresh_compose_for_upgrade",
-        "_apply_runtime_fixes_to_existing_guest",
         "_maybe_auto_migrate_storage",
     ):
         monkeypatch.setattr(f"winpodx.cli.migrate.{name}", lambda *a, **k: None)
+    monkeypatch.setattr(
+        "winpodx.cli.migrate._apply_runtime_fixes_to_existing_guest", lambda *a, **k: 0
+    )
 
 
 def test_run_migrate_fresh_install_writes_marker(tmp_path, monkeypatch, capsys):
@@ -393,9 +395,12 @@ def test_run_migrate_propagates_existing_guest_readiness_failure(
     from winpodx import __version__
     from winpodx.core.pod import PodState
     from winpodx.core.provisioner import ProvisionError
+    from winpodx.utils import pending
 
     TestApplyRuntimeFixesAgentGate()._setup_cfg(tmp_path, monkeypatch)
     monkeypatch.setattr("winpodx.cli.migrate.config_dir", lambda: tmp_path)
+    monkeypatch.setattr("winpodx.utils.pending.config_dir", lambda: tmp_path)
+    monkeypatch.setattr("winpodx.cli.migrate._apps_registered", lambda: False)
     installed = __version__ if already_current else "0.2.0"
     (tmp_path / "installed_version.txt").write_text(installed + "\n", encoding="utf-8")
     state = PodState.STOPPED if stopped else PodState.RUNNING
@@ -412,7 +417,9 @@ def test_run_migrate_propagates_existing_guest_readiness_failure(
     ):
         assert run_migrate(_args(no_refresh=False, non_interactive=True)) == 4
 
-    migrate_storage.assert_not_called()
+    migrate_storage.assert_called_once_with(True)
+    assert pending.list_pending() == ["discovery"]
+    assert (tmp_path / "installed_version.txt").read_text().strip() == __version__
     assert "Migration complete" not in capsys.readouterr().out
 
 
@@ -1129,20 +1136,27 @@ def test_cleanup_legacy_entries_noninteractive_lists_without_deleting(
     assert "skipping cleanup" in out
 
 
+@pytest.mark.parametrize(
+    ("runtime_status", "refresh_status", "expected"), [(0, 0, 0), (4, 5, 4), (5, 4, 4), (5, 0, 5)]
+)
 def test_run_migrate_interactive_crossing_legacy_boundary_runs_cleanup_and_refresh(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, runtime_status, refresh_status, expected
 ):
     monkeypatch.setattr("winpodx.cli.migrate.config_dir", lambda: tmp_path)
     monkeypatch.setattr("winpodx.cli.migrate.__version__", "0.1.9")
     (tmp_path / "installed_version.txt").write_text("0.1.8\n", encoding="utf-8")
     _stub_guest_apply(monkeypatch)
     cleanup = MagicMock()
-    refresh = MagicMock()
+    refresh = MagicMock(return_value=refresh_status)
+    monkeypatch.setattr(
+        "winpodx.cli.migrate._apply_runtime_fixes_to_existing_guest",
+        lambda *args, **kwargs: runtime_status,
+    )
     monkeypatch.setattr("winpodx.cli.migrate._maybe_cleanup_legacy_bundled", cleanup)
     monkeypatch.setattr("winpodx.cli.migrate._attempt_refresh", refresh)
     monkeypatch.setattr("winpodx.cli.migrate._prompt_yes", lambda *_a, **_k: True)
 
-    assert run_migrate(_args(no_refresh=False, non_interactive=False)) == 0
+    assert run_migrate(_args(no_refresh=False, non_interactive=False)) == expected
 
     cleanup.assert_called_once_with(False)
     refresh.assert_called_once_with()
@@ -1238,10 +1252,21 @@ def test_runtime_apply_stopped_interactive_decline_does_not_start(tmp_path, monk
         patch("winpodx.cli.migrate._prompt_yes", return_value=False),
         patch("winpodx.core.provisioner.ensure_ready") as ensure,
     ):
-        _apply_runtime_fixes_to_existing_guest(non_interactive=False)
+        assert _apply_runtime_fixes_to_existing_guest(non_interactive=False) == 0
 
     ensure.assert_not_called()
     assert "Skipped" in capsys.readouterr().out
+    assert not (tmp_path / "winpodx" / ".pending_setup").exists()
+
+
+def test_runtime_apply_missing_helpers_is_not_a_readiness_failure(monkeypatch, capsys):
+    import sys
+
+    from winpodx.cli.migrate import _apply_runtime_fixes_to_existing_guest
+
+    monkeypatch.setitem(sys.modules, "winpodx.core.provisioner", None)
+    assert _apply_runtime_fixes_to_existing_guest(non_interactive=True) == 1
+    assert "cannot load provisioner helpers" in capsys.readouterr().out
 
 
 def test_runtime_apply_stopped_noninteractive_starts_and_applies(tmp_path, monkeypatch, capsys):

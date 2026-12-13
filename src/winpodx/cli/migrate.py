@@ -233,8 +233,6 @@ def run_migrate(args: argparse.Namespace) -> int:
         _probe_password_sync(non_interactive)
         _refresh_compose_for_upgrade()
         status = _apply_runtime_fixes_to_existing_guest(non_interactive, verbose=verbose)
-        if status:
-            return status
         _maybe_auto_migrate_storage(non_interactive)
         # Repopulate the app menu if it was wiped. A non-purge uninstall removes
         # the .desktop entries but keeps the config, so a reinstall lands here as
@@ -254,7 +252,7 @@ def run_migrate(args: argparse.Namespace) -> int:
                     "next launch to re-register your Windows apps."
                 )
             )
-        return 0
+        return status
 
     print(
         tr("WinPodX: {installed} -> {current} detected\n").format(
@@ -285,8 +283,6 @@ def run_migrate(args: argparse.Namespace) -> int:
     # container.
     _refresh_compose_for_upgrade()
     status = _apply_runtime_fixes_to_existing_guest(non_interactive, verbose=verbose)
-    if status:
-        return status
     _maybe_auto_migrate_storage(non_interactive)
 
     if skip_refresh:
@@ -308,12 +304,15 @@ def run_migrate(args: argparse.Namespace) -> int:
             )
         )
     elif _prompt_yes(tr("\nRun app discovery now? (scans Windows pod for installed apps)")):
-        _attempt_refresh()
+        refresh_status = _attempt_refresh()
+        # Readiness failure takes precedence over other errors and deferral.
+        status = next(code for code in (4, 1, 5, 0) if code in (status, refresh_status))
 
     _write_installed_version(current)
-    print(tr("\nMigration complete. Marker updated to {version}.").format(version=current))
+    if not status:
+        print(tr("\nMigration complete. Marker updated to {version}.").format(version=current))
     print(tr("Re-run this wizard any time with: winpodx migrate"))
-    return 0
+    return status
 
 
 def _maybe_cleanup_legacy_bundled(non_interactive: bool) -> None:
@@ -801,6 +800,11 @@ def _apply_runtime_fixes_to_existing_guest(non_interactive: bool, *, verbose: bo
     try:
         from winpodx.core.config import Config
         from winpodx.core.pod import PodState, pod_status
+        from winpodx.core.provisioner import (
+            ProvisionAgentUnavailable,
+            ensure_ready,
+            finish_provisioning,
+        )
     except ImportError as e:
         print(f"  warning: cannot load provisioner helpers ({e}); skipping.")
         return 1
@@ -830,8 +834,6 @@ def _apply_runtime_fixes_to_existing_guest(non_interactive: bool, *, verbose: bo
             return 0
         print("  Starting the pod to apply the update (existing install — no ISO/Sysprep)...")
         try:
-            from winpodx.core.provisioner import ensure_ready
-
             ensure_ready(cfg)
         except Exception as e:  # noqa: BLE001
             print(f"  warning: pod start failed ({e}). Try `winpodx pod start --wait`.")
@@ -867,11 +869,6 @@ def _apply_runtime_fixes_to_existing_guest(non_interactive: bool, *, verbose: bo
     #     too or upgrades would stop re-pushing the manifest after guest_sync
     #     refreshed the guest scripts. Idempotent (re-push), so doing it on an
     #     interactive `winpodx migrate` as well is harmless / more correct.
-    from winpodx.core.provisioner import (
-        ProvisionAgentUnavailable,
-        finish_provisioning,
-    )
-
     def _rich_wait(_cfg, timeout: int) -> bool:
         # Upgrade path shows the same live boot progress fresh installs get
         # (pre-0.6.0 install.sh ran `pod wait-ready --logs` for BOTH fresh and
@@ -1080,8 +1077,8 @@ def _maybe_auto_migrate_storage(non_interactive: bool) -> None:
         print(tr("    winpodx setup --migrate-storage"))
 
 
-def _attempt_refresh() -> None:
-    """Run discovery; optionally start the pod first if the backend supports it."""
+def _attempt_refresh() -> int:
+    """Run discovery, returning its provisioning status."""
     from winpodx.core.config import Config
 
     cfg = Config.load()
@@ -1092,9 +1089,14 @@ def _attempt_refresh() -> None:
             discover_apps,
             persist_discovered,
         )
+        from winpodx.core.provisioner import (
+            ProvisionError,
+            ensure_ready,
+            wait_for_windows_responsive,
+        )
     except ImportError:
         print(tr("\n  Discovery unavailable in this build. Skipping."))
-        return
+        return 1
 
     if not _pod_is_running(cfg):
         if not _prompt_yes(
@@ -1103,27 +1105,23 @@ def _attempt_refresh() -> None:
             print(
                 tr("\n  Skipping refresh. Later: `winpodx pod start --wait && winpodx app refresh`")
             )
-            return
+            return 0
         try:
-            from winpodx.core.provisioner import ProvisionError, ensure_ready
-
             print(tr("\n  Starting pod..."))
             ensure_ready(cfg)
         except ProvisionError as exc:
             print(tr("\n  Could not start pod: {error}").format(error=exc))
             print(tr("  Run `winpodx pod start --wait` manually and try again."))
-            return
+            return 4
         except Exception as exc:  # noqa: BLE001 — surface any startup failure
             print(tr("\n  Could not start pod: {error}").format(error=exc))
-            return
+            return 1
 
     # v0.2.0.3: discovery hits the same FreeRDP RemoteApp channel as the
     # apply path, so it suffers the same race when Windows VM inside QEMU
     # is still booting. Wait until the guest is responsive (or skip with
     # a useful message) before running the scan; otherwise the user just
     # sees rc=147 connection-reset right after a fresh install.
-    from winpodx.core.provisioner import wait_for_windows_responsive
-
     print(tr("\n  Waiting for Windows guest to be ready (up to 180s)..."))
     if not wait_for_windows_responsive(cfg, timeout=600):
         print(
@@ -1132,7 +1130,7 @@ def _attempt_refresh() -> None:
                 "  Re-run later with: winpodx app refresh"
             )
         )
-        return
+        return 4
 
     # v0.4.0 (post-rc1): retry up to 3 times with 10s spacing.
     # `_apply_vbs_launchers` (which runs as part of the apply chain just
@@ -1155,7 +1153,7 @@ def _attempt_refresh() -> None:
                     count=len(apps), written=len(written)
                 )
             )
-            return
+            return 0
         except DiscoveryError as exc:
             last_exc = exc
             if attempt < 6:
@@ -1170,6 +1168,7 @@ def _attempt_refresh() -> None:
                 _time.sleep(10)
     print(tr("\n  Discovery failed: {error}").format(error=last_exc))
     print(tr("  Retry later with: winpodx app refresh"))
+    return 5
 
 
 def _pod_is_running(cfg) -> bool:

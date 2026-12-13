@@ -2183,9 +2183,8 @@ if [ -f "$CONFIG_HOME/winpodx/winpodx.toml" ] && [ "${WINPODX_NO_WAIT:-}" != "1"
             warn '  curl -fsSL https://raw.githubusercontent.com/kernalix7/winpodx/main/uninstall.sh | bash -s -- --purge'
             warn '  curl -fsSL https://raw.githubusercontent.com/kernalix7/winpodx/main/install.sh | bash -s -- --main'
         else
-            warn "Provisioning didn't complete in time (Windows first-boot can run long"
-            warn "on slow links -- see #126). Marking remaining steps as pending — they"
-            warn "auto-resume on the next \`winpodx\` CLI invocation or when you open the GUI."
+            warn "Provisioning returned exit code $PROVISION_RC. See the preceding output."
+            warn "Pending steps can resume on the next \`winpodx\` CLI or GUI launch."
             mkdir -p "$CONFIG_HOME/winpodx"
             # wait_ready first so pending.resume re-runs the full chain.
             printf 'wait_ready\nmigrate\ndiscovery\n' > "$PENDING_FILE"
