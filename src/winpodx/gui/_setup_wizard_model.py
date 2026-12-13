@@ -55,10 +55,10 @@ def prereq_specs() -> tuple[PrereqSpec, ...]:
         ),
         PrereqSpec(
             "dev_kvm_readable",
-            tr("/dev/kvm readable by you"),
-            tr("rootless QEMU can open it"),
+            tr("/dev/kvm API usable"),
+            tr("The device responds to KVM API requests."),
             True,
-            tr("Cannot open /dev/kvm. Check group membership and udev rules."),
+            "",
         ),
         PrereqSpec(
             "kvm_group_exists",

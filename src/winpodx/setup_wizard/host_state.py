@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import errno
+import fcntl
 import grp
 import os
 import pwd
@@ -10,6 +12,8 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
+
+from winpodx.core.i18n import tr
 
 if TYPE_CHECKING:
     from winpodx.core.config import Config
@@ -67,12 +71,15 @@ def assess_preflight(facts: PreflightFacts) -> PreflightReport:
             add("cpu_virtualization", "Enable CPU virtualization (VT-x / AMD-V) in firmware.")
         if not facts.host.dev_kvm_present:
             add("dev_kvm_present", "Load the KVM module; check virtualization in firmware.")
-        elif not facts.host.dev_kvm_readable:
-            add(
-                "dev_kvm_readable",
-                "Grant this user read/write access to /dev/kvm (kvm group or udev rules).",
-                facts.host.kvm_group_exists and not facts.host.in_kvm_group,
+        elif not facts.host.kvm_access_ok:
+            detail = (
+                tr("KVM device check failed: {error}. Check the KVM device or passthrough.").format(
+                    error=facts.host.dev_kvm_error
+                )
+                if facts.host.dev_kvm_error
+                else "Grant this user read/write access to /dev/kvm (kvm group or udev rules)."
             )
+            add("dev_kvm_readable", detail, facts.host.kvm_group_fixable)
         minimum_ram = max(8, facts.vm_ram_gb + 2)
         if facts.ram_gb < minimum_ram:
             add(
@@ -236,7 +243,7 @@ class HostState:
     """True iff ``/dev/kvm`` exists (host kernel exposes KVM)."""
 
     dev_kvm_readable: bool
-    """True iff the current user can ``os.access(/dev/kvm, R_OK|W_OK)``."""
+    """True iff the current user can open ``/dev/kvm`` and query its API."""
 
     subuid_configured: bool
     """True iff ``/etc/subuid`` has an entry for the current user."""
@@ -247,6 +254,9 @@ class HostState:
     kvm_module_persistent: bool
     """True iff ``/etc/modules-load.d/`` has any file naming kvm_intel /
     kvm_amd, so the module loads at boot without a manual modprobe."""
+
+    dev_kvm_error: str = ""
+    """Probe failure that changing the user's device permissions would not fix."""
 
     @property
     def kvm_access_ok(self) -> bool:
@@ -261,6 +271,15 @@ class HostState:
         return self.dev_kvm_present and self.dev_kvm_readable
 
     @property
+    def kvm_group_fixable(self) -> bool:
+        return (
+            not self.kvm_access_ok
+            and not self.dev_kvm_error
+            and not self.in_kvm_group
+            and self.kvm_group_exists
+        )
+
+    @property
     def blocking_failures(self) -> list[str]:
         """Field names that genuinely prevent a Windows install.
 
@@ -272,7 +291,7 @@ class HostState:
             blocking.append("dev_kvm_present")
         elif not self.kvm_access_ok:
             blocking.append("dev_kvm_readable")
-            if not self.in_kvm_group and self.kvm_group_exists:
+            if self.kvm_group_fixable:
                 blocking.append("in_kvm_group")
         if not self.subuid_configured:
             blocking.append("subuid_configured")
@@ -294,7 +313,7 @@ class HostState:
     def missing_fixable(self) -> list[str]:
         """Human-readable list of items the wizard CAN apply via pkexec."""
         missing: list[str] = []
-        if not self.kvm_access_ok and not self.in_kvm_group and self.kvm_group_exists:
+        if self.kvm_group_fixable:
             missing.append("kvm-group-membership")
         if not self.subuid_configured:
             missing.append("subuid-entry")
@@ -356,6 +375,25 @@ def _kvm_module_persistent() -> bool:
     return False
 
 
+def _probe_kvm(dev_kvm: Path) -> tuple[bool, str]:
+    """Query the device API without creating a VM or changing host state."""
+    try:
+        fd = os.open(dev_kvm, os.O_RDWR)
+    except OSError as exc:
+        if exc.errno == errno.EACCES and not os.access(dev_kvm, os.R_OK | os.W_OK):
+            return False, ""
+        return False, exc.strerror or str(exc)
+    try:
+        version = fcntl.ioctl(fd, 0xAE00)  # KVM_GET_API_VERSION
+    except OSError as exc:
+        return False, exc.strerror or str(exc)
+    finally:
+        os.close(fd)
+    if version != 12:
+        return False, tr("Unsupported KVM API version: {version}").format(version=version)
+    return True, ""
+
+
 def detect_host_state() -> HostState:
     """Read-only probe of host setup state.
 
@@ -365,7 +403,7 @@ def detect_host_state() -> HostState:
     user = _current_username()
     dev_kvm = Path("/dev/kvm")
     dev_kvm_present = dev_kvm.exists()
-    dev_kvm_readable = dev_kvm_present and os.access(str(dev_kvm), os.R_OK | os.W_OK)
+    dev_kvm_readable, dev_kvm_error = _probe_kvm(dev_kvm) if dev_kvm_present else (False, "")
 
     return HostState(
         in_kvm_group=_user_in_group("kvm"),
@@ -375,4 +413,5 @@ def detect_host_state() -> HostState:
         subuid_configured=_subid_has_entry("/etc/subuid", user),
         subgid_configured=_subid_has_entry("/etc/subgid", user),
         kvm_module_persistent=_kvm_module_persistent(),
+        dev_kvm_error=dev_kvm_error,
     )
