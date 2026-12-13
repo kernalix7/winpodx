@@ -2104,16 +2104,17 @@ fi
 #
 # Exit codes (both):
 #   0  — chain succeeded
-#   4  — Windows guest didn't become responsive in time (wait-ready timeout)
-#   5  — deferred (agent-first: agent never came up; resume via pending)
-# 4 and 5 are non-fatal: the .pending_setup machinery (utils/pending.py) is the
-# safety net — the next `winpodx` CLI / GUI launch resumes the chain.
+#   4  — Windows guest couldn't be started or didn't become responsive
+#   5  — deferred (agent startup or app discovery pending)
+# Both preserve the install and record pending steps for the next launch.
+# Exit 4 is also returned by the installer after it disarms rollback.
 # Skip the whole step with WINPODX_NO_WAIT=1 (CI / non-interactive setups).
 # #716-audit follow-up: use CONFIG_HOME (honours XDG_CONFIG_HOME) instead of
 # hardcoding "$HOME/.config" -- otherwise resume/detection breaks for anyone
 # with a custom XDG_CONFIG_HOME.
 PENDING_FILE="$CONFIG_HOME/winpodx/.pending_setup"
 PROVISION_OK=0
+PROVISION_RC=0
 
 if [ -f "$CONFIG_HOME/winpodx/winpodx.toml" ] && [ "${WINPODX_NO_WAIT:-}" != "1" ]; then
     PROVISION_OUT="$(mktemp)"
@@ -2160,7 +2161,7 @@ if [ -f "$CONFIG_HOME/winpodx/winpodx.toml" ] && [ "${WINPODX_NO_WAIT:-}" != "1"
         # Preserve the host install and guest storage on readiness timeout
         # or an agent/discovery deferral. Only the latter passed readiness.
         if [ "$PROVISION_RC" -eq 4 ]; then
-            warn "Windows did not become ready in time. Setup may still be running or stuck."
+            warn "Windows could not start or did not become ready in time."
             warn "Check the VM screen and collect recent container logs:"
             warn "  ${WINPODX_BACKEND:-podman} logs --tail 100 winpodx-windows"
         else
@@ -2191,8 +2192,14 @@ if [ -f "$CONFIG_HOME/winpodx/winpodx.toml" ] && [ "${WINPODX_NO_WAIT:-}" != "1"
             warn "Pending steps recorded at $PENDING_FILE."
         fi
     else
-        rm -f "$PENDING_FILE"
-        PROVISION_OK=1
+        # Non-interactive migrate may have queued discovery on success.
+        # Only the fresh provision command has completed the whole chain.
+        if [ "$IS_FRESH_INSTALL" = "1" ]; then
+            rm -f "$PENDING_FILE"
+        fi
+        if [ ! -f "$PENDING_FILE" ]; then
+            PROVISION_OK=1
+        fi
         # #810: dockur removes the installation ISO only after Windows completes
         # its first full shutdown. The OEM tail reboots Windows, which is not the
         # same lifecycle event, so Explorer keeps showing the install media until
@@ -2287,4 +2294,8 @@ else
     echo "  Fix the underlying issue, then run: winpodx setup"
     echo ""
     warn "Installation finished with a setup error — run \`winpodx setup\` manually."
+fi
+
+if [ "$PROVISION_RC" -eq 4 ]; then
+    exit 4
 fi

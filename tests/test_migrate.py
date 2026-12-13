@@ -385,6 +385,37 @@ def test_run_migrate_already_current(tmp_path, monkeypatch, capsys):
     assert "already current" in capsys.readouterr().out.lower()
 
 
+@pytest.mark.parametrize("already_current", [False, True])
+@pytest.mark.parametrize("stopped", [False, True])
+def test_run_migrate_propagates_existing_guest_readiness_failure(
+    tmp_path, monkeypatch, capsys, already_current, stopped
+):
+    from winpodx import __version__
+    from winpodx.core.pod import PodState
+    from winpodx.core.provisioner import ProvisionError
+
+    TestApplyRuntimeFixesAgentGate()._setup_cfg(tmp_path, monkeypatch)
+    monkeypatch.setattr("winpodx.cli.migrate.config_dir", lambda: tmp_path)
+    installed = __version__ if already_current else "0.2.0"
+    (tmp_path / "installed_version.txt").write_text(installed + "\n", encoding="utf-8")
+    state = PodState.STOPPED if stopped else PodState.RUNNING
+    with (
+        patch("winpodx.cli.migrate._probe_password_sync"),
+        patch("winpodx.cli.migrate._refresh_compose_for_upgrade"),
+        patch("winpodx.cli.migrate._maybe_auto_migrate_storage") as migrate_storage,
+        patch("winpodx.core.pod.pod_status", return_value=MagicMock(state=state)),
+        patch("winpodx.core.provisioner.ensure_ready", side_effect=ProvisionError("timeout")),
+        patch(
+            "winpodx.core.provisioner.finish_provisioning",
+            return_value={"wait_ready": "timeout"},
+        ),
+    ):
+        assert run_migrate(_args(no_refresh=False, non_interactive=True)) == 4
+
+    migrate_storage.assert_not_called()
+    assert "Migration complete" not in capsys.readouterr().out
+
+
 def test_run_migrate_upgrade_skips_refresh_when_flagged(tmp_path, monkeypatch, capsys):
     """Use 0.1.0 as the 'installed' version so the test is robust whether
     or not the current package version has been bumped yet.
@@ -521,7 +552,7 @@ class TestApplyRuntimeFixesAgentGate:
             mock_status.return_value = MagicMock(state=PodState.RUNNING)
             mock_fp.side_effect = ProvisionAgentUnavailable("agent /health did not answer")
 
-            _apply_runtime_fixes_to_existing_guest(non_interactive=True)
+            assert _apply_runtime_fixes_to_existing_guest(non_interactive=True) == 5
 
         out = capsys.readouterr().out
         assert mock_fp.call_args.kwargs.get("require_agent") is True, (
@@ -1221,11 +1252,17 @@ def test_runtime_apply_stopped_noninteractive_starts_and_applies(tmp_path, monke
     with (
         patch("winpodx.core.pod.pod_status", return_value=MagicMock(state=PodState.STOPPED)),
         patch("winpodx.core.provisioner.ensure_ready") as ensure,
+        patch(
+            "winpodx.core.provisioner.finish_provisioning",
+            return_value={"wait_ready": "ok"},
+        ) as provision,
+        patch("winpodx.core.guest_sync.maybe_autosync", return_value=False),
     ):
-        _apply_runtime_fixes_to_existing_guest(non_interactive=True)
+        assert _apply_runtime_fixes_to_existing_guest(non_interactive=True) == 0
 
     ensure.assert_called_once()
-    assert "Pod started + Windows-side fixes applied" in capsys.readouterr().out
+    provision.assert_called_once()
+    assert "OK: applied to existing guest" in capsys.readouterr().out
 
 
 def test_attempt_refresh_running_guest_persists_discovered_apps(monkeypatch, capsys):

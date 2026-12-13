@@ -141,29 +141,44 @@ def test_provision_call_disarms_err_trap(script: str) -> None:
     assert script.index("trap - ERR") < script.rindex("trap rollback_and_exit_err ERR")
 
 
-@pytest.mark.parametrize("exit_code", [0, 4, 5, None])
-def test_install_summary_distinguishes_pending_windows_setup(tmp_path: Path, exit_code) -> None:
+@pytest.mark.parametrize(
+    ("fresh", "exit_code"), [(True, 0), (True, 4), (True, 5), (True, None), (False, 4), (False, 0)]
+)
+def test_install_summary_distinguishes_pending_windows_setup(
+    tmp_path: Path, fresh: bool, exit_code: int | None
+) -> None:
     text = _INSTALL_SH.read_text(encoding="utf-8")
-    provision = text[text.index("PENDING_FILE=") : text.index("# --- Done.")]
+    provision = text[text.index("PENDING_FILE=") : text.index('INSTALLED_VER="$(')]
     summary = text[text.index("# #716-audit follow-up: only show the all-good banner") :]
     config_home = tmp_path / "config"
     config = config_home / "winpodx"
     config.mkdir(parents=True)
     (config / "winpodx.toml").touch()
+    pending = config / ".pending_setup"
+    if not fresh:
+        pending.write_text("discovery\n", encoding="utf-8")
     launcher = tmp_path / "winpodx"
-    launcher.write_text(f"#!/bin/bash\nexit {exit_code or 0}\n", encoding="utf-8")
+    bash = shutil.which("bash")
+    assert bash is not None
+    command = "provision" if fresh else "migrate"
+    launcher.write_text(
+        f"#!{bash}\ncase $1 in {command}|pod) exit {exit_code or 0};; *) exit 98;; esac\n",
+        encoding="utf-8",
+    )
     launcher.chmod(0o755)
     harness = f"""set -euo pipefail
 log() {{ printf '%s\\n' "$*"; }}
 warn() {{ printf '%s\\n' "$*" >&2; }}
 rollback_and_exit_err() {{ exit 99; }}
-IS_FRESH_INSTALL=1 SETUP_OK=1 WINPODX_VERBOSE= WINPODX_NO_GUI=1
+cleanup_install_marker() {{ :; }}
+trap rollback_and_exit_err EXIT ERR
+IS_FRESH_INSTALL={int(fresh)} SETUP_OK=1 WINPODX_VERBOSE= WINPODX_NO_GUI=1
 INSTALLED_VER=test GUI_LABEL=no GREEN= NC=
 {provision}
 {summary}
 """
     result = subprocess.run(
-        [shutil.which("bash"), "-c", harness],
+        [bash, "-c", harness],
         env={
             "PATH": os.environ["PATH"],
             "CONFIG_HOME": str(config_home),
@@ -175,15 +190,17 @@ INSTALLED_VER=test GUI_LABEL=no GREEN= NC=
         text=True,
         timeout=15,
     )
-    assert result.returncode == 0, result.stderr
-    assert ("Windows did not become ready" in result.stderr) == (exit_code == 4)
+    assert result.returncode == (4 if exit_code == 4 else 0), result.stderr
+    assert ("Windows could not start or did not become ready" in result.stderr) == (exit_code == 4)
     assert ("podman logs --tail 100 winpodx-windows" in result.stderr) == (exit_code == 4)
     assert ("Windows responded" in result.stderr) == (exit_code == 5)
-    assert ("Installation complete!" in result.stdout) == (exit_code == 0)
-    assert ("Windows provisioning has not completed" in result.stderr) == (exit_code != 0)
-    pending = config / ".pending_setup"
+    complete = fresh and exit_code == 0
+    assert ("Installation complete!" in result.stdout) == complete
+    assert ("Windows provisioning has not completed" in result.stderr) == (not complete)
     if exit_code in (4, 5):
         assert pending.read_text() == "wait_ready\nmigrate\ndiscovery\n"
+    elif not fresh:
+        assert pending.read_text() == "discovery\n"
     else:
         assert not pending.exists()
 
@@ -310,7 +327,7 @@ def test_successful_fresh_install_cold_restarts_to_remove_install_media(script: 
 
     # The restart belongs only to PROVISION_RC=0's final else branch. Exit 4/5
     # remains deferred, and every other non-zero exit remains a warning path.
-    success_branch = script.index('else\n        rm -f "$PENDING_FILE"')
+    success_branch = script.index('if [ "$IS_FRESH_INSTALL" = "1" ]; then\n            rm -f')
     branch_end = script.index('\n    fi\n    rm -f "$PROVISION_OUT"', success_branch)
     restart = script.index(command)
     assert success_branch < restart < branch_end
