@@ -1054,6 +1054,28 @@ def test_winpodx_exe_prefers_appimage_over_ephemeral_mount(tmp_path, monkeypatch
     assert entry_mod._winpodx_exe() == str(appimage)
 
 
+@pytest.mark.parametrize(
+    ("filename", "encoded"),
+    [
+        ("WinPodX Desktop.AppImage", "WinPodX Desktop.AppImage"),
+        ('WinPodX "$`\\ 100%.AppImage', r'WinPodX \\"\\$\\`\\\\ 100%%.AppImage'),
+    ],
+)
+def test_launcher_exec_quotes_appimage_path(tmp_path, monkeypatch, filename, encoded):
+    appimage = _make_exe(tmp_path / filename)
+    monkeypatch.setenv("APPIMAGE", str(appimage))
+    app = AppInfo(name="notepad", full_name="Notepad", executable="C:\\notepad.exe")
+
+    entry = configparser.ConfigParser(interpolation=None)
+    entry.read(install_desktop_entry(app), encoding="utf-8")
+    token = f'"{tmp_path / encoded}"'
+    assert entry["Desktop Entry"]["Exec"] == f"{token} app run notepad %u"
+    assert entry["Desktop Action WindowsDesktop"]["Exec"] == f"{token} app run desktop"
+
+    entry.read(entry_mod.install_desktop_shortcut(), encoding="utf-8")
+    assert entry["Desktop Entry"]["Exec"] == f"{token} app run desktop"
+
+
 def test_installed_entry_has_absolute_exec(tmp_path, monkeypatch):
     home = tmp_path / "home"
     launcher = _make_exe(home / ".local" / "bin" / "winpodx")
