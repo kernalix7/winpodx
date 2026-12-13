@@ -111,9 +111,13 @@ def install_gui_launcher_desktop() -> bool:
 
 
 def _ensure_index_theme(icon_dir: Path) -> None:
-    """Merge installed app directories into hicolor metadata without replacing user values."""
+    """Merge installed app and MIME directories into hicolor without replacing user values."""
     index = icon_dir / "index.theme"
     try:
+        for path in (icon_dir.parent, icon_dir, index):
+            if path.is_symlink():
+                log.warning("Refusing to update the icon theme through a symlink: %s", path)
+                return
         existing = index.exists()
         data_roots = (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")
         sources = (
@@ -154,14 +158,15 @@ def _ensure_index_theme(icon_dir: Path) -> None:
         ):
             header.setdefault(key, value)
 
-        installed = {"scalable/apps": 64}
-        for apps in sorted(icon_dir.glob("*x*/apps")):
-            width, _, height = apps.parent.name.partition("x")
-            if apps.is_dir() and width.isdecimal() and width == height and int(width) > 0:
-                installed[apps.relative_to(icon_dir).as_posix()] = int(width)
+        installed = {"scalable/apps": (64, "Applications")}
+        for name, context in (("apps", "Applications"), ("mimetypes", "MimeTypes")):
+            for path in sorted(icon_dir.glob(f"*x*/{name}")):
+                width, _, height = path.parent.name.partition("x")
+                if path.is_dir() and width.isdecimal() and width == height and int(width) > 0:
+                    installed[path.relative_to(icon_dir).as_posix()] = (int(width), context)
         declared = header.get("Directories", "")
         directories = [part.strip() for part in declared.split(",")]
-        for directory, default_size in installed.items():
+        for directory, (default_size, context) in installed.items():
             if directory not in directories:
                 declared += ("," if declared and not declared.endswith(",") else "") + directory
                 directories.append(directory)
@@ -170,7 +175,7 @@ def _ensure_index_theme(icon_dir: Path) -> None:
             section = theme[directory]
             scalable = directory == "scalable/apps"
             section.setdefault("Type", "Scalable" if scalable else "Fixed")
-            section.setdefault("Context", "Applications")
+            section.setdefault("Context", context)
             sizes = {"Size": default_size}
             if scalable:
                 sizes.update(MinSize=1, MaxSize=512)

@@ -13,27 +13,40 @@ import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 
 from winpodx.desktop._svg_export import _validated_png_dimensions
 from winpodx.desktop.entry import _HICOLOR_SIZES
+from winpodx.desktop.icons import _ensure_index_theme
 from winpodx.utils.paths import data_dir
 
 log = logging.getLogger(__name__)
 
 _NS = "http://www.freedesktop.org/standards/shared-mime-info"
-_MARKER = b"<!-- winpodx:document-icons:v1 -->\n"
-_XML_HEADER = b'<?xml version="1.0" encoding="UTF-8"?>\n' + _MARKER
+_XML_DECL = b'<?xml version="1.0" encoding="UTF-8"?>\n'
+_LEGACY_HEADER = _XML_DECL + b"<!-- winpodx:document-icons:v1 -->\n"
+_XML_HEADER = _XML_DECL + b"<!-- winpodx:document-icons:v2 -->\n"
 _PREFIX = "winpodx-document-"
 _SLUG = r"[a-z0-9_-]{1,64}"
 _PACKAGE = re.compile(rf"{_PREFIX}({_SLUG})\.xml")
 _MIME = re.compile(r"[a-z0-9][a-z0-9.+_-]{0,126}/[a-z0-9][a-z0-9.+_-]{0,126}")
 _SIZED_DIRS = tuple(f"{size}x{size}" for size in _HICOLOR_SIZES)
+_ASSET_RECORD = re.compile(rb"<!-- ([0-9]{1,3}x[0-9]{1,3}) ([a-f0-9]{64}) -->\n")
+_PENDING_REBUILD = ".winpodx-document-rebuild-pending"
+_MAX_PNG_BYTES = 16 * 1024
 
 
-def _icon_name(slug: str, mime: str) -> str:
+@dataclass(frozen=True)
+class _Asset:
+    size: str
+    digest: str
+
+
+def _icon_name(slug: str, mime: str, asset: _Asset | None = None) -> str:
     digest = hashlib.sha256(mime.encode("ascii")).hexdigest()[:16]
-    return f"{_PREFIX}{slug}-{digest}"
+    name = f"{_PREFIX}{slug}-{digest}"
+    return f"{name}-{asset.digest[:16]}" if asset is not None else name
 
 
 def _root() -> Path:
@@ -69,7 +82,8 @@ def _read_package(path: Path) -> tuple[bytes, ET.Element | None]:
         if not stat.S_ISREG(path.stat().st_mode):
             return b"", None
         contents = path.read_bytes()
-        marked = contents if contents.startswith(_XML_HEADER) and not path.is_symlink() else b""
+        owned_header = contents.startswith((_XML_HEADER, _LEGACY_HEADER))
+        marked = contents if owned_header and not path.is_symlink() else b""
         return marked, ET.fromstring(contents)
     except (OSError, ET.ParseError) as exc:
         log.debug("Could not read MIME package %s: %s", path, exc)
@@ -78,9 +92,9 @@ def _read_package(path: Path) -> tuple[bytes, ET.Element | None]:
 
 def _packages(
     path: Path,
-) -> tuple[dict[str, set[str]], set[str], set[str], set[str]]:
-    """Return owned icon names per app, blocked slugs, known types and overrides."""
-    owned: dict[str, set[str]] = {}
+) -> tuple[dict[str, dict[str, _Asset]], set[str], set[str], set[str]]:
+    """Return asset manifests per app, blocked slugs, known types and overrides."""
+    owned: dict[str, dict[str, _Asset]] = {}
     blocked: set[str] = set()
     known: set[str] = set()
     overrides: set[str] = set()
@@ -93,15 +107,24 @@ def _packages(
         nodes = tree.findall(f"{{{_NS}}}mime-type") if tree is not None else ()
         if slug is not None:
             if marked:
-                entries = {
-                    mime: _icon_name(slug, mime)
-                    for node in nodes
-                    if _MIME.fullmatch(mime := node.get("type", ""))
-                }
-                # A package the user edited is external even if it kept our marker.
-                if marked == _package_bytes(entries):
-                    owned[slug] = set(entries.values())
-                    continue
+                mimes = [mime for node in nodes if _MIME.fullmatch(mime := node.get("type", ""))]
+                if marked.startswith(_LEGACY_HEADER):
+                    # The old package proves XML ownership, never PNG ownership.
+                    if marked == _package_bytes(slug, dict.fromkeys(mimes), legacy=True):
+                        owned[slug] = {}
+                        continue
+                else:
+                    records = _ASSET_RECORD.findall(marked)
+                    if len(records) == len(mimes):
+                        assets = {
+                            mime: _Asset(size.decode("ascii"), digest.decode("ascii"))
+                            for mime, (size, digest) in zip(mimes, records, strict=True)
+                        }
+                        if all(asset.size in _SIZED_DIRS for asset in assets.values()) and (
+                            marked == _package_bytes(slug, assets)
+                        ):
+                            owned[slug] = assets
+                            continue
             blocked.add(slug)
         for node in nodes:
             mime = node.get("type", "")
@@ -147,7 +170,7 @@ def _cached_overrides(mime_root: Path) -> set[str]:
         # An earlier WinPodX package can still be in the compiled cache, e.g.
         # after removing it without update-mime-database installed.
         digest = hashlib.sha256(mime.encode("ascii")).hexdigest()[:16]
-        if not re.fullmatch(rf"{_PREFIX}{_SLUG}-{digest}", name):
+        if not re.fullmatch(rf"{_PREFIX}{_SLUG}-{digest}(?:-[0-9a-f]{{16}})?", name):
             overrides.add(mime)
     return overrides
 
@@ -170,7 +193,9 @@ def _user_icon_paths(root: Path) -> dict[str, set[Path]]:
 
 def _png_bucket(data: bytes) -> str | None:
     # Reuse the bounded chunk validator; this does not decode or resize pixels.
-    dimensions = _validated_png_dimensions(data) if isinstance(data, bytes) else None
+    if not isinstance(data, bytes) or len(data) > _MAX_PNG_BYTES:
+        return None
+    dimensions = _validated_png_dimensions(data)
     if dimensions is None:
         return None
     largest = max(dimensions)
@@ -222,31 +247,68 @@ def _unlink(path: Path) -> bool:
         return False
 
 
-def _package_bytes(entries: Mapping[str, str]) -> bytes:
-    # MIME names and icon names are validated ASCII tokens, never XML markup.
+def _package_bytes(
+    slug: str, entries: Mapping[str, _Asset | None], *, legacy: bool = False
+) -> bytes:
+    # MIME names, size buckets and digests are validated ASCII tokens.
     body = [f'<mime-info xmlns="{_NS}">\n']
-    body.extend(
-        f'  <mime-type type="{mime}"><icon name="{name}"/></mime-type>\n'
-        for mime, name in sorted(entries.items())
-    )
+    for mime, asset in sorted(entries.items()):
+        name = _icon_name(slug, mime, asset)
+        record = f"<!-- {asset.size} {asset.digest} -->" if asset else ""
+        body.append(f'  <mime-type type="{mime}"><icon name="{name}"/></mime-type>{record}\n')
     body.append("</mime-info>\n")
-    return _XML_HEADER + "".join(body).encode("ascii")
+    return (_LEGACY_HEADER if legacy else _XML_HEADER) + "".join(body).encode("ascii")
 
 
-def _remove_pngs(root: Path, names: set[str], keep: set[Path]) -> None:
-    if not names:
-        return
-    for size in _SIZED_DIRS:
-        directory = _safe_dir(root, "icons", "hicolor", size, "mimetypes")
-        if directory is not None:
-            for name in names:
-                path = directory / f"{name}.png"
-                if path not in keep:
-                    _unlink(path)
+def _asset_path(
+    root: Path, slug: str, mime: str, asset: _Asset, *, create: bool = False
+) -> Path | None:
+    directory = _safe_dir(root, "icons", "hicolor", asset.size, "mimetypes", create=create)
+    return directory / f"{_icon_name(slug, mime, asset)}.png" if directory is not None else None
+
+
+def _matches_png(path: Path, asset: _Asset) -> bool:
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_size > _MAX_PNG_BYTES:
+                return False
+            content = stream.read(_MAX_PNG_BYTES + 1)
+        return hashlib.sha256(content).hexdigest() == asset.digest
+    except OSError:
+        return False
+
+
+def _remove_pngs(
+    root: Path, slug: str, old: Mapping[str, _Asset], keep: Mapping[str, _Asset]
+) -> None:
+    for mime, asset in old.items():
+        if keep.get(mime) != asset:
+            path = _asset_path(root, slug, mime, asset)
+            if path is not None and _matches_png(path, asset):
+                _unlink(path)
+
+
+def _mark_pending(mime_root: Path) -> bool:
+    marker = mime_root / _PENDING_REBUILD
+    try:
+        try:
+            with marker.open("xb"):
+                pass
+        except FileExistsError:
+            return stat.S_ISREG(marker.lstat().st_mode)
+        return True
+    except OSError as exc:
+        log.warning("Could not record pending user MIME database update: %s", exc)
+        return False
 
 
 def _rebuild(mime_root: Path) -> None:
+    marker = mime_root / _PENDING_REBUILD
     try:
+        if not stat.S_ISREG(marker.lstat().st_mode):
+            return
         # The external updater also writes generated files and top-level media
         # directories. Do not let it follow a link out of the user's MIME root.
         for path in mime_root.iterdir():
@@ -263,6 +325,10 @@ def _rebuild(mime_root: Path) -> None:
             capture_output=True,
             timeout=30,
         )
+        _unlink(marker)
+    except FileNotFoundError as exc:
+        if exc.filename != str(marker):
+            log.warning("Could not update the user MIME database: %s", exc)
     except (OSError, subprocess.SubprocessError) as exc:
         log.warning("Could not update the user MIME database: %s", exc)
 
@@ -289,14 +355,14 @@ def sync_mime_icons(apps: Mapping[str, Mapping[str, bytes]]) -> None:
         user_icons = {}
 
     claimed: set[str] = set()
-    changed = False
+    has_icons = False
+    mime_root = packages.parent
     for slug in sorted(set(apps) | owned.keys()):
         if not re.fullmatch(_SLUG, slug) or slug in blocked:
             continue
-        old_names = owned.get(slug, set())
-        selected: dict[str, str] = {}
-        keep: set[Path] = set()
-        created: list[Path] = []
+        previous = owned.get(slug, {})
+        selected: dict[str, _Asset] = {}
+        created: dict[str, _Asset] = {}
         for mime, data in sorted(apps.get(slug, {}).items()):
             if mime not in known or mime in overrides or mime in claimed:
                 continue
@@ -304,50 +370,43 @@ def sync_mime_icons(apps: Mapping[str, Mapping[str, bytes]]) -> None:
                 continue
             if mime.replace("/", "-") in user_icons:
                 continue
-            name = _icon_name(slug, mime)
-            # A pre-existing icon with our chosen name in another theme or
-            # format is not a WinPodX asset and must not be shadowed either.
-            existing_icons = user_icons.get(name)
-            if existing_icons and (
-                name not in old_names
-                or any(
-                    path.suffix != ".png"
-                    or path.parent.name != "mimetypes"
-                    or path.parent.parent.name not in _SIZED_DIRS
-                    or path.parents[2] != root / "icons" / "hicolor"
-                    for path in existing_icons
-                )
-            ):
-                continue
             size = _png_bucket(data)
             if size is None:
                 continue
-            directory = _safe_dir(root, "icons", "hicolor", size, "mimetypes", create=True)
-            if directory is None:
+            asset = _Asset(size, hashlib.sha256(data).hexdigest())
+            name = _icon_name(slug, mime, asset)
+            path = _asset_path(root, slug, mime, asset, create=True)
+            if path is None:
                 continue
-            path = directory / f"{name}.png"
-            usable, written = _save(path, data, owned=name in old_names)
+            existing_icons = user_icons.get(name)
+            already_owned = previous.get(mime) == asset and _matches_png(path, asset)
+            if existing_icons and (not already_owned or existing_icons != {path}):
+                continue
+            # Content-addressed assets are immutable; never replace a PNG.
+            usable, written = (True, False) if already_owned else _save(path, data, owned=False)
             if usable:
-                selected[mime] = name
-                keep.add(path)
-                if written and name not in old_names:
-                    created.append(path)
+                selected[mime] = asset
+                if written:
+                    created[mime] = asset
         package = packages / f"{_PREFIX}{slug}.xml"
         if selected:
-            usable, written = _save(package, _package_bytes(selected), owned=slug in owned)
-            if not usable:
-                for path in created:
-                    _unlink(path)
+            if selected != previous and not (
+                _mark_pending(mime_root)
+                and _save(package, _package_bytes(slug, selected), owned=slug in owned)[0]
+            ):
+                _remove_pngs(root, slug, created, {})
                 continue
             claimed.update(selected)
-            changed |= written
+            has_icons = True
         elif slug in owned:
-            if not _unlink(package):
+            if not (_mark_pending(mime_root) and _unlink(package)):
                 continue
-            changed = True
-        _remove_pngs(root, old_names, keep)
-    if changed:
-        _rebuild(packages.parent)
+        _remove_pngs(root, slug, previous, selected)
+    if has_icons:
+        theme = _safe_dir(root, "icons", "hicolor")
+        if theme is not None:
+            _ensure_index_theme(theme)
+    _rebuild(mime_root)
 
 
 def remove_mime_icons(app_name: str | None = None) -> None:
@@ -360,17 +419,16 @@ def remove_mime_icons(app_name: str | None = None) -> None:
         return
     try:
         if next(packages.glob(f"{_PREFIX}*.xml"), None) is None:
+            _rebuild(packages.parent)
             return
         owned, _, _, _ = _packages(packages)
     except OSError as exc:
         log.warning("Could not inspect user MIME packages: %s", exc)
         return
-    changed = False
-    for slug, names in owned.items():
+    mime_root = packages.parent
+    for slug, assets in owned.items():
         if app_name is not None and slug != app_name:
             continue
-        if _unlink(packages / f"{_PREFIX}{slug}.xml"):
-            changed = True
-            _remove_pngs(root, names, set())
-    if changed:
-        _rebuild(packages.parent)
+        if _mark_pending(mime_root) and _unlink(packages / f"{_PREFIX}{slug}.xml"):
+            _remove_pngs(root, slug, assets, {})
+    _rebuild(mime_root)

@@ -176,6 +176,77 @@ def test_installed_directories_gain_metadata_without_clobbering_user_fields(
     assert 0 < scalable.getint("MinSize") <= scalable.getint("Size") <= scalable.getint("MaxSize")
 
 
+def test_apps_only_user_index_discovers_installed_mime_icons(installed_theme: Path) -> None:
+    index = _write_index(
+        installed_theme,
+        "[Icon Theme]\nName=Personal\nInherits=custom-parent\nDirectories=64x64/apps\n"
+        "[64x64/apps]\nSize=60\nType=Threshold\nContext=Applications\nX-Owner=user\n",
+    )
+    for size in (64, 128):
+        sized = installed_theme / f"{size}x{size}"
+        mime_dir = sized / "mimetypes"
+        mime_dir.mkdir()
+        (mime_dir / "application-x-winpodx-example.png").write_bytes(
+            (sized / "apps" / "winpodx-sample.png").read_bytes()
+        )
+
+    icons._ensure_index_theme(installed_theme)
+
+    theme = _read_index(installed_theme)
+    assert theme["Icon Theme"]["Name"] == "Personal"
+    assert theme["Icon Theme"]["Inherits"] == "custom-parent"
+    directories = theme["Icon Theme"]["Directories"].split(",")
+    assert directories[0] == "64x64/apps"
+    assert theme["64x64/apps"]["Size"] == "60"
+    assert theme["64x64/apps"]["Type"] == "Threshold"
+    assert theme["64x64/apps"]["X-Owner"] == "user"
+    for size in (64, 128):
+        directory = f"{size}x{size}/mimetypes"
+        assert directories.count(directory) == 1
+        assert theme[directory]["Size"] == str(size)
+        assert theme[directory]["Type"] == "Fixed"
+        assert theme[directory]["Context"] == "MimeTypes"
+
+    before = index.read_bytes()
+    icons._ensure_index_theme(installed_theme)
+    assert index.read_bytes() == before
+
+
+@pytest.mark.parametrize("target_exists", [True, False], ids=["live", "dangling"])
+def test_symlinked_user_index_is_preserved(
+    installed_theme: Path, sandbox: Path, target_exists: bool
+) -> None:
+    outside = sandbox / "outside.theme"
+    contents = b"[Icon Theme]\nName=Outside\nDirectories=64x64/apps\n"
+    if target_exists:
+        outside.write_bytes(contents)
+    index = installed_theme / "index.theme"
+    index.symlink_to(outside)
+
+    icons._ensure_index_theme(installed_theme)
+
+    assert index.readlink() == outside
+    if target_exists:
+        assert outside.read_bytes() == contents
+    else:
+        assert not outside.exists()
+
+
+@pytest.mark.parametrize("symlink_parent", [False, True], ids=["hicolor", "icons"])
+def test_symlinked_user_theme_directory_is_not_written(sandbox: Path, symlink_parent: bool) -> None:
+    theme = icons_dir()
+    linked = theme.parent if symlink_parent else theme
+    linked.parent.mkdir(parents=True)
+    outside = sandbox / "outside"
+    outside.mkdir()
+    linked.symlink_to(outside, target_is_directory=True)
+
+    icons._ensure_index_theme(theme)
+
+    assert linked.readlink() == outside
+    assert not list(outside.iterdir())
+
+
 def test_index_bytes_are_stable_when_repair_is_repeated(installed_theme: Path) -> None:
     # Given
     _write_index(installed_theme, "[Icon Theme]\nName=Personal\nDirectories=scalable/apps\n")

@@ -433,64 +433,114 @@ fi
 
 # --- 3. Icons ---
 ICON_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor"
-# Match the ownership marker and PNG names emitted by desktop/mime_icons.py.
-# An unrelated package or icon at a colliding filename is not ours to remove.
-owned_document_icon_names() {
-    local file="$1" stem="$2" mime name digest previous=""
-    local LC_ALL=C
-    local -a rows=() names=()
-    local row='^  <mime-type type="([a-z0-9][a-z0-9.+_-]{0,126}/[a-z0-9][a-z0-9.+_-]{0,126})"><icon name="([a-z0-9_-]+)"/></mime-type>$'
+# Match the canonical packages emitted by desktop/mime_icons.py. V1 proves
+# ownership of the XML only; V2 also records the exact PNG path and content.
+owned_document_icon_entries() {
+    local file="$1" stem="$2" mime name mime_digest png_digest size previous=""
+    local LC_ALL=C i
+    local -a rows=() entries=()
+    local row='^  <mime-type type="([a-z0-9][a-z0-9.+_-]{0,126}/[a-z0-9][a-z0-9.+_-]{0,126})"><icon name="([a-z0-9_-]+)"/></mime-type>'
+    local v2=false
     mapfile -t rows < "$file" || return 1
     (( ${#rows[@]} > 4 && ${#rows[@]} <= 20 )) || return 1
     [[ "${rows[0]}" == '<?xml version="1.0" encoding="UTF-8"?>' &&
-       "${rows[1]}" == '<!-- winpodx:document-icons:v1 -->' &&
        "${rows[2]}" == '<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">' &&
        "${rows[-1]}" == '</mime-info>' ]] || return 1
-    local i
+    case "${rows[1]}" in
+        '<!-- winpodx:document-icons:v2 -->')
+            v2=true
+            row+='<!-- (16|22|24|32|48|64|128|256)x([0-9]+) ([a-f0-9]{64}) -->$'
+            ;;
+        '<!-- winpodx:document-icons:v1 -->') row+='$' ;;
+        *) return 1 ;;
+    esac
+    # mapfile alone cannot distinguish a missing final newline or NUL bytes.
+    printf '%s\n' "${rows[@]}" | cmp -s -- "$file" - || return 1
     for ((i = 3; i < ${#rows[@]} - 1; i++)); do
         [[ "${rows[i]}" =~ $row ]] || return 1
         mime="${BASH_REMATCH[1]}" name="${BASH_REMATCH[2]}"
         [[ "$mime" > "$previous" ]] || return 1
-        digest="$(printf '%s' "$mime" | sha256sum)" || return 1
-        [[ "$name" == "$stem-${digest:0:16}" ]] || return 1
         previous="$mime"
-        names+=("$name")
+        mime_digest="$(printf '%s' "$mime" | sha256sum)" || return 1
+        if [[ "$v2" == true ]]; then
+            size="${BASH_REMATCH[3]}" png_digest="${BASH_REMATCH[5]}"
+            [[ "$size" == "${BASH_REMATCH[4]}" &&
+               "$name" == "$stem-${mime_digest:0:16}-${png_digest:0:16}" ]] || return 1
+            entries+=("${size}x${size} $name $png_digest")
+        else
+            [[ "$name" == "$stem-${mime_digest:0:16}" ]] || return 1
+        fi
     done
-    printf '%s\n' "${names[@]}"
+    if [[ "$v2" == true ]]; then
+        printf '%s\n' "${entries[@]}"
+    fi
+}
+
+ensure_document_rebuild_marker() {
+    local marker="$1" tmp
+    [[ ! -L "$marker" ]] || return 1
+    if [[ -e "$marker" ]]; then
+        [[ -f "$marker" ]]
+        return
+    fi
+    # Publish a regular file without opening or replacing anything at marker.
+    tmp="$(mktemp -- "$marker.XXXXXX")" || return 1
+    ln -T -- "$tmp" "$marker" 2>/dev/null || true
+    rm -f -- "$tmp"
+    [[ ! -L "$marker" && -f "$marker" ]]
+}
+
+remove_recorded_document_pngs() {
+    local entries="$1" size_dir icon_name expected icon_path digest
+    [[ -n "$entries" && ! -L "${ICON_DIR%/*}" && ! -L "$ICON_DIR" ]] || return 0
+    while read -r size_dir icon_name expected; do
+        size_dir="$ICON_DIR/$size_dir"
+        [[ ! -L "$size_dir" && ! -L "$size_dir/mimetypes" ]] || continue
+        icon_path="$size_dir/mimetypes/$icon_name.png"
+        [[ ! -L "$icon_path" && -f "$icon_path" ]] || continue
+        digest="$(sha256sum < "$icon_path")" || continue
+        [[ "${digest%% *}" == "$expected" ]] || continue
+        rm -f -- "$icon_path" || log "Could not remove WinPodX document icon: $icon_path"
+    done <<< "$entries"
 }
 
 remove_document_icons() {
-    local mime_root="${XDG_DATA_HOME:-$HOME/.local/share}/mime"
-    local package stem icon_name size size_dir names
-    local changed=false
-    local -a icon_names=()
+    local data_root="${XDG_DATA_HOME:-$HOME/.local/share}"
+    # Like Python's Path, discard trailing separators and "." components
+    # before checking the XDG boundary itself rather than a link's target.
+    while [[ "$data_root" == */ || "$data_root" == */. ]]; do
+        data_root="${data_root%/.}"
+        data_root="${data_root%/}"
+    done
+    [[ ! -L "$data_root" ]] || return 0
+    local mime_root="$data_root/mime"
+    local marker="$mime_root/.winpodx-document-rebuild-pending"
+    local LC_ALL=C package stem entries unsafe_path
     [[ ! -L "$mime_root" && ! -L "$mime_root/packages" ]] || return 0
     for package in "$mime_root/packages"/winpodx-document-*.xml; do
-        [[ -f "$package" && ! -L "$package" ]] || continue
+        [[ ! -L "$package" && -f "$package" ]] || continue
         stem="${package##*/}"
         stem="${stem%.xml}"
         [[ "$stem" =~ ^winpodx-document-[a-z0-9_-]{1,64}$ ]] || continue
-        names="$(owned_document_icon_names "$package" "$stem")" || continue
-        mapfile -t icon_names <<< "$names"
+        entries="$(owned_document_icon_entries "$package" "$stem")" || continue
+        if ! ensure_document_rebuild_marker "$marker"; then
+            log "Could not mark the user MIME database for rebuilding: $marker"
+            break
+        fi
         rm -f -- "$package" || continue
-        changed=true
-        [[ ! -L "${ICON_DIR%/*}" && ! -L "$ICON_DIR" ]] || continue
-        for size in 16 22 24 32 48 64 128 256; do
-            size_dir="$ICON_DIR/${size}x${size}"
-            [[ -d "$size_dir/mimetypes" && ! -L "$size_dir" && ! -L "$size_dir/mimetypes" ]] ||
-                continue
-            for icon_name in "${icon_names[@]}"; do
-                rm -f -- "$size_dir/mimetypes/$icon_name.png" ||
-                    log "Could not remove WinPodX document icon: $icon_name"
-            done
-        done
+        remove_recorded_document_pngs "$entries"
     done
-    if [[ "$changed" == true ]]; then
+    if [[ ! -L "$marker" && -f "$marker" ]]; then
         if command -v update-mime-database >/dev/null 2>&1 &&
-            [[ -z "$(find "$mime_root" -maxdepth 2 -path "$mime_root/packages" -prune \
-                -o -type l -print -quit)" ]] &&
+            unsafe_path="$(find "$mime_root" -maxdepth 2 -path "$mime_root/packages" -prune \
+                -o -type l -print -quit)" &&
+            [[ -z "$unsafe_path" ]] &&
             update-mime-database "$mime_root" 2>/dev/null; then
-            log "Removed WinPodX document icon overrides"
+            if [[ ! -L "$marker" ]] && rm -f -- "$marker"; then
+                log "Rebuilt the user MIME database after removing WinPodX document icons"
+            else
+                log "Could not clear the user MIME rebuild marker: $marker"
+            fi
         else
             log "Could not rebuild the user MIME database after removing WinPodX document icons"
         fi
@@ -522,6 +572,10 @@ fi
 # share a row with a WinPodX app. Only edit user-level association files.
 scrub_winpodx_associations() {
     local file="$1" tmp
+    if [[ -L "$file" ]]; then
+        log "Skipping symlinked MIME association file: $file"
+        return 0
+    fi
     [[ -f "$file" ]] && grep -q 'winpodx' "$file" || return 0
     tmp="$(mktemp -- "$file.XXXXXX")" || return 1
     if ! awk '

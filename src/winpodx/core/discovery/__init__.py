@@ -1035,7 +1035,9 @@ def _parse_discovery_output(
         )
 
     apps: list[DiscoveredApp] = []
-    document_icon_budget = _MAX_DOCUMENT_ICON_TOTAL if include_document_icons else None
+    document_icon_budget = (
+        _DocumentIconBudget(_MAX_DOCUMENT_ICON_TOTAL) if include_document_icons else None
+    )
     truncated = False
     for entry in raw:
         if not isinstance(entry, dict):
@@ -1046,8 +1048,6 @@ def _parse_discovery_output(
         parsed = _entry_to_discovered(entry, document_icon_budget=document_icon_budget)
         if parsed is not None:
             apps.append(parsed)
-            if document_icon_budget is not None and parsed.document_icons:
-                document_icon_budget -= sum(map(len, parsed.document_icons.values()))
         if len(apps) >= _MAX_APPS:
             truncated = True
             break
@@ -1092,34 +1092,50 @@ def _sanitize_start_menu_folder(raw: object) -> str:
     return "/".join(components)
 
 
+@dataclass
+class _DocumentIconBudget:
+    remaining: int
+
+
 def _decode_document_icons(
-    raw: object, extensions: list[str], budget: int | None
+    raw: object, extensions: list[str], budget: _DocumentIconBudget | None
 ) -> dict[str, bytes] | None:
     if not isinstance(raw, dict) or budget is None:
         return None
-    if not budget:
+    if not budget.remaining:
         return {}
     icons: dict[str, bytes] = {}
     for ext in extensions:
         value = raw.get(ext)
-        limit = min(budget, _MAX_DOCUMENT_ICON_BYTES)
-        if not isinstance(value, str) or not value or len(value) > 4 * ((limit + 2) // 3):
+        if not isinstance(value, str) or not value:
+            continue
+
+        # Charge each attempted payload, not just accepted PNGs. Compute the
+        # decoded size from length and padding in constant time so oversized
+        # strings are never copied or passed to the decoder.
+        length = len(value)
+        size = (length * 3 + 3) // 4
+        if length % 4 == 0:
+            size -= 2 if value.endswith("==") else int(value.endswith("="))
+        limit = min(budget.remaining, _MAX_DOCUMENT_ICON_BYTES)
+        budget.remaining -= min(size, limit)
+        if length % 4 or size > limit:
+            if not budget.remaining:
+                break
             continue
         try:
             png = base64.b64decode(value, validate=True)
         except (binascii.Error, ValueError):
-            continue
-        if len(png) > limit or not _validate_png_bytes(png):
-            continue
-        icons[ext] = png
-        budget -= len(png)
-        if not budget or len(icons) == _MAX_DOCUMENT_ICONS_PER_APP:
+            png = b""
+        if png and _validate_png_bytes(png):
+            icons[ext] = png
+        if not budget.remaining or len(icons) == _MAX_DOCUMENT_ICONS_PER_APP:
             break
     return icons
 
 
 def _entry_to_discovered(
-    entry: dict[str, Any], *, document_icon_budget: int | None = None
+    entry: dict[str, Any], *, document_icon_budget: _DocumentIconBudget | None = None
 ) -> DiscoveredApp | None:
     """Validate and convert one JSON entry into a ``DiscoveredApp``."""
     raw_name = entry.get("name")
@@ -1568,28 +1584,20 @@ def _sniff_icon_ext(data: bytes) -> str:
     return ""
 
 
-def _validate_png_bytes(data: bytes) -> bool:
-    """Return True only if ``data`` is a structurally valid PNG (M1).
-
-    The 8-byte magic check in ``_sniff_icon_ext`` is sufficient to
-    *classify* bytes as PNG but not to trust them as a PNG — a guest
-    can trivially prepend the magic to arbitrary garbage. This helper
-    runs a second-pass validation before the bytes reach disk /
-    hicolor cache:
-
-    1. If PySide6 is available, use ``QImage.loadFromData`` and reject
-       anything that lands on ``QImage.isNull()``.
-    2. Otherwise fall back to a stdlib chunk walker that verifies the
-       PNG magic, requires ``IHDR`` as the first chunk with sane
-       dimensions (``0 < w,h <= _MAX_PNG_WIDTH/_MAX_PNG_HEIGHT``),
-       validates every chunk CRC, and requires the stream to terminate
-       with ``IEND``.
-
-    Never raises — on any exception we return ``False`` so the caller
-    can simply skip the icon.
-    """
-    if not data or not data.startswith(b"\x89PNG\r\n\x1a\n"):
+def _png_has_sane_header(data: bytes) -> bool:
+    # Signature + first chunk header + 13-byte IHDR payload + CRC.
+    if len(data) < 33 or not data.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR"):
         return False
+    width, height = struct.unpack_from(">II", data, 16)
+    return 0 < width <= _MAX_PNG_WIDTH and 0 < height <= _MAX_PNG_HEIGHT
+
+
+def _validate_png_bytes(data: bytes) -> bool:
+    """Check the PNG signature and IHDR before decoding any guest bytes.
+
+    Qt validates the image on the main thread; the stdlib fallback instead
+    checks the chunk CRCs and requires an IEND chunk.
+    """
 
     # v0.2.0.10: only use QImage on the main thread. From a Qt worker
     # thread (e.g. the GUI Refresh button's _DiscoveryWorker), creating
@@ -1601,6 +1609,11 @@ def _validate_png_bytes(data: bytes) -> bool:
     # but crash-free path.
     if threading.current_thread() is not threading.main_thread():
         return _validate_png_stdlib(data)
+
+    # A decoder can allocate from IHDR before returning an image whose
+    # dimensions we can check, so reject oversized headers up front.
+    if not _png_has_sane_header(data):
+        return False
 
     # Fast path: PySide6 is already a GUI-team dependency, and QImage
     # is strict about truncated/corrupt streams.
@@ -1632,14 +1645,10 @@ def _validate_png_bytes(data: bytes) -> bool:
 
 def _validate_png_stdlib(data: bytes) -> bool:
     """Stdlib-only PNG chunk walker (fallback for ``_validate_png_bytes``)."""
+    if not _png_has_sane_header(data):
+        return False
     try:
-        if len(data) < 8 + 12:  # magic + at least one chunk header+CRC
-            return False
         pos = 8  # past the magic
-        saw_ihdr = False
-        saw_iend = False
-        width = 0
-        height = 0
 
         while pos < len(data):
             if pos + 8 > len(data):
@@ -1659,26 +1668,12 @@ def _validate_png_stdlib(data: bytes) -> bool:
             if declared_crc != actual_crc:
                 return False
 
-            if not saw_ihdr:
-                if chunk_type != b"IHDR" or length != 13:
-                    return False
-                width = struct.unpack(">I", data[data_start : data_start + 4])[0]
-                height = struct.unpack(">I", data[data_start + 4 : data_start + 8])[0]
-                if width == 0 or height == 0:
-                    return False
-                if width > _MAX_PNG_WIDTH or height > _MAX_PNG_HEIGHT:
-                    return False
-                saw_ihdr = True
-            elif chunk_type == b"IEND":
-                if length != 0:
-                    return False
-                saw_iend = True
-                pos = crc_end
-                break
+            if chunk_type == b"IEND":
+                return length == 0
 
             pos = crc_end
 
-        return saw_ihdr and saw_iend
+        return False
     except (struct.error, ValueError, IndexError):
         return False
 

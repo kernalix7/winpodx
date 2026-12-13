@@ -71,21 +71,53 @@ printf '[Default Applications]\r\nimage/png=winpodx-paint.desktop;other.desktop\
     > "$SANDBOX/.config/kde-mimeapps.list"
 printf '[Default Applications]\ntext/plain=winpodx-notepad.desktop;\n' \
     > "$SANDBOX/.local/share/applications/mimeapps.list"
+LINKED_ASSOCIATIONS="$SANDBOX/.config/gnome-mimeapps.list"
+ASSOCIATIONS_TARGET="$SANDBOX/shared-mimeapps.list"
+printf '[Default Applications]\ntext/plain=winpodx-notepad.desktop;other.desktop;\n' \
+    > "$ASSOCIATIONS_TARGET"
+ln -s "$ASSOCIATIONS_TARGET" "$LINKED_ASSOCIATIONS"
 
 touch "$SANDBOX/.local/share/icons/hicolor/scalable/apps/winpodx.svg"
 touch "$SANDBOX/.local/share/icons/hicolor/scalable/apps/winpodx-notepad.svg"
 
 MIME_ROOT="$SANDBOX/.local/share/mime"
+PENDING="$MIME_ROOT/.winpodx-document-rebuild-pending"
 MIME_ICONS="$SANDBOX/.local/share/icons/hicolor/32x32/mimetypes"
+MIME_VARIANTS="$SANDBOX/.local/share/icons/hicolor/48x48/mimetypes"
 DOC_DIGEST="$(printf 'text/plain' | sha256sum)"
-OWNED_ICON="winpodx-document-notepad-${DOC_DIGEST:0:16}"
+IMAGE_DIGEST="$(printf 'image/png' | sha256sum)"
+SCRIPT_DIGEST="$(printf 'text/x-shellscript' | sha256sum)"
+PNG_DIGEST="$(printf 'document icon' | sha256sum)"
+PNG_DIGEST="${PNG_DIGEST%% *}"
+OWNED_ICON="winpodx-document-notepad-${DOC_DIGEST:0:16}-${PNG_DIGEST:0:16}"
+CHANGED_ICON="winpodx-document-notepad-${IMAGE_DIGEST:0:16}-${PNG_DIGEST:0:16}"
+LINKED_ICON="winpodx-document-notepad-${SCRIPT_DIGEST:0:16}-${PNG_DIGEST:0:16}"
+LEGACY_ICON="winpodx-document-legacy-${DOC_DIGEST:0:16}"
+INVALID_SIZE_ICON="winpodx-document-bucket-${IMAGE_DIGEST:0:16}-${PNG_DIGEST:0:16}"
 FOREIGN_ICON="winpodx-document-foreign-${DOC_DIGEST:0:16}"
-mkdir -p "$MIME_ROOT/packages" "$MIME_ICONS"
+mkdir -p "$MIME_ROOT/packages" "$MIME_ICONS" "$MIME_VARIANTS"
 cat > "$MIME_ROOT/packages/winpodx-document-notepad.xml" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- winpodx:document-icons:v2 -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="image/png"><icon name="$CHANGED_ICON"/></mime-type><!-- 32x32 $PNG_DIGEST -->
+  <mime-type type="text/plain"><icon name="$OWNED_ICON"/></mime-type><!-- 32x32 $PNG_DIGEST -->
+  <mime-type type="text/x-shellscript"><icon name="$LINKED_ICON"/></mime-type><!-- 32x32 $PNG_DIGEST -->
+</mime-info>
+EOF
+cat > "$MIME_ROOT/packages/winpodx-document-legacy.xml" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- winpodx:document-icons:v1 -->
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
-  <mime-type type="text/plain"><icon name="$OWNED_ICON"/></mime-type>
+  <mime-type type="text/plain"><icon name="$LEGACY_ICON"/></mime-type>
+</mime-info>
+EOF
+cp -- "$MIME_ROOT/packages/winpodx-document-legacy.xml" "$SANDBOX/legacy.xml"
+cat > "$MIME_ROOT/packages/winpodx-document-bucket.xml" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- winpodx:document-icons:v2 -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="image/png"><icon name="$INVALID_SIZE_ICON"/></mime-type><!-- 32x48 $PNG_DIGEST -->
 </mime-info>
 EOF
 cat > "$MIME_ROOT/packages/winpodx-document-foreign.xml" <<EOF
@@ -96,7 +128,11 @@ cat > "$MIME_ROOT/packages/winpodx-document-foreign.xml" <<EOF
   <mime-type type="text/plain"><comment>Additional user metadata</comment></mime-type>
 </mime-info>
 EOF
-touch "$MIME_ICONS/$OWNED_ICON.png" "$MIME_ICONS/$FOREIGN_ICON.png"
+printf 'document icon' > "$MIME_ICONS/$OWNED_ICON.png"
+cp -- "$MIME_ICONS/$OWNED_ICON.png" "$MIME_VARIANTS/$OWNED_ICON.png"
+printf 'edited icon' > "$MIME_ICONS/$CHANGED_ICON.png"
+ln -s "$MIME_VARIANTS/$OWNED_ICON.png" "$MIME_ICONS/$LINKED_ICON.png"
+touch "$MIME_ICONS/$LEGACY_ICON.png" "$MIME_ICONS/$FOREIGN_ICON.png"
 
 echo 'placeholder' > "$SANDBOX/.config/winpodx/winpodx.toml"
 touch "$SANDBOX/.config/autostart/winpodx-tray.desktop"
@@ -110,21 +146,45 @@ echo 'app-data' > "$SANDBOX/.local/share/winpodx/apps.json"
 # happily scrub the real user's winpodx files. We explicitly unset all
 # XDG_* and set HOME = sandbox.
 #
-# WINPODX_BACKEND=true short-circuits the runtime detect (no podman
-# attempts against a non-existent container). PATH restricted to
-# /usr/bin:/bin so the script doesn't pick up local winpodx-app shims.
+# WINPODX_BACKEND=true avoids invoking the container runtime. The updater
+# wrapper asserts marker state and makes the first rebuild fail predictably.
+MIME_UPDATER="$(PATH=/usr/bin:/bin command -v update-mime-database || true)"
+mkdir "$SANDBOX/bin"
+cat > "$SANDBOX/bin/update-mime-database" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+root="$1"
+marker="$root/.winpodx-document-rebuild-pending"
+[[ ! -L "$marker" && -f "$marker" ]]
+[[ ! -e "$root/packages/winpodx-document-notepad.xml" ]]
+[[ ! -e "$root/packages/winpodx-document-legacy.xml" ]]
+printf '%s\n' "$MIME_UPDATER_RESULT" >> "$HOME/rebuild-attempts"
+[[ "$MIME_UPDATER_RESULT" == success ]] || exit 1
+if [[ -n "$MIME_UPDATER" ]]; then
+    exec "$MIME_UPDATER" "$root"
+fi
+EOF
+chmod +x "$SANDBOX/bin/update-mime-database"
+
+run_uninstall() {
+    local result="$1"
+    shift
+    env -i \
+        HOME="$SANDBOX" \
+        PATH="$SANDBOX/bin:/usr/bin:/bin" \
+        XDG_RUNTIME_DIR="$SANDBOX/run" \
+        XDG_DATA_HOME="${UNINSTALL_DATA_HOME:-$SANDBOX/.local/share}" \
+        XDG_CONFIG_HOME="$SANDBOX/.config" \
+        XDG_CACHE_HOME="$SANDBOX/.cache" \
+        WINPODX_BACKEND="true" \
+        WINPODX_CONTAINER_NAME="winpodx-windows-test" \
+        WINPODX_STORAGE_PATH="$SANDBOX/.local/share/winpodx/storage" \
+        MIME_UPDATER="$MIME_UPDATER" MIME_UPDATER_RESULT="$result" \
+        bash "$UNINSTALL_SH" --from-postrm --yes "$@"
+}
+
 echo "[smoke] running uninstall.sh against sandbox HOME"
-env -i \
-    HOME="$SANDBOX" \
-    PATH="/usr/bin:/bin" \
-    XDG_RUNTIME_DIR="$SANDBOX/run" \
-    XDG_DATA_HOME="$SANDBOX/.local/share" \
-    XDG_CONFIG_HOME="$SANDBOX/.config" \
-    XDG_CACHE_HOME="$SANDBOX/.cache" \
-    WINPODX_BACKEND="true" \
-    WINPODX_CONTAINER_NAME="winpodx-windows-test" \
-    WINPODX_STORAGE_PATH="$SANDBOX/.local/share/winpodx/storage" \
-    bash "$UNINSTALL_SH" --purge --yes >/dev/null 2>&1 || true
+run_uninstall failure --purge > "$SANDBOX/uninstall.log" 2>&1
 
 # Assertions.
 FAIL=0
@@ -155,15 +215,21 @@ assert_gone "$SANDBOX/.local/share/applications/winpodx-paint.desktop"
 assert_gone "$SANDBOX/.local/share/icons/hicolor/scalable/apps/winpodx.svg"
 assert_gone "$SANDBOX/.local/share/icons/hicolor/scalable/apps/winpodx-notepad.svg"
 assert_gone "$MIME_ROOT/packages/winpodx-document-notepad.xml"
+assert_gone "$MIME_ROOT/packages/winpodx-document-legacy.xml"
 assert_gone "$MIME_ICONS/$OWNED_ICON.png"
-if [[ ! -f "$MIME_ROOT/packages/winpodx-document-foreign.xml" || \
-      ! -f "$MIME_ICONS/$FOREIGN_ICON.png" ]]; then
+if [[ ! -f "$MIME_ROOT/packages/winpodx-document-foreign.xml" ||
+      ! -f "$MIME_ROOT/packages/winpodx-document-bucket.xml" ||
+      ! -f "$MIME_ICONS/$FOREIGN_ICON.png" ||
+      ! -f "$MIME_ICONS/$LEGACY_ICON.png" ||
+      ! -L "$MIME_ICONS/$LINKED_ICON.png" ]] ||
+   ! cmp -s "$MIME_VARIANTS/$OWNED_ICON.png" <(printf 'document icon') ||
+   ! cmp -s "$MIME_ICONS/$CHANGED_ICON.png" <(printf 'edited icon'); then
     echo "[smoke] FAIL: unrelated document icon files were removed" >&2
     FAIL=$((FAIL + 1))
 fi
-if command -v update-mime-database >/dev/null &&
-   ! grep -Fxq "text/plain:$FOREIGN_ICON" "$MIME_ROOT/icons"; then
-    echo "[smoke] FAIL: MIME database did not restore the other icon" >&2
+if [[ -L "$PENDING" || ! -f "$PENDING" ]] ||
+   ! cmp -s "$SANDBOX/rebuild-attempts" <(printf 'failure\n'); then
+    echo "[smoke] FAIL: failed updater did not leave a regular pending marker" >&2
     FAIL=$((FAIL + 1))
 fi
 assert_gone "$SANDBOX/.local/share/winpodx"
@@ -192,6 +258,57 @@ assert_associations "$SANDBOX/.config/kde-mimeapps.list" \
     < <(printf '[Default Applications]\r\nimage/png=other.desktop;\r\n')
 assert_associations "$SANDBOX/.local/share/applications/mimeapps.list" \
     < <(printf '[Default Applications]\n')
+if [[ ! -L "$LINKED_ASSOCIATIONS" || "$(readlink -- "$LINKED_ASSOCIATIONS")" != "$ASSOCIATIONS_TARGET" ]] ||
+   ! grep -Fq "Skipping symlinked MIME association file: $LINKED_ASSOCIATIONS" "$SANDBOX/uninstall.log"; then
+    echo "[smoke] FAIL: symlinked MIME associations were not preserved and reported" >&2
+    FAIL=$((FAIL + 1))
+fi
+assert_associations "$ASSOCIATIONS_TARGET" \
+    < <(printf '[Default Applications]\ntext/plain=winpodx-notepad.desktop;other.desktop;\n')
+
+echo "[smoke] preserving the pending rebuild when a MIME cache path is a symlink"
+ln -s "$ASSOCIATIONS_TARGET" "$MIME_ROOT/icons"
+run_uninstall success > "$SANDBOX/unsafe-root.log" 2>&1
+if [[ ! -L "$MIME_ROOT/icons" || -L "$PENDING" || ! -f "$PENDING" ]] ||
+   ! cmp -s "$SANDBOX/rebuild-attempts" <(printf 'failure\n'); then
+    echo "[smoke] FAIL: unsafe MIME root did not defer the rebuild" >&2
+    FAIL=$((FAIL + 1))
+fi
+rm -- "$MIME_ROOT/icons"
+
+echo "[smoke] refusing to reconcile document icons through a symlinked XDG data root"
+ln -s "$SANDBOX/.local/share" "$SANDBOX/symlinked-data"
+cp -- "$SANDBOX/legacy.xml" "$MIME_ROOT/packages/winpodx-document-legacy.xml"
+UNINSTALL_DATA_HOME="$SANDBOX/symlinked-data/./" run_uninstall success \
+    > "$SANDBOX/unsafe-data-root.log" 2>&1
+if [[ -L "$PENDING" || ! -f "$PENDING" ]] ||
+   ! cmp -s "$SANDBOX/legacy.xml" "$MIME_ROOT/packages/winpodx-document-legacy.xml" ||
+   ! cmp -s "$SANDBOX/rebuild-attempts" <(printf 'failure\n'); then
+    echo "[smoke] FAIL: document icons were reconciled through a symlinked XDG data root" >&2
+    FAIL=$((FAIL + 1))
+fi
+rm -f -- "$MIME_ROOT/packages/winpodx-document-legacy.xml"
+
+echo "[smoke] retrying the pending MIME rebuild without owned XML"
+run_uninstall success > "$SANDBOX/retry.log" 2>&1
+assert_gone "$PENDING"
+assert_associations "$SANDBOX/rebuild-attempts" < <(printf 'failure\nsuccess\n')
+if [[ -n "$MIME_UPDATER" ]] && ! grep -Fxq "text/plain:$FOREIGN_ICON" "$MIME_ROOT/icons"; then
+    echo "[smoke] FAIL: MIME database did not restore the other icon" >&2
+    FAIL=$((FAIL + 1))
+fi
+
+echo "[smoke] refusing to use a symlink as the pending rebuild marker"
+cp -- "$SANDBOX/legacy.xml" "$MIME_ROOT/packages/winpodx-document-legacy.xml"
+ln -s "$SANDBOX/nonexistent-marker-target" "$PENDING"
+run_uninstall success > "$SANDBOX/unsafe-marker.log" 2>&1
+if [[ ! -L "$PENDING" ]] ||
+   ! cmp -s "$SANDBOX/legacy.xml" "$MIME_ROOT/packages/winpodx-document-legacy.xml" ||
+   ! grep -Fq "Could not mark the user MIME database for rebuilding: $PENDING" "$SANDBOX/unsafe-marker.log"; then
+    echo "[smoke] FAIL: an unsafe marker did not block owned XML removal" >&2
+    FAIL=$((FAIL + 1))
+fi
+assert_gone "$SANDBOX/nonexistent-marker-target"
 
 if [ "$FAIL" -gt 0 ]; then
     echo "[smoke] $FAIL assertion(s) failed" >&2

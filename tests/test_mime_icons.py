@@ -37,15 +37,16 @@ def _package(data: Path, slug: str) -> Path:
     return data / "mime" / "packages" / f"winpodx-document-{slug}.xml"
 
 
-def _icon(data: Path, slug: str, mime: str, size: int) -> Path:
+def _icon(data: Path, slug: str, mime: str, size: int, payload: bytes | None = None) -> Path:
     digest = hashlib.sha256(mime.encode("ascii")).hexdigest()[:16]
+    checksum = hashlib.sha256(_png(size) if payload is None else payload).hexdigest()[:16]
     return (
         data
         / "icons"
         / "hicolor"
         / f"{size}x{size}"
         / "mimetypes"
-        / f"winpodx-document-{slug}-{digest}.png"
+        / f"winpodx-document-{slug}-{digest}-{checksum}.png"
     )
 
 
@@ -98,23 +99,23 @@ def test_publish_reconcile_and_remove(xdg: tuple[Path, list[list[str]]]) -> None
     mime_icons.sync_mime_icons(apps)
     assert calls == [update]
 
-    # A PNG refresh/move without a changed XML entry does not rebuild MIME.
+    # New content gets a new immutable asset and a new MIME icon name.
     updated_payload = _png(45, 162)
     mime_icons.sync_mime_icons({**apps, "word": {_DOC: updated_payload}})
-    updated_icon = _icon(data, "word", _DOC, 48)
+    updated_icon = _icon(data, "word", _DOC, 48, updated_payload)
     assert updated_icon.read_bytes() == updated_payload
     assert not word_icon.exists()
-    assert calls == [update]
+    assert calls == [update, update]
 
     mime_icons.remove_mime_icons("word")
     assert not word_package.exists() and not updated_icon.exists()
     assert excel_package.is_file() and excel_icon.is_file()
-    assert calls == [update, update]
+    assert calls == [update, update, update]
 
     mime_icons.remove_mime_icons()
     mime_icons.remove_mime_icons()
     assert not excel_package.exists() and not excel_icon.exists()
-    assert calls == [update, update, update]
+    assert calls == [update, update, update, update]
 
 
 def test_reconciliation_selects_one_app_per_mime(xdg: tuple[Path, list[list[str]]]) -> None:
@@ -125,14 +126,14 @@ def test_reconciliation_selects_one_app_per_mime(xdg: tuple[Path, list[list[str]
     mime_icons.sync_mime_icons({"z-word": {_DOC: word}, "a-word": {_DOC: other, _TEXT: other}})
     assert not _package(data, "z-word").exists()
     assert not _icon(data, "z-word", _DOC, 32).exists()
-    assert _icon(data, "a-word", _DOC, 48).read_bytes() == other
-    assert _icon(data, "a-word", _TEXT, 48).read_bytes() == other
+    assert _icon(data, "a-word", _DOC, 48, other).read_bytes() == other
+    assert _icon(data, "a-word", _TEXT, 48, other).read_bytes() == other
     assert len(calls) == 2
 
     mime_icons.sync_mime_icons({"z-word": {_DOC: word}})
     assert _icon(data, "z-word", _DOC, 32).read_bytes() == word
     assert not _package(data, "a-word").exists()
-    assert not _icon(data, "a-word", _TEXT, 48).exists()
+    assert not _icon(data, "a-word", _TEXT, 48, other).exists()
 
     mime_icons.sync_mime_icons({})
     assert not _package(data, "z-word").exists()
@@ -213,6 +214,55 @@ def test_editing_a_marked_package_makes_it_external(xdg: tuple[Path, list[list[s
     assert package.read_bytes() == edited
     assert previous_icon.read_bytes() == payload
     assert not _package(data, "writer").exists()
+    assert len(calls) == 1
+
+
+def test_replaced_icon_and_same_name_variant_are_not_owned(
+    xdg: tuple[Path, list[list[str]]],
+) -> None:
+    data, _ = xdg
+    payload = _png(32)
+    owned = _icon(data, "word", _DOC, 32)
+    mime_icons.sync_mime_icons({"word": {_DOC: payload}})
+    other_size = _icon(data, "word", _DOC, 48, payload)
+    _write(other_size, payload)
+    owned.write_bytes(b"user replaced this file")
+
+    mime_icons.sync_mime_icons({"word": {_DOC: payload}})
+    assert not _package(data, "word").exists()
+    fresh = _png(32, 81)
+    mime_icons.sync_mime_icons({"word": {_DOC: fresh}})
+    new_icon = _icon(data, "word", _DOC, 32, fresh)
+    assert new_icon.read_bytes() == fresh
+
+    mime_icons.remove_mime_icons("word")
+    assert not new_icon.exists()
+    assert owned.read_bytes() == b"user replaced this file"
+    assert other_size.read_bytes() == payload
+
+
+def test_legacy_package_does_not_prove_png_ownership(
+    xdg: tuple[Path, list[list[str]]],
+) -> None:
+    data, calls = xdg
+    digest = hashlib.sha256(_DOC.encode("ascii")).hexdigest()[:16]
+    name = f"winpodx-document-word-{digest}"
+    package = _package(data, "word")
+    _write(
+        package,
+        (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            "<!-- winpodx:document-icons:v1 -->\n"
+            f'<mime-info xmlns="{_NS}">\n'
+            f'  <mime-type type="{_DOC}"><icon name="{name}"/></mime-type>\n'
+            "</mime-info>\n"
+        ).encode(),
+    )
+    unproved = _icon(data, "word", _DOC, 32).with_name(f"{name}.png")
+    _write(unproved, _png(32))
+    mime_icons.remove_mime_icons("word")
+    assert not package.exists()
+    assert unproved.is_file()
     assert len(calls) == 1
 
 
@@ -301,6 +351,36 @@ def test_updater_and_partial_write_failure(
     mime_icons.remove_mime_icons()
     assert not _package(data, "word").exists()
     assert not _icon(data, "word", _DOC, 32).exists()
+
+
+def test_pending_rebuild_survives_failed_publish_and_removal(
+    xdg: tuple[Path, list[list[str]]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data, calls = xdg
+    marker = data / "mime" / ".winpodx-document-rebuild-pending"
+    success = mime_icons.subprocess.run
+
+    def failing(argv: list[str], **_kwargs: object) -> None:
+        assert marker.is_file()
+        raise mime_icons.subprocess.CalledProcessError(1, argv)
+
+    apps = {"word": {_DOC: _png(32)}}
+    monkeypatch.setattr(mime_icons.subprocess, "run", failing)
+    mime_icons.sync_mime_icons(apps)
+    assert marker.is_file()
+    monkeypatch.setattr(mime_icons.subprocess, "run", success)
+    mime_icons.sync_mime_icons(apps)
+    assert not marker.exists()
+    assert len(calls) == 1
+
+    monkeypatch.setattr(mime_icons.subprocess, "run", failing)
+    mime_icons.remove_mime_icons()
+    assert not _package(data, "word").exists()
+    assert marker.exists()
+    monkeypatch.setattr(mime_icons.subprocess, "run", success)
+    mime_icons.remove_mime_icons()
+    assert not marker.exists()
+    assert len(calls) == 2
 
 
 def test_missing_updater_does_not_install_overrides(

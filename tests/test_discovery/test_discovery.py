@@ -524,6 +524,57 @@ def test_document_icons_require_opt_in_and_reported_extensions():
     assert selected.document_icons == {".txt": valid_png}
 
 
+@pytest.mark.parametrize("invalid_base64", [False, True])
+def test_rejected_document_icons_use_scan_budget(monkeypatch, invalid_base64):
+    png = _build_png()
+    encoded = base64.b64encode(png).decode("ascii")
+    if invalid_base64:
+        rejected = "!" + encoded[1:]
+    else:
+        rejected = base64.b64encode(b"x" * len(png)).decode("ascii")
+    monkeypatch.setattr(discovery_module, "_MAX_DOCUMENT_ICON_TOTAL", len(png))
+    payload = json.dumps(
+        [
+            _valid_entry(
+                name="App A",
+                extensions=[".txt", ".png"],
+                document_icons={".txt": rejected, ".png": encoded},
+            ),
+            _valid_entry(name="App B", extensions=[".txt"], document_icons={".txt": encoded}),
+        ]
+    )
+
+    with patch.object(base64, "b64decode", wraps=base64.b64decode) as decode:
+        apps = _parse_discovery_output(payload, include_document_icons=True)
+
+    assert [app.document_icons for app in apps] == [{}, {}]
+    decode.assert_called_once_with(rejected, validate=True)
+
+
+@pytest.mark.parametrize("per_icon_limit", [2, 4])
+def test_oversized_document_icon_charged_without_decoding(monkeypatch, per_icon_limit):
+    monkeypatch.setattr(discovery_module, "_MAX_DOCUMENT_ICON_TOTAL", 4)
+    monkeypatch.setattr(discovery_module, "_MAX_DOCUMENT_ICON_BYTES", per_icon_limit)
+    # With a two-byte per-icon limit, the three-byte candidate is skipped
+    # first and costs only two bytes. With a four-byte limit, two bytes are
+    # spent first, so the same candidate exceeds the remaining scan budget.
+    extensions = [".txt", ".png"] if per_icon_limit == 2 else [".png", ".txt"]
+    payload = json.dumps(
+        _valid_entry(
+            extensions=extensions + [".gif"],
+            # All have the same encoded length, so a Base64 length-only check
+            # cannot distinguish the three-byte candidate from the others.
+            document_icons={".txt": "AAAA", ".png": "AAE=", ".gif": "AAA="},
+        )
+    )
+
+    with patch.object(base64, "b64decode", wraps=base64.b64decode) as decode:
+        apps = _parse_discovery_output(payload, include_document_icons=True)
+
+    assert [app.document_icons for app in apps] == [{}]
+    decode.assert_called_once_with("AAE=", validate=True)
+
+
 def test_document_icons_respect_effective_app_file_types(monkeypatch):
     from winpodx.core.app import user_apps_dir
     from winpodx.desktop import mime_icons
@@ -1174,6 +1225,32 @@ def test_validate_png_rejects_empty_bytes():
 
 def test_validate_png_rejects_wrong_magic():
     assert _validate_png_bytes(b"GIF89a" + b"\x00" * 100) is False
+
+
+def test_qimage_only_receives_pngs_with_sane_ihdr():
+    png = _build_png()
+    rejected = [
+        _build_png(width=1025, real_idat=False),
+        _build_png(height=1025, real_idat=False),
+        _build_png(width=0, real_idat=False),
+        png[:8] + struct.pack(">I", 14) + png[12:],
+        png[:12] + b"IDAT" + png[16:],
+        png[:32],
+        b"GIF89a" + png[6:],
+    ]
+    image = MagicMock()
+    image.loadFromData.return_value = True
+    image.isNull.return_value = False
+    image.width.return_value = 1
+    image.height.return_value = 1
+    qt_gui = MagicMock(QImage=lambda: image)
+
+    with patch.dict("sys.modules", {"PySide6.QtGui": qt_gui}):
+        for candidate in rejected:
+            assert not _validate_png_bytes(candidate)
+        assert _validate_png_bytes(png)
+
+    image.loadFromData.assert_called_once_with(png)
 
 
 def test_validate_png_stdlib_rejects_crc_corruption():
