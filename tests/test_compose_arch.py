@@ -92,7 +92,7 @@ def test_compose_uses_ghcr_default_image_on_x86_64(monkeypatch):
 
     assert (
         "image: ghcr.io/dockur/windows@sha256:"
-        "32cc92715a6c5dc1f63142d3be11059279d64d0faa7519618a07290b3076f9f2"
+        "59f8bed19cfd49cf1701debe34f9df6311e61a4e2ae68aa9f41206e2184e31cc"
     ) in content
 
 

@@ -158,13 +158,13 @@ def _validate_device_entry(entry: object) -> str | None:
 # current ``:latest`` digest, paste below. See ``winpodx setup --update
 # -image`` for the runtime equivalent users invoke explicitly.
 #
-# dockur/windows v6.05 x86_64 child manifest (revision
-# efe47da76d49c9d77c0a26799c70315fa4d91055), selected from GHCR index:
-# sha256:0cff9eb0e7aee9953e55bc682852ca4fdca233145a58ae1ec94f0b0c01a2ed30
+# dockur/windows v6.06 x86_64 child manifest (revision
+# 013ea27498e0e820a46b3861a0fa047d5b19d846), selected from GHCR index:
+# sha256:16fd7c39a3e48bb946d29c59dc6015942e5b900a1fa5d7e5552053bfc48ee2ea
 # Pinning the child manifest keeps the runtime architecture explicit while #843
 # tracks hardware qualification.
 DOCKUR_IMAGE_PIN = (
-    "ghcr.io/dockur/windows@sha256:32cc92715a6c5dc1f63142d3be11059279d64d0faa7519618a07290b3076f9f2"
+    "ghcr.io/dockur/windows@sha256:59f8bed19cfd49cf1701debe34f9df6311e61a4e2ae68aa9f41206e2184e31cc"
 )
 
 # Pinned dockur/windows-arm image — used as the default ``cfg.pod.image``
