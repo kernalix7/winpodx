@@ -8,7 +8,7 @@ version-stamp comparison, the parse, and the trigger gating."""
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -244,7 +244,7 @@ def test_sync_guest_uses_windowless_transport_not_freerdp(
     class _R:
         ok = True
         rc = 0
-        stdout = "2026-12-13T11:00:00.1234567Z\r\n"
+        stdout = ""
         stderr = ""
 
     monkeypatch.setattr("winpodx.core.windows_exec.run_via_transport", lambda *a, **k: _R())
@@ -262,13 +262,12 @@ def test_sync_guest_uses_windowless_transport_not_freerdp(
     apply_fixes = MagicMock(return_value={"example": "ok"})
     monkeypatch.setattr(provisioner, "apply_windows_runtime_fixes", apply_fixes)
 
+    monkeypatch.setattr(guest_sync, "uuid4", lambda: SimpleNamespace(hex="restart-id"))
     results = guest_sync.sync_guest(_cfg(), force=True)
     apply_fixes.assert_called_once_with(_cfg(), respawn_agent=False)
     assert results.get("oem_delivery") == "ok"
     assert results.get("agent_restart") == "ok"
-    lifecycle.wait_back.assert_called_once_with(
-        _cfg(), requested_at=datetime(2026, 12, 13, 11, 0, 0, 123456)
-    )
+    lifecycle.wait_back.assert_called_once_with(_cfg(), restart_id="restart-id")
     if restart_verified:
         assert results["agent_back"] == results["stamp"] == "ok"
         assert [call[0] for call in lifecycle.mock_calls] == ["wait_back", "stamp"]
@@ -446,12 +445,8 @@ def test_sync_guest_records_step_errors_and_skips_stamp(monkeypatch: pytest.Monk
     assert results["agent_restart"] == "failed: agent dropped"
 
 
-@pytest.mark.parametrize(
-    "receipt",
-    ["2026-12-13T11:00:00.1234567Z", "", "not a timestamp"],
-)
 def test_forced_sync_schedules_restart_over_freerdp_when_agent_is_down(
-    monkeypatch: pytest.MonkeyPatch, receipt: str
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from winpodx.core import guest_sync, provisioner
     from winpodx.core.transport.freerdp import FreerdpTransport
@@ -460,7 +455,7 @@ def test_forced_sync_schedules_restart_over_freerdp_when_agent_is_down(
     _agent_up(monkeypatch, up=False)
     monkeypatch.delenv("WINPODX_REQUIRE_AGENT", raising=False)
     monkeypatch.setattr("winpodx.core.transport.dispatch", FreerdpTransport)
-    transport = MagicMock(return_value=WindowsExecResult(rc=0, stdout=receipt, stderr=""))
+    transport = MagicMock(return_value=WindowsExecResult(rc=0, stdout="", stderr=""))
     monkeypatch.setattr("winpodx.core.windows_exec.run_in_windows", transport)
     monkeypatch.setattr(guest_sync, "_serve_oem", lambda cfg: None)
     monkeypatch.setattr(guest_sync, "_stop_oem_server", lambda cfg: None)
@@ -471,6 +466,7 @@ def test_forced_sync_schedules_restart_over_freerdp_when_agent_is_down(
     wait_back = MagicMock(return_value=True)
     monkeypatch.setattr(guest_sync, "_write_stamp_with_retry", stamp)
     monkeypatch.setattr(guest_sync, "_wait_agent_back", wait_back)
+    monkeypatch.setattr(guest_sync, "uuid4", lambda: SimpleNamespace(hex="restart-id"))
 
     results = guest_sync.sync_guest(_cfg(), force=True)
     assert results["agent_restart"] == "ok"
@@ -479,17 +475,9 @@ def test_forced_sync_schedules_restart_over_freerdp_when_agent_is_down(
         "guest-sync-urlacl",
         "guest-sync-agent-restart",
     ]
-    if receipt.startswith("2026-"):
-        assert results["agent_back"] == results["stamp"] == "ok"
-        wait_back.assert_called_once_with(
-            _cfg(), requested_at=datetime(2026, 12, 13, 11, 0, 0, 123456)
-        )
-        stamp.assert_called_once_with(_cfg())
-    else:
-        assert results["agent_back"].startswith("failed: restart not verified")
-        assert results["stamp"].startswith("skipped")
-        stamp.assert_not_called()
-        wait_back.assert_not_called()
+    assert results["agent_back"] == results["stamp"] == "ok"
+    wait_back.assert_called_once_with(_cfg(), restart_id="restart-id")
+    stamp.assert_called_once_with(_cfg())
 
 
 def test_wait_agent_back_retries_then_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -517,24 +505,50 @@ def test_wait_agent_back_retries_then_succeeds(monkeypatch: pytest.MonkeyPatch) 
 def test_wait_agent_back_ignores_pre_restart_health(monkeypatch: pytest.MonkeyPatch) -> None:
     from winpodx.core import agent, guest_sync
 
+    marker = MagicMock(
+        side_effect=[
+            agent.ExecResult(0, "", ""),
+            agent.ExecResult(0, "other-id 2026-12-13T11:00:00.0000000Z", ""),
+            agent.ExecResult(0, "restart-id malformed-time", ""),
+            agent.ExecResult(0, "restart-id 2026-12-13T11:00:05.0000000Z\r\n", ""),
+        ]
+    )
+
     health = MagicMock(
         side_effect=[
-            {"started_at": "2026-12-13T10:59:59.0000000Z"},
-            {"started_at": "2026-12-13T11:00:00.0000000Z"},
+            {"started_at": "2026-12-13T11:00:03.0000000Z"},
             {"started_at": "not a timestamp"},
             agent.AgentUnavailableError("restarting"),
             {"started_at": "2026-12-13T11:00:07.0000000Z"},
         ]
     )
-    monkeypatch.setattr(agent, "AgentClient", lambda cfg: MagicMock(health=health))
-    times = iter([0.0, 0.0, 1.0, 2.0, 3.0, 4.0])
+    client = SimpleNamespace(exec=marker, health=health)
+    monkeypatch.setattr(agent, "AgentClient", lambda cfg: client)
+    times = iter(range(8))
     monkeypatch.setattr("time.monotonic", lambda: next(times))
     sleeps = []
     monkeypatch.setattr("time.sleep", sleeps.append)
 
-    assert guest_sync._wait_agent_back(_cfg(), requested_at=datetime(2026, 12, 13, 11), interval=1)
-    assert health.call_count == 5
-    assert sleeps == [1, 1, 1, 1]
+    assert guest_sync._wait_agent_back(_cfg(), restart_id="restart-id", interval=1)
+    assert marker.call_count == 4
+    assert health.call_count == 4
+    assert sleeps == [1] * 6
+
+
+def test_wait_agent_back_rejects_healthy_agent_without_matching_completion(monkeypatch):
+    from winpodx.core import agent, guest_sync
+
+    client = MagicMock()
+    client.exec.return_value = agent.ExecResult(0, "old-id 2026-12-13T11:00:05.0000000Z", "")
+    client.health.return_value = {"started_at": "2026-12-13T11:00:10.0000000Z"}
+    monkeypatch.setattr(agent, "AgentClient", lambda cfg: client)
+    times = iter([0, 0, 15])
+    monkeypatch.setattr("time.monotonic", lambda: next(times))
+    monkeypatch.setattr("time.sleep", lambda _: None)
+
+    assert not guest_sync._wait_agent_back(_cfg(), restart_id="new-id", timeout=15)
+    client.exec.assert_called_once()
+    client.health.assert_not_called()
 
 
 def test_sync_restart_targets_agent_not_restart_helper() -> None:

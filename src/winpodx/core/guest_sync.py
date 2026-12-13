@@ -25,6 +25,7 @@ import shutil
 import subprocess
 from dataclasses import dataclass
 from datetime import datetime
+from uuid import uuid4
 
 from winpodx.core.agent import AGENT_PORT
 from winpodx.core.config import Config
@@ -33,6 +34,11 @@ log = logging.getLogger(__name__)
 
 # Where the guest records what provisioned it.
 _STAMP_PATH = r"C:\winpodx\install-state\guest_version.json"
+_RESTART_MARKER_PATH = r"C:\OEM\restart-agent-completed.txt"
+_READ_RESTART_MARKER_PS = (
+    f"if (Test-Path -LiteralPath '{_RESTART_MARKER_PATH}') "
+    f"{{ Get-Content -LiteralPath '{_RESTART_MARKER_PATH}' }}"
+)
 # Container-internal HTTP port for OEM delivery (shared with recover-oem).
 _OEM_HTTP_PORT = 8766
 _SERVE_DIR = "/tmp/winpodx-sync"
@@ -168,14 +174,17 @@ _RESTART_AGENT_SCRIPT = (
     '-WindowStyle Hidden -File "C:\\OEM\\agent.ps1"\'\n'
     "}\n"
     # Do not own the new agent as a child of this short-lived task (#925).
+    "$launchedAt = (Get-Date).ToUniversalTime().ToString('o')\n"
     "$created = Invoke-CimMethod -ClassName Win32_Process -MethodName Create "
     "-Arguments @{ CommandLine = $cmd } -ErrorAction Stop\n"
     "if ($created.ReturnValue -ne 0) { "
     'throw "Win32_Process.Create returned $($created.ReturnValue)" }\n'
+    f"Set-Content -LiteralPath '{_RESTART_MARKER_PATH}' -Encoding ASCII "
+    '-Value "$restartId $launchedAt" -ErrorAction Stop\n'
 )
 
 
-def _restart_agent_ps() -> str:
+def _restart_agent_ps(restart_id: str) -> str:
     """Build the /exec payload that stages the restart script + schedules it.
 
     The agent serves this very /exec, so it can't Stop-Process itself
@@ -185,12 +194,13 @@ def _restart_agent_ps() -> str:
     hidden powershell as a fallback) so the task firing causes no console
     flash either. Registered via the ScheduledTasks cmdlets so -Execute /
     -Argument are real strings (no schtasks /tr quoting hell).
-    Returns the guest UTC time immediately before task registration so the
-    caller can recognize a replacement even if the old agent is hung.
+    The helper records the request ID and launch time only after creating
+    the replacement, so a watchdog launch before this task fires cannot pass.
     """
     import base64
 
-    b64 = base64.b64encode(_RESTART_AGENT_SCRIPT.encode("utf-8")).decode("ascii")
+    script = f"$restartId = '{restart_id}'\n" + _RESTART_AGENT_SCRIPT
+    b64 = base64.b64encode(script.encode("utf-8")).decode("ascii")
     return (
         "$ErrorActionPreference = 'Stop'; "
         f"$s = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{b64}')); "
@@ -206,11 +216,9 @@ def _restart_agent_ps() -> str:
         "-File C:\\OEM\\restart-agent.ps1' "
         "}; "
         "$act = New-ScheduledTaskAction -Execute $exe -Argument $arg; "
-        "$requested = Get-Date; "
-        "$trg = New-ScheduledTaskTrigger -Once -At ($requested.AddSeconds(5)); "
+        "$trg = New-ScheduledTaskTrigger -Once -At (Get-Date).AddSeconds(5); "
         "Register-ScheduledTask -TaskName 'WinpodxAgentRestart' -Action $act "
-        "-Trigger $trg -Force | Out-Null; "
-        "Write-Output ($requested.ToUniversalTime().ToString('o'))"
+        "-Trigger $trg -Force | Out-Null"
     )
 
 
@@ -385,27 +393,22 @@ def sync_guest(cfg: Config, *, force: bool = False) -> dict[str, str]:
     for name, res in apply_windows_runtime_fixes(cfg, respawn_agent=False).items():
         results[f"fix:{name}"] = res
 
-    # 4. The restart command reports its guest-clock request time. Use that
-    # instead of probing the old process, which may be alive but hung.
-    requested_at = None
+    # 4. Schedule the restart even if the old agent is alive but hung.
+    restart_id = uuid4().hex
     try:
         r = run_via_transport(
-            cfg, _restart_agent_ps(), timeout=60, description="guest-sync-agent-restart"
+            cfg, _restart_agent_ps(restart_id), timeout=60, description="guest-sync-agent-restart"
         )
         results["agent_restart"] = "ok" if r.ok else f"failed: rc={r.rc}"
-        if r.ok:
-            requested_at = _guest_utc_time(r.stdout.strip())
     except WindowsExecError as e:
         results["agent_restart"] = f"failed: {e}"
 
     # Do not let downstream work race the scheduled restart.
     if results.get("agent_restart") == "ok":
-        if requested_at is None:
-            results["agent_back"] = "failed: restart not verified (missing guest timestamp)"
-        elif _wait_agent_back(cfg, requested_at=requested_at):
+        if _wait_agent_back(cfg, restart_id=restart_id):
             results["agent_back"] = "ok"
         else:
-            results["agent_back"] = "failed: replacement agent did not answer after restart"
+            results["agent_back"] = "failed: agent restart not verified"
 
     # 5. Only stamp a completed sync. The replacement agent now owns /exec.
     if any(outcome.startswith("failed") for outcome in results.values()):
@@ -432,14 +435,15 @@ def _guest_utc_time(value: object) -> datetime | None:
 def _wait_agent_back(
     cfg: Config,
     *,
-    requested_at: datetime | None = None,
+    restart_id: str | None = None,
     timeout: int = 180,
     interval: float = 5.0,
 ) -> bool:
     """Poll the agent ``/health`` until it answers after a restart, or time out.
 
-    For sync, require an agent that started after the guest-clock request
-    time. With no timestamp this is a reachability check (doctor recovery).
+    For sync, require the matching completion marker and an agent that
+    started no earlier than the recorded launch. With no ID this is a
+    reachability check (doctor recovery).
     Bounded so a guest that won't come back doesn't hang the caller forever.
     """
     import time
@@ -448,15 +452,22 @@ def _wait_agent_back(
 
     client = AgentClient(cfg)
     deadline = time.monotonic() + max(15, timeout)
+    launched_at = None
     while time.monotonic() < deadline:
         try:
-            health = client.health()
-            if requested_at is None:
-                return True
-            if isinstance(health, dict):
-                started_at = _guest_utc_time(health.get("started_at"))
-                if started_at is not None and started_at > requested_at:
+            if restart_id is not None and launched_at is None:
+                marker = client.exec(_READ_RESTART_MARKER_PS, timeout=10)
+                nonce, _, timestamp = marker.stdout.strip().partition(" ")
+                if marker.ok and nonce == restart_id:
+                    launched_at = _guest_utc_time(timestamp)
+            if restart_id is None or launched_at is not None:
+                health = client.health()
+                if restart_id is None:
                     return True
+                if launched_at is not None and isinstance(health, dict):
+                    started_at = _guest_utc_time(health.get("started_at"))
+                    if started_at is not None and started_at >= launched_at:
+                        return True
         except Exception:  # noqa: BLE001 -- agent transports raise varied types
             pass
         time.sleep(interval)
