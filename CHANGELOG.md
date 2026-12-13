@@ -59,6 +59,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 - Omit the x86-only `VM` setting from ARM64 compose output. The base image continues to control the RNG device on both architectures (#853, #838). Thanks @kroese.
 - Keep watchdog-launched guest agents independent of short-lived scheduled tasks, avoid the sync restart helper stopping itself, and wait for the replacement agent before continuing (#925). Thanks @tuha263.
 - Keep watchdog-launched guest agents independent of short-lived scheduled tasks, and avoid the sync restart helper stopping itself. Verify the replacement agent before marking the guest current; a failed restart leaves the upgrade pending (#925). Thanks @tuha263.
+- Keep watchdog-launched guest agents independent of short-lived scheduled tasks, and avoid the sync restart helper stopping itself. Forced sync can restart a hung agent over FreeRDP. Verify the replacement before marking the guest current; a failed restart leaves the upgrade pending (#925). Thanks @tuha263.
 
 ## [0.12.1] - 2026-10-12
 

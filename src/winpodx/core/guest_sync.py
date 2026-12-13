@@ -24,6 +24,7 @@ import logging
 import shutil
 import subprocess
 from dataclasses import dataclass
+from datetime import datetime
 
 from winpodx.core.agent import AGENT_PORT
 from winpodx.core.config import Config
@@ -184,11 +185,14 @@ def _restart_agent_ps() -> str:
     hidden powershell as a fallback) so the task firing causes no console
     flash either. Registered via the ScheduledTasks cmdlets so -Execute /
     -Argument are real strings (no schtasks /tr quoting hell).
+    Returns the guest UTC time immediately before task registration so the
+    caller can recognize a replacement even if the old agent is hung.
     """
     import base64
 
     b64 = base64.b64encode(_RESTART_AGENT_SCRIPT.encode("utf-8")).decode("ascii")
     return (
+        "$ErrorActionPreference = 'Stop'; "
         f"$s = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{b64}')); "
         r"Set-Content -Path 'C:\OEM\restart-agent.ps1' -Value $s -Encoding UTF8; "
         f"$wrap = '{_LAUNCHER_VBS}'; "
@@ -202,9 +206,11 @@ def _restart_agent_ps() -> str:
         "-File C:\\OEM\\restart-agent.ps1' "
         "}; "
         "$act = New-ScheduledTaskAction -Execute $exe -Argument $arg; "
-        "$trg = New-ScheduledTaskTrigger -Once -At (Get-Date).AddSeconds(5); "
+        "$requested = Get-Date; "
+        "$trg = New-ScheduledTaskTrigger -Once -At ($requested.AddSeconds(5)); "
         "Register-ScheduledTask -TaskName 'WinpodxAgentRestart' -Action $act "
-        "-Trigger $trg -Force | Out-Null"
+        "-Trigger $trg -Force | Out-Null; "
+        "Write-Output ($requested.ToUniversalTime().ToString('o'))"
     )
 
 
@@ -338,19 +344,11 @@ def sync_guest(cfg: Config, *, force: bool = False) -> dict[str, str]:
     idempotent; the version stamp is written only after delivery, fixes and
     a verified restart so an interrupted run re-syncs on the next trigger.
     """
-    from winpodx.core.agent import AgentClient, AgentError
     from winpodx.core.provisioner import apply_windows_runtime_fixes
     from winpodx.core.windows_exec import WindowsExecError, run_via_transport
 
-    # All three guest-mutating calls below (OEM pull, urlacl, agent restart)
-    # run while the agent is still up -- maybe_autosync gates on agent health,
-    # and the restart's /exec returns before the scheduled task kills the
-    # agent. Route them through the windowless agent channel, NOT FreeRDP
-    # run_in_windows: the latter pops a visible RemoteApp/PowerShell window for
-    # each call, which is exactly the console-flash this is meant to avoid (it
-    # only surfaced once guest-sync first actually fired, on a 0.5.8 -> 0.5.9
-    # upgrade). Falls back to FreeRDP only if the agent is unreachable at
-    # dispatch (e.g. manual `--force` on a dead agent).
+    # Prefer the windowless agent channel. A forced sync can also deliver
+    # fixes and schedule a restart over FreeRDP if the agent is hung.
 
     if cfg.pod.backend not in ("podman", "docker"):
         return {"backend": f"skipped (backend={cfg.pod.backend} not supported)"}
@@ -387,35 +385,27 @@ def sync_guest(cfg: Config, *, force: bool = False) -> dict[str, str]:
     for name, res in apply_windows_runtime_fixes(cfg, respawn_agent=False).items():
         results[f"fix:{name}"] = res
 
-    # 4. Schedule the restart and verify that a new agent answers. Without
-    # the old agent's identity, a healthy response could be from that same
-    # process, so leave the restart for a later sync.
-    previous_started_at = None
-    try:
-        health = AgentClient(cfg).health()
-        if isinstance(health, dict):
-            previous_started_at = health.get("started_at")
-    except AgentError:
-        pass
-    if not isinstance(previous_started_at, str) or not previous_started_at:
-        results["agent_restart"] = "failed: restart not verified (unknown agent start time)"
-        results["stamp"] = "skipped (a step failed; will retry next sync)"
-        return results
+    # 4. The restart command reports its guest-clock request time. Use that
+    # instead of probing the old process, which may be alive but hung.
+    requested_at = None
     try:
         r = run_via_transport(
             cfg, _restart_agent_ps(), timeout=60, description="guest-sync-agent-restart"
         )
         results["agent_restart"] = "ok" if r.ok else f"failed: rc={r.rc}"
+        if r.ok:
+            requested_at = _guest_utc_time(r.stdout.strip())
     except WindowsExecError as e:
         results["agent_restart"] = f"failed: {e}"
 
     # Do not let downstream work race the scheduled restart.
     if results.get("agent_restart") == "ok":
-        results["agent_back"] = (
-            "ok"
-            if _wait_agent_back(cfg, previous_started_at=previous_started_at)
-            else "failed: agent did not return after restart"
-        )
+        if requested_at is None:
+            results["agent_back"] = "failed: restart not verified (missing guest timestamp)"
+        elif _wait_agent_back(cfg, requested_at=requested_at):
+            results["agent_back"] = "ok"
+        else:
+            results["agent_back"] = "failed: replacement agent did not answer after restart"
 
     # 5. Only stamp a completed sync. The replacement agent now owns /exec.
     if any(outcome.startswith("failed") for outcome in results.values()):
@@ -426,17 +416,30 @@ def sync_guest(cfg: Config, *, force: bool = False) -> dict[str, str]:
     return results
 
 
+def _guest_utc_time(value: object) -> datetime | None:
+    """Read the .NET UTC round-trip format also used by /health."""
+    if not isinstance(value, str) or len(value) != 28 or not value.endswith("Z"):
+        return None
+    if value[19] != "." or not value[20:27].isascii() or not value[20:27].isdigit():
+        return None
+    try:
+        # .NET emits seven fractional digits; Python 3.10 accepts six.
+        return datetime.fromisoformat(value[:26])
+    except ValueError:
+        return None
+
+
 def _wait_agent_back(
     cfg: Config,
     *,
-    previous_started_at: str | None = None,
+    requested_at: datetime | None = None,
     timeout: int = 180,
     interval: float = 5.0,
 ) -> bool:
     """Poll the agent ``/health`` until it answers after a restart, or time out.
 
-    When ``previous_started_at`` is provided, require a replacement agent.
-    Otherwise this is a reachability check only (e.g. doctor recovery).
+    For sync, require an agent that started after the guest-clock request
+    time. With no timestamp this is a reachability check (doctor recovery).
     Bounded so a guest that won't come back doesn't hang the caller forever.
     """
     import time
@@ -448,11 +451,11 @@ def _wait_agent_back(
     while time.monotonic() < deadline:
         try:
             health = client.health()
-            if previous_started_at is None:
+            if requested_at is None:
                 return True
             if isinstance(health, dict):
-                started_at = health.get("started_at")
-                if isinstance(started_at, str) and started_at and started_at != previous_started_at:
+                started_at = _guest_utc_time(health.get("started_at"))
+                if started_at is not None and started_at > requested_at:
                     return True
         except Exception:  # noqa: BLE001 -- agent transports raise varied types
             pass
