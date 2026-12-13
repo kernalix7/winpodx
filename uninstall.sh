@@ -476,14 +476,14 @@ owned_document_icon_entries() {
     fi
 }
 
-ensure_document_rebuild_marker() {
+ensure_document_state_file() {
     local marker="$1" tmp
     [[ ! -L "$marker" ]] || return 1
     if [[ -e "$marker" ]]; then
         [[ -f "$marker" ]]
         return
     fi
-    # Publish a regular file without opening or replacing anything at marker.
+    # Publish a regular file without opening or replacing anything at the path.
     tmp="$(mktemp -- "$marker.XXXXXX")" || return 1
     ln -T -- "$tmp" "$marker" 2>/dev/null || true
     rm -f -- "$tmp"
@@ -515,15 +515,25 @@ remove_document_icons() {
     [[ ! -L "$data_root" ]] || return 0
     local mime_root="$data_root/mime"
     local marker="$mime_root/.winpodx-document-rebuild-pending"
+    # Keep this file in place and share its inode with desktop/mime_icons.py.
+    local lock="$mime_root/.winpodx-document.lock" lock_fd
     local LC_ALL=C package stem entries unsafe_path
-    [[ ! -L "$mime_root" && ! -L "$mime_root/packages" ]] || return 0
+    [[ -d "$mime_root" && ! -L "$mime_root" && ! -L "$mime_root/packages" ]] || return 0
+    if ! command -v flock >/dev/null 2>&1 ||
+        ! ensure_document_state_file "$lock" ||
+        ! exec {lock_fd}<>"$lock" ||
+        [[ -L "$lock" || ! "$lock" -ef "/proc/self/fd/$lock_fd" ]] ||
+        ! flock -x "$lock_fd"; then
+        log "Could not lock the user MIME database: $lock"
+        return 0
+    fi
     for package in "$mime_root/packages"/winpodx-document-*.xml; do
         [[ ! -L "$package" && -f "$package" ]] || continue
         stem="${package##*/}"
         stem="${stem%.xml}"
         [[ "$stem" =~ ^winpodx-document-[a-z0-9_-]{1,64}$ ]] || continue
         entries="$(owned_document_icon_entries "$package" "$stem")" || continue
-        if ! ensure_document_rebuild_marker "$marker"; then
+        if ! ensure_document_state_file "$marker"; then
             log "Could not mark the user MIME database for rebuilding: $marker"
             break
         fi
@@ -546,7 +556,7 @@ remove_document_icons() {
         fi
     fi
 }
-remove_document_icons
+(remove_document_icons)
 
 if [[ -d "$ICON_DIR" ]]; then
     ICON_COUNT=$(find "$ICON_DIR" ! -path '*/mimetypes/*' \

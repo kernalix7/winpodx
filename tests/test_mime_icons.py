@@ -5,7 +5,10 @@ from __future__ import annotations
 
 import hashlib
 import os
+import select
 import struct
+import subprocess
+import sys
 import xml.etree.ElementTree as ET
 import zlib
 from pathlib import Path
@@ -381,6 +384,77 @@ def test_pending_rebuild_survives_failed_publish_and_removal(
     mime_icons.remove_mime_icons()
     assert not marker.exists()
     assert len(calls) == 2
+
+
+@pytest.mark.parametrize("contender", ["refresh", "remove"])
+def test_pending_rebuild_cannot_be_consumed_before_manifest_write(
+    xdg: tuple[Path, list[list[str]]], monkeypatch: pytest.MonkeyPatch, contender: str
+) -> None:
+    data, calls = xdg
+    payload = _png(32)
+    package = _package(data, "word")
+    marker = data / "mime" / ".winpodx-document-rebuild-pending"
+    mark_pending = mime_icons._mark_pending
+    update = mime_icons.subprocess.run
+    children: list[subprocess.Popen[str]] = []
+    worker = """
+import fcntl
+import sys
+from winpodx.desktop import mime_icons
+
+kernel_flock = fcntl.flock
+def report_contention(fd, operation):
+    try:
+        kernel_flock(fd, operation | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print("blocked", flush=True)
+        kernel_flock(fd, operation)
+    else:
+        print("unlocked", flush=True)
+
+fcntl.flock = report_contention
+mime_icons.shutil.which = lambda name: name
+mime_icons.subprocess.run = lambda *args, **kwargs: print("unexpected rebuild", flush=True)
+if sys.argv[1] == "refresh":
+    mime_icons.sync_mime_icons({"word": {sys.argv[2]: bytes.fromhex(sys.argv[3])}})
+else:
+    mime_icons.remove_mime_icons("other")
+"""
+
+    def interleave(mime_root: Path) -> bool:
+        assert mark_pending(mime_root)
+        assert marker.is_file() and not package.exists()
+        child = subprocess.Popen(
+            [sys.executable, "-c", worker, contender, _DOC, payload.hex()],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        children.append(child)
+        assert child.stdout is not None
+        assert select.select([child.stdout], [], [], 10)[0], "contender never attempted the lock"
+        assert child.stdout.readline() == "blocked\n"
+        assert marker.is_file() and not package.exists()
+        return True
+
+    def rebuild_written_manifest(argv: list[str], **kwargs: object) -> None:
+        assert package.is_file() and marker.is_file()
+        update(argv, **kwargs)
+
+    monkeypatch.setattr(mime_icons, "_mark_pending", interleave)
+    monkeypatch.setattr(mime_icons.subprocess, "run", rebuild_written_manifest)
+    try:
+        mime_icons.sync_mime_icons({"word": {_DOC: payload}})
+        (child,) = children
+        stdout, stderr = child.communicate(timeout=10)
+        assert child.returncode == 0, stderr
+        assert stdout == ""
+    finally:
+        for child in children:
+            child.kill()
+            child.wait()
+    assert not marker.exists()
+    assert len(calls) == 1
 
 
 def test_missing_updater_does_not_install_overrides(

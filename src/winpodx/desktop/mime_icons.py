@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import logging
 import os
@@ -12,7 +13,8 @@ import stat
 import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -34,6 +36,7 @@ _MIME = re.compile(r"[a-z0-9][a-z0-9.+_-]{0,126}/[a-z0-9][a-z0-9.+_-]{0,126}")
 _SIZED_DIRS = tuple(f"{size}x{size}" for size in _HICOLOR_SIZES)
 _ASSET_RECORD = re.compile(rb"<!-- ([0-9]{1,3}x[0-9]{1,3}) ([a-f0-9]{64}) -->\n")
 _PENDING_REBUILD = ".winpodx-document-rebuild-pending"
+_LOCK_FILE = ".winpodx-document.lock"
 _MAX_PNG_BYTES = 16 * 1024
 
 
@@ -290,6 +293,31 @@ def _remove_pngs(
                 _unlink(path)
 
 
+@contextmanager
+def _mime_lock(mime_root: Path) -> Iterator[bool]:
+    """Hold the same lock as uninstall through manifest and database changes."""
+    fd = None
+    try:
+        try:
+            fd = os.open(
+                mime_root / _LOCK_FILE,
+                os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK,
+                0o600,
+            )
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise OSError("lock is not a regular file")
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        except OSError as exc:
+            log.warning("Could not lock the user MIME database: %s", exc)
+            yield False
+        else:
+            yield True
+    finally:
+        # Keep the lock file in place so callers always lock the same inode.
+        if fd is not None:
+            os.close(fd)
+
+
 def _mark_pending(mime_root: Path) -> bool:
     marker = mime_root / _PENDING_REBUILD
     try:
@@ -342,6 +370,14 @@ def sync_mime_icons(apps: Mapping[str, Mapping[str, bytes]]) -> None:
     packages = _safe_dir(root, "mime", "packages", create=bool(apps))
     if packages is None:
         return
+    with _mime_lock(packages.parent) as acquired:
+        if acquired:
+            _sync_mime_icons_locked(root, packages, apps)
+
+
+def _sync_mime_icons_locked(
+    root: Path, packages: Path, apps: Mapping[str, Mapping[str, bytes]]
+) -> None:
     try:
         owned, blocked, known, overrides = _packages(packages)
     except OSError as exc:
@@ -417,6 +453,12 @@ def remove_mime_icons(app_name: str | None = None) -> None:
     packages = _safe_dir(root, "mime", "packages")
     if packages is None:
         return
+    with _mime_lock(packages.parent) as acquired:
+        if acquired:
+            _remove_mime_icons_locked(root, packages, app_name)
+
+
+def _remove_mime_icons_locked(root: Path, packages: Path, app_name: str | None) -> None:
     try:
         if next(packages.glob(f"{_PREFIX}*.xml"), None) is None:
             _rebuild(packages.parent)
