@@ -514,16 +514,21 @@ def test_wait_agent_back_ignores_pre_restart_health(monkeypatch: pytest.MonkeyPa
         ]
     )
 
+    early = {"started_at": "2026-12-13T11:00:03.0000000Z"}
     health = MagicMock(
         side_effect=[
-            {"started_at": "2026-12-13T11:00:03.0000000Z"},
-            {"started_at": "not a timestamp"},
             agent.AgentUnavailableError("restarting"),
+            early,
+            early,
+            early,
+            early,
+            early,
+            {"started_at": "not a timestamp"},
             {"started_at": "2026-12-13T11:00:07.0000000Z"},
         ]
     )
-    client = SimpleNamespace(exec=marker, health=health)
-    monkeypatch.setattr(agent, "AgentClient", lambda cfg: client)
+    monkeypatch.setattr(agent, "AgentClient", lambda cfg: SimpleNamespace(health=health))
+    monkeypatch.setattr("winpodx.core.windows_exec.run_via_transport", marker)
     times = iter(range(8))
     monkeypatch.setattr("time.monotonic", lambda: next(times))
     sleeps = []
@@ -531,7 +536,7 @@ def test_wait_agent_back_ignores_pre_restart_health(monkeypatch: pytest.MonkeyPa
 
     assert guest_sync._wait_agent_back(_cfg(), restart_id="restart-id", interval=1)
     assert marker.call_count == 4
-    assert health.call_count == 4
+    assert health.call_count == 8
     assert sleeps == [1] * 6
 
 
@@ -539,7 +544,8 @@ def test_wait_agent_back_rejects_healthy_agent_without_matching_completion(monke
     from winpodx.core import agent, guest_sync
 
     client = MagicMock()
-    client.exec.return_value = agent.ExecResult(0, "old-id 2026-12-13T11:00:05.0000000Z", "")
+    marker = MagicMock(return_value=agent.ExecResult(0, "old-id 2026-12-13T11:00:05.0000000Z", ""))
+    monkeypatch.setattr("winpodx.core.windows_exec.run_via_transport", marker)
     client.health.return_value = {"started_at": "2026-12-13T11:00:10.0000000Z"}
     monkeypatch.setattr(agent, "AgentClient", lambda cfg: client)
     times = iter([0, 0, 15])
@@ -547,8 +553,33 @@ def test_wait_agent_back_rejects_healthy_agent_without_matching_completion(monke
     monkeypatch.setattr("time.sleep", lambda _: None)
 
     assert not guest_sync._wait_agent_back(_cfg(), restart_id="new-id", timeout=15)
-    client.exec.assert_called_once()
-    client.health.assert_not_called()
+    marker.assert_called_once()
+    client.health.assert_called_once()
+    client.exec.assert_not_called()
+
+
+def test_wait_agent_back_reads_completion_over_freerdp_when_token_missing(monkeypatch, tmp_path):
+    from winpodx.core import agent, guest_sync
+    from winpodx.core.windows_exec import WindowsExecResult
+
+    monkeypatch.delenv("WINPODX_REQUIRE_AGENT", raising=False)
+    monkeypatch.setattr(agent, "token_path", lambda: tmp_path / "missing-token.txt")
+    monkeypatch.setattr(
+        agent.AgentClient, "health", lambda self: {"started_at": "2026-12-13T11:00:07.0000000Z"}
+    )
+    freerdp = MagicMock(
+        return_value=WindowsExecResult(0, "restart-id 2026-12-13T11:00:05.0000000Z\r\n", "")
+    )
+    monkeypatch.setattr("winpodx.core.windows_exec.run_in_windows", freerdp)
+    cfg = _cfg()
+
+    assert guest_sync._wait_agent_back(cfg, restart_id="restart-id")
+    freerdp.assert_called_once_with(
+        cfg,
+        guest_sync._READ_RESTART_MARKER_PS,
+        description="guest-sync-restart-marker",
+        timeout=60,
+    )
 
 
 def test_sync_restart_targets_agent_not_restart_helper() -> None:

@@ -449,25 +449,30 @@ def _wait_agent_back(
     import time
 
     from winpodx.core.agent import AgentClient
+    from winpodx.core.windows_exec import run_via_transport
 
     client = AgentClient(cfg)
     deadline = time.monotonic() + max(15, timeout)
     launched_at = None
     while time.monotonic() < deadline:
         try:
-            if restart_id is not None and launched_at is None:
-                marker = client.exec(_READ_RESTART_MARKER_PS, timeout=10)
+            health = client.health()
+            if restart_id is None:
+                return True
+            if launched_at is None:
+                # /health is public; reading the marker may still need FreeRDP.
+                marker = run_via_transport(
+                    cfg, _READ_RESTART_MARKER_PS, description="guest-sync-restart-marker"
+                )
                 nonce, _, timestamp = marker.stdout.strip().partition(" ")
                 if marker.ok and nonce == restart_id:
                     launched_at = _guest_utc_time(timestamp)
-            if restart_id is None or launched_at is not None:
-                health = client.health()
-                if restart_id is None:
+                if launched_at is not None:
+                    health = client.health()
+            if launched_at is not None and isinstance(health, dict):
+                started_at = _guest_utc_time(health.get("started_at"))
+                if started_at is not None and started_at >= launched_at:
                     return True
-                if launched_at is not None and isinstance(health, dict):
-                    started_at = _guest_utc_time(health.get("started_at"))
-                    if started_at is not None and started_at >= launched_at:
-                        return True
         except Exception:  # noqa: BLE001 -- agent transports raise varied types
             pass
         time.sleep(interval)
