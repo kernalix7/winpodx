@@ -151,8 +151,9 @@ winpodx config import             # 기존 winapps.conf import
 권장합니다. 라이브 환경이라면 시스템 변경 사항이 유지되는 오버레이를 사용하거나,
 호스트 도구와 WinPodX 실행기가 미리 설치된 라이브 이미지를 사용하세요. XDG
 디렉터리만 보존해서는 부족합니다. 컨테이너 엔진, FreeRDP 등의 시스템 패키지,
-WinPodX와 실행기(스크립트 설치 경로는 `~/.local/bin/winpodx-app`과
-`~/.local/bin/winpodx`), 데스크톱 항목도 보존하세요. 엔진의 이미지 저장소,
+WinPodX와 실행기(스크립트 설치 경로는 `~/.local/bin/winpodx-app`,
+`~/.local/bin/winpodx-run`, 그리고 이를 가리키는 `~/.local/bin/winpodx` 심볼릭
+링크), 데스크톱 항목도 보존하세요. 엔진의 이미지 저장소,
 WinPodX 설정과 데이터, VM 디스크도 유지해야 합니다. 백엔드가 지원하는 Linux
 파일 시스템과 충분한 여유 공간을 사용하고, 매번 같은 경로에 마운트하세요.
 

@@ -152,7 +152,8 @@ drive. For a live environment, use a persistent system overlay or a live image
 with the host tools and WinPodX launcher preinstalled. Persisting only XDG
 directories is not enough: keep the container engine, FreeRDP and other system
 packages, WinPodX and its launcher (the script installer uses
-`~/.local/bin/winpodx-app` and `~/.local/bin/winpodx`), and the desktop entries.
+`~/.local/bin/winpodx-app`, `~/.local/bin/winpodx-run`, and the
+`~/.local/bin/winpodx` symlink to it), and the desktop entries.
 Also persist the engine's image store, WinPodX config and data, and the VM disk.
 Use a Linux filesystem supported by the backend, with enough free space, and
 mount it at the same path between boots.
