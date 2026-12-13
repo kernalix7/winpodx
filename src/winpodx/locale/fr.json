@@ -984,6 +984,8 @@
   "This cannot be undone.": "Cette action est irréversible.",
   "You can skip and set up later from Tools.": "Vous pouvez ignorer et configurer plus tard depuis Outils.",
   "Host checks": "Vérifications de l’hôte",
+  "podman runtime did not respond in {timeout}s — run `podman ps -a`": "Le moteur Podman n’a pas répondu dans les {timeout} secondes — exécutez `podman ps -a`",
+  "podman CLI found but its runtime is unreachable — run `podman ps -a`": "La commande Podman est disponible, mais son moteur est inaccessible — exécutez `podman ps -a`",
   "pkexec is not installed. Install polkit and try again.": "pkexec n’est pas installé. Installez polkit puis réessayez.",
   "Authentication was cancelled.": "L’authentification a été annulée.",
   "The elevated fix script failed.": "Le script de correction élevé a échoué.",

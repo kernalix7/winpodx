@@ -518,7 +518,12 @@ def test_preflight_fails_when_named_volume_mount_cannot_be_inspected(monkeypatch
     assert not (tmp_path / "wrong-disk").exists()
 
 
-def test_preflight_uses_podman_runtime_mode_for_subid_requirements(monkeypatch, tmp_path) -> None:
+@pytest.mark.parametrize("probed", [True, False])
+def test_preflight_uses_podman_runtime_mode_for_subid_requirements(
+    monkeypatch, tmp_path, probed
+) -> None:
+    import subprocess
+
     from winpodx.core.config import Config
     from winpodx.setup_wizard import host_state
     from winpodx.utils.deps import DepCheck
@@ -536,9 +541,19 @@ def test_preflight_uses_podman_runtime_mode_for_subid_requirements(monkeypatch, 
     monkeypatch.setattr("winpodx.utils.specs.detect_host_specs", lambda: HostSpecs(8, 16))
     monkeypatch.setattr("winpodx.utils.deps.check_compose_provider", lambda backend: True)
     monkeypatch.setattr(host_state, "_storage_free_gb", lambda path: 100)
+
+    # #927: a healthy runtime taking six seconds must not trip the old
+    # three-second host preflight deadline.
+    def run_probe(args, *, timeout, **kwargs):
+        if timeout < 6:
+            raise subprocess.TimeoutExpired(args, timeout)
+        return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+
+    monkeypatch.setattr("winpodx.utils.deps.shutil.which", lambda c: f"/usr/bin/{c}")
+    monkeypatch.setattr(subprocess, "run", run_probe)
     deps = {
         "freerdp": DepCheck("freerdp", True),
-        "podman": DepCheck("podman", True, daemon_reachable=True),
+        "podman": DepCheck("podman", True, daemon_reachable=True if probed else None),
     }
     monkeypatch.setattr("winpodx.backend.podman.is_rootless_podman", lambda: False)
     assert host_state.inspect_preflight(cfg, deps=deps).ready

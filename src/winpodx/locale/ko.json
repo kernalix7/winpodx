@@ -970,6 +970,8 @@
   "Next": "다음",
   "Back": "뒤로",
   "Host checks": "호스트 검사",
+  "podman runtime did not respond in {timeout}s — run `podman ps -a`": "Podman 런타임이 {timeout}초 내에 응답하지 않았습니다 — `podman ps -a`를 실행하세요",
+  "podman CLI found but its runtime is unreachable — run `podman ps -a`": "Podman CLI를 찾았지만 런타임에 연결할 수 없습니다 — `podman ps -a`를 실행하세요",
   "Fix these": "이 항목 수정",
   "Pass": "통과",
   "Fail": "실패",

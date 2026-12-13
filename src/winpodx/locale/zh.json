@@ -1196,6 +1196,8 @@
   "This cannot be undone.": "此操作无法撤销。",
   "You can skip and set up later from Tools.": "可以跳过，稍后在“工具”中设置。",
   "Host checks": "主机检查",
+  "podman runtime did not respond in {timeout}s — run `podman ps -a`": "Podman 运行时在 {timeout} 秒内未响应，请运行 `podman ps -a`",
+  "podman CLI found but its runtime is unreachable — run `podman ps -a`": "已找到 Podman 命令行工具，但无法访问其运行时，请运行 `podman ps -a`",
   "pkexec is not installed. Install polkit and try again.": "未安装 pkexec。请安装 polkit 后重试。",
   "Authentication was cancelled.": "已取消身份验证。",
   "The elevated fix script failed.": "提权修复脚本失败。",

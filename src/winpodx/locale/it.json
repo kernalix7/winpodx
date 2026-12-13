@@ -984,6 +984,8 @@
   "This cannot be undone.": "Questa operazione non può essere annullata.",
   "You can skip and set up later from Tools.": "Puoi saltare e configurare più tardi da Strumenti.",
   "Host checks": "Controlli host",
+  "podman runtime did not respond in {timeout}s — run `podman ps -a`": "Il runtime di Podman non ha risposto entro {timeout} secondi — esegui `podman ps -a`",
+  "podman CLI found but its runtime is unreachable — run `podman ps -a`": "La CLI di Podman è disponibile, ma il runtime non è raggiungibile — esegui `podman ps -a`",
   "pkexec is not installed. Install polkit and try again.": "pkexec non è installato. Installa polkit e riprova.",
   "Authentication was cancelled.": "Autenticazione annullata.",
   "The elevated fix script failed.": "Lo script di correzione con privilegi è non riuscito.",

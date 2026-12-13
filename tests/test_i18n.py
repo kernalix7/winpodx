@@ -87,6 +87,20 @@ def test_pr819_ui_keys_are_translated_with_matching_placeholders(lang: str) -> N
         assert _format_fields(catalog[key]) == _format_fields(key)
 
 
+@pytest.mark.parametrize("lang", [lang for lang in i18n.SUPPORTED if lang != "en"])
+def test_podman_failure_hints_are_translated_with_matching_placeholders(lang: str) -> None:
+    catalog = i18n._load_catalog(lang)
+    for key in (
+        "podman runtime did not respond in {timeout}s — run `podman ps -a`",
+        "podman CLI found but its runtime is unreachable — run `podman ps -a`",
+    ):
+        assert key in catalog, f"{lang} is missing {key!r}"
+        value = catalog[key]
+        assert value.strip() and value != key
+        assert "`podman ps -a`" in value
+        assert _format_fields(value) == _format_fields(key)
+
+
 _REINSTALL_WARNING = (
     "This destroys the Windows disk and installed applications. "
     "WinPodX settings and app profiles are kept. Backend, storage, "
