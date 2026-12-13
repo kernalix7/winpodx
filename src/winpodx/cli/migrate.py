@@ -800,8 +800,10 @@ def _apply_runtime_fixes_to_existing_guest(non_interactive: bool, *, verbose: bo
     try:
         from winpodx.core.config import Config
         from winpodx.core.pod import PodState, pod_status
+        from winpodx.core.pod.disguise import DisguiseImageError
         from winpodx.core.provisioner import (
             ProvisionAgentUnavailable,
+            ProvisionError,
             ensure_ready,
             finish_provisioning,
         )
@@ -835,9 +837,12 @@ def _apply_runtime_fixes_to_existing_guest(non_interactive: bool, *, verbose: bo
         print("  Starting the pod to apply the update (existing install — no ISO/Sysprep)...")
         try:
             ensure_ready(cfg)
-        except Exception as e:  # noqa: BLE001
+        except (ProvisionError, DisguiseImageError) as e:
             print(f"  warning: pod start failed ({e}). Try `winpodx pod start --wait`.")
             return 4
+        except Exception as e:  # noqa: BLE001 — keep host setup errors distinct from readiness
+            print(f"  {tr('Error')}: {e}")
+            return 1
 
     # 0.6.0 item B: delegate the wait-ready → agent-gate → apply-fixes →
     # discovery chain to the single source of truth
@@ -1089,6 +1094,7 @@ def _attempt_refresh() -> int:
             discover_apps,
             persist_discovered,
         )
+        from winpodx.core.pod.disguise import DisguiseImageError
         from winpodx.core.provisioner import (
             ProvisionError,
             ensure_ready,
@@ -1109,12 +1115,12 @@ def _attempt_refresh() -> int:
         try:
             print(tr("\n  Starting pod..."))
             ensure_ready(cfg)
-        except ProvisionError as exc:
+        except (ProvisionError, DisguiseImageError) as exc:
             print(tr("\n  Could not start pod: {error}").format(error=exc))
             print(tr("  Run `winpodx pod start --wait` manually and try again."))
             return 4
-        except Exception as exc:  # noqa: BLE001 — surface any startup failure
-            print(tr("\n  Could not start pod: {error}").format(error=exc))
+        except Exception as exc:  # noqa: BLE001 — keep host setup errors distinct from readiness
+            print(f"  {tr('Error')}: {exc}")
             return 1
 
     # v0.2.0.3: discovery hits the same FreeRDP RemoteApp channel as the

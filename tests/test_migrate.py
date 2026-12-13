@@ -1269,6 +1269,39 @@ def test_runtime_apply_missing_helpers_is_not_a_readiness_failure(monkeypatch, c
     assert "cannot load provisioner helpers" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize(
+    ("failure", "expected"), [("rdp", 4), ("image", 4), ("permission", 1), ("import", 1)]
+)
+@pytest.mark.parametrize("refresh", [False, True])
+def test_stopped_guest_setup_distinguishes_readiness_from_host_errors(
+    tmp_path, monkeypatch, capsys, failure, expected, refresh
+):
+    from winpodx.cli.migrate import _apply_runtime_fixes_to_existing_guest, _attempt_refresh
+    from winpodx.core.pod import PodState
+    from winpodx.core.pod.disguise import DisguiseImageError
+    from winpodx.core.provisioner import ProvisionError
+
+    TestApplyRuntimeFixesAgentGate()._setup_cfg(tmp_path, monkeypatch)
+    error_type = {
+        "rdp": ProvisionError,
+        "image": DisguiseImageError,
+        "permission": PermissionError,
+        "import": ImportError,
+    }[failure]
+    with (
+        patch("winpodx.core.pod.pod_status", return_value=MagicMock(state=PodState.STOPPED)),
+        patch("winpodx.cli.migrate._pod_is_running", return_value=False),
+        patch("winpodx.cli.migrate._prompt_yes", return_value=True),
+        patch("winpodx.core.provisioner.ensure_ready", side_effect=error_type("example error")),
+    ):
+        status = _attempt_refresh() if refresh else _apply_runtime_fixes_to_existing_guest(True)
+
+    assert status == expected
+    out = capsys.readouterr().out
+    assert "example error" in out
+    assert ("winpodx pod start --wait" in out) == (expected == 4)
+
+
 def test_runtime_apply_stopped_noninteractive_starts_and_applies(tmp_path, monkeypatch, capsys):
     TestApplyRuntimeFixesAgentGate()._setup_cfg(tmp_path, monkeypatch)
     from winpodx.cli.migrate import _apply_runtime_fixes_to_existing_guest
