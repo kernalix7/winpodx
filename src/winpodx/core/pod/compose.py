@@ -78,6 +78,7 @@ name: "winpodx"
       VM: "{vm}"
       BALLOONING: "N"
       ARGUMENTS: "{qemu_arguments}"
+      SAMBA: "N"
       USER_PORTS: "{user_ports}"
     volumes:
       - {storage_mount}
@@ -1020,6 +1021,8 @@ def _build_compose_content(cfg: Config) -> str:
         agent_port=AGENT_PORT,
         # dockur USER_PORTS = guest ports to forward in passt mode: fixed
         # agent + SMB, then each extra guest range member with its protocol.
+        # WinPodX uses RDP drive redirection for host shares. SAMBA=N keeps
+        # dockur's container-side server from claiming guest SMB port 445.
         # COMMA-separated — dockur strips spaces and concatenates digits in
         # a space-separated list ("8765 445" -> "8765445" -> bad host port).
         user_ports=",".join((str(AGENT_PORT), str(GUEST_SMB_PORT), *guest_ports)),

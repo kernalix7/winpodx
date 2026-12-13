@@ -20,6 +20,7 @@
 
 ### Fixed
 
+- 사용하지 않는 dockur 컨테이너의 Samba 서버를 비활성화해 445번 포트 예약 때문에 reverse-open용 Windows 게스트 SMB 공유로 연결되지 않는 문제를 수정했습니다. RDP를 통한 호스트 폴더 공유는 변경되지 않습니다 (#905). @whodathought 제보.
 - 네이티브 Wayland RemoteApp을 열 때 SDL3 FreeRDP의 임시 연결창이 나타나지 않도록 수정했습니다. FreeRDP 오류는 계속 로그에 기록합니다. @kernalix7 제보.
 - `packaging/freerdp/`의 SDL3 FreeRDP 백포트로 네이티브 Wayland RemoteApp에 각자의 데스크톱 ID와 PNG 아이콘을 전달합니다. Windows 식별자가 매칭되지 않는 독립 창은 크기·알파·불투명 픽셀이 모두 일치하는 아이콘이 하나뿐일 때만 해당 앱에 연결합니다. 공유 아이콘으로는 앱을 추정하지 않고, RAIL이 부모를 지정한 창에는 독립 아이콘을 추정하지 않습니다. XWayland는 변경하지 않습니다. @kernalix7 제보.
 - RAIL의 창 소유 관계 변경을 Wayland에 반영하고 독립 창은 별도로 표시합니다. curl 설치 프로그램은 SDL 3.4.22를 포함한 SDL 3.4 이상 호스트에서 패치된 FreeRDP 3.34.1을 전용 venv에 빌드하거나 재사용하며, Fedora·Arch·openSUSE에서는 필요한 빌드 패키지를 설치합니다. VM 데이터 정리는 클라이언트를 삭제하지 않으며, 선택적 빌드 의존성을 사용할 수 없거나 건너뛰면 아이콘·그룹 지원이 제한된 배포판 클라이언트를 사용합니다. @kernalix7 제보.
