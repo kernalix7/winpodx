@@ -159,7 +159,7 @@ def test_setup_host_status_exit_codes(monkeypatch) -> None:
     assert wizard_main.main(["--status"]) == 1
 
 
-def test_setup_host_without_fixable_items_exits_zero(monkeypatch) -> None:
+def test_setup_host_with_only_unfixable_blockers_exits_one(monkeypatch) -> None:
     from winpodx.setup_wizard import __main__ as wizard_main
     from winpodx.setup_wizard.host_state import HostState
 
@@ -182,7 +182,8 @@ def test_setup_host_without_fixable_items_exits_zero(monkeypatch) -> None:
         "apply_via_pkexec",
         lambda _state: (_ for _ in ()).throw(AssertionError("nothing should be applied")),
     )
-    assert wizard_main.main([]) == 0
+    assert wizard_main.main([]) == 1
+    assert wizard_main.main(["--apply"]) == 1
 
 
 def test_setup_host_declined_prompt_exits_one(monkeypatch) -> None:
