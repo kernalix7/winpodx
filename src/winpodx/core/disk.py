@@ -42,6 +42,7 @@ from base64 import b64encode
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
 
@@ -49,6 +50,7 @@ from winpodx.core.config import Config
 from winpodx.utils.paths import runtime_dir
 
 log = logging.getLogger(__name__)
+_warned_maintenance_probe = False
 
 # dockur size shape: <integer><unit?> where unit is K/M/G/T (default bytes
 # per dockur, but winpodx always emits an explicit unit). Mirrors
@@ -357,21 +359,27 @@ def get_guest_resources(cfg: Config, *, timeout: int = 6) -> GuestResources | No
 
 
 def _disk_maintenance_path(cfg: Config) -> Path:
-    return runtime_dir() / f"disk-maintenance-{cfg.pod.backend}-{cfg.pod.container_name}.lock"
+    identity = f"{cfg.pod.backend}\0{cfg.pod.container_name}".encode()
+    key = sha256(identity).hexdigest()[:24]
+    return runtime_dir() / f"disk-maintenance-{key}.lock"
 
 
 def disk_maintenance_active(cfg: Config) -> bool:
     """Check the lease, not the pathname: a crash can leave an unlocked file."""
+    global _warned_maintenance_probe
+
     try:
         with _disk_maintenance_path(cfg).open("rb") as marker:
-            fcntl.flock(marker, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            try:
+                fcntl.flock(marker, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
     except FileNotFoundError:
-        return False
-    except BlockingIOError:
-        return True
+        pass
     except OSError as exc:
-        log.warning("Could not check disk maintenance lease: %s", exc)
-        return True
+        if not _warned_maintenance_probe:
+            _warned_maintenance_probe = True
+            log.warning("Could not check disk maintenance lease: %s", exc)
     return False
 
 

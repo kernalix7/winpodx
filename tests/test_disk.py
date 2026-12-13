@@ -584,6 +584,42 @@ def test_compact_guest_disk_times_out_without_reporting_success(monkeypatch) -> 
     assert not D._disk_maintenance_path(Config()).exists()
 
 
+def test_disk_maintenance_lock_accepts_long_container_names() -> None:
+    cfg = Config()
+    cfg.pod.container_name = "w" * 255
+    other = Config()
+    other.pod.container_name = cfg.pod.container_name
+    other.pod.backend = "docker" if cfg.pod.backend == "podman" else "podman"
+    marker = D._disk_maintenance_path(cfg)
+    with D.disk_maintenance_lock(cfg) as acquired:
+        assert acquired
+        assert marker.exists()
+        assert D.disk_maintenance_active(cfg)
+        assert not D.disk_maintenance_active(other)
+        other.pod.backend = cfg.pod.backend
+        other.pod.container_name += "x"
+        assert not D.disk_maintenance_active(other)
+    assert not marker.exists()
+
+
+def test_disk_maintenance_probe_oserror_is_inactive_and_logs_once(monkeypatch, caplog) -> None:
+    from errno import EIO
+
+    cfg = Config()
+    marker = D._disk_maintenance_path(cfg)
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.touch()
+
+    def broken_probe(*_args):
+        raise OSError(EIO, "I/O failure")
+
+    monkeypatch.setattr(D.fcntl, "flock", broken_probe)
+    monkeypatch.setattr(D, "_warned_maintenance_probe", False)
+    assert not D.disk_maintenance_active(cfg)
+    assert not D.disk_maintenance_active(cfg)
+    assert caplog.text.count("Could not check disk maintenance lease:") == 1
+
+
 def test_compact_guest_disk_rejects_a_second_operation(monkeypatch) -> None:
     cfg = Config()
     monkeypatch.setattr(

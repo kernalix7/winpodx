@@ -1052,5 +1052,7 @@
   "Local Windows ISO": "ISO Windows locale",
   "Replacement ISO selection is unavailable on reinstall.": "Le choix d'une ISO de remplacement est indisponible lors de la réinstallation.",
   "Leave blank to download Windows.": "Laisser vide pour télécharger Windows.",
-  "The desktop session is already running, but its window could not be activated. Switch to the existing FreeRDP window.": "La session de bureau est déjà en cours d'exécution, mais sa fenêtre n'a pas pu être activée. Basculez vers la fenêtre FreeRDP existante."
+  "The desktop session is already running, but its window could not be activated. Switch to the existing FreeRDP window.": "La session de bureau est déjà en cours d'exécution, mais sa fenêtre n'a pas pu être activée. Basculez vers la fenêtre FreeRDP existante.",
+  "Another disk maintenance or idle action is in progress.": "Une autre opération de maintenance du disque ou de gestion de l’inactivité est en cours.",
+  "Could not coordinate disk maintenance: {error}": "Impossible de coordonner la maintenance du disque : {error}"
 }

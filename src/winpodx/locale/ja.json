@@ -1052,5 +1052,7 @@
   "Local Windows ISO": "ローカル Windows ISO",
   "Replacement ISO selection is unavailable on reinstall.": "再インストール時は代替 ISO を選択できません。",
   "Leave blank to download Windows.": "空欄のままにすると Windows をダウンロードします。",
-  "The desktop session is already running, but its window could not be activated. Switch to the existing FreeRDP window.": "デスクトップセッションは既に実行中ですが、そのウィンドウをアクティブにできませんでした。既存の FreeRDP ウィンドウに切り替えてください。"
+  "The desktop session is already running, but its window could not be activated. Switch to the existing FreeRDP window.": "デスクトップセッションは既に実行中ですが、そのウィンドウをアクティブにできませんでした。既存の FreeRDP ウィンドウに切り替えてください。",
+  "Another disk maintenance or idle action is in progress.": "別のディスクメンテナンスまたはアイドル時の処理が実行中です。",
+  "Could not coordinate disk maintenance: {error}": "ディスクメンテナンスを調整できませんでした: {error}"
 }
