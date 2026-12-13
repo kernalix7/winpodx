@@ -148,14 +148,24 @@ container engine; the engine needs its local dockur image; and Windows
 needs a writable VM disk. A desktop shortcut cannot supply any of these.
 
 For offline use, prefer a normal Linux installation on a writable external
-drive. If you use a live environment instead, configure persistent storage
-for the engine's image store, the WinPodX config and data, and the VM disk.
-Use a Linux filesystem supported by the backend, with sufficient free
-space, and keep it mounted at the same path between boots. While online,
-install the host dependencies, finish Windows setup, and install and test
-your Windows apps. If the Linux host itself runs under Hyper-V, confirm
-nested virtualization exposes `/dev/kvm` to that Linux host; a bare-metal
-live boot needs virtualization enabled in firmware instead.
+drive. For a live environment, use a persistent system overlay or a live image
+with the host tools and WinPodX launcher preinstalled. Persisting only XDG
+directories is not enough: keep the container engine, FreeRDP and other system
+packages, WinPodX and its launcher (the script installer uses
+`~/.local/bin/winpodx-app` and `~/.local/bin/winpodx`), and the desktop entries.
+Also persist the engine's image store, WinPodX config and data, and the VM disk.
+Use a Linux filesystem supported by the backend, with enough free space, and
+mount it at the same path between boots.
+
+Keep VM storage outside the `/media` and `/run/media` trees that FreeRDP can
+share with Windows by default. If storage must be there, set
+`rdp.media_drive_enabled = false` before connecting so the guest cannot
+access the VM image through `\\tsclient\media`.
+
+While online, finish Windows setup and install and test your Windows apps.
+If Linux itself runs under Hyper-V, confirm nested virtualization exposes
+`/dev/kvm` to Linux. A bare-metal live boot needs virtualization enabled
+in firmware instead.
 
 Reboot that same environment with the Internet disconnected and run
 `winpodx doctor --quick`, then `winpodx pod start --wait` before testing the
