@@ -335,7 +335,7 @@ The pinned x86_64 base image already defaults to [one virtual CPU socket](https:
 
 ### Changing the profile on an existing pod
 
-Run `winpodx config set pod.tuning_profile performance` (or choose another profile), then `winpodx pod recreate` to regenerate the managed pod's compose file. `winpodx pod start --tuning performance` does not change `winpodx.toml` or update an existing `compose.yaml`. If no compose file exists, the flag affects the generated file, which remains on disk after the run.
+Run `winpodx config set pod.tuning_profile performance` (or choose another profile). This regenerates the managed pod's compose file and recreates a running pod right away (Windows disk preserved); a stopped pod picks up the new file on its next start. `winpodx pod start --tuning performance` does not change `winpodx.toml` or update an existing `compose.yaml`. If no compose file exists, the flag affects the generated file, which remains on disk after the run.
 
 ### Items that require host-side setup (not auto-applied)
 

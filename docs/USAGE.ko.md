@@ -337,7 +337,7 @@ cores / RAM / `win_version` 만 바꾸려고 `winpodx setup` 재실행은 안전
 
 ### 기존 pod의 프로파일 변경
 
-`winpodx config set pod.tuning_profile performance`로 원하는 프로파일을 저장한 뒤 `winpodx pod recreate`로 관리형 pod의 compose 파일을 다시 생성하세요. `winpodx pod start --tuning performance`는 `winpodx.toml`이나 기존 `compose.yaml`을 바꾸지 않습니다. compose 파일이 없을 때만 새 파일 생성에 이 옵션이 반영되며, 생성한 파일은 실행이 끝난 뒤에도 남습니다.
+`winpodx config set pod.tuning_profile performance`로 원하는 프로파일을 저장하세요. 이 명령이 관리형 pod의 compose 파일을 다시 생성하고, pod가 실행 중이면 바로 다시 만듭니다(Windows 디스크 유지). 중지된 pod는 다음 시작 때 새 파일을 사용합니다. `winpodx pod start --tuning performance`는 `winpodx.toml`이나 기존 `compose.yaml`을 바꾸지 않습니다. compose 파일이 없을 때만 새 파일 생성에 이 옵션이 반영되며, 생성한 파일은 실행이 끝난 뒤에도 남습니다.
 
 ### 호스트 사전 설정 필요 항목 (자동 적용 안 됨)
 
