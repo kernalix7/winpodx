@@ -2,6 +2,8 @@
   "Bare-metal compatibility": "Compatibilité bare-metal",
   "Hide the KVM/QEMU hypervisor so GPU passthrough (Nvidia code 43) and apps that refuse to run in a VM work. Not an anti-cheat bypass.": "Masque l'hyperviseur KVM/QEMU pour que le passthrough GPU (code 43 Nvidia) et les applis qui refusent de tourner dans une VM fonctionnent. Pas un contournement d'anti-triche.",
   "KVM device check failed: {error}. Check the KVM device or passthrough.": "Échec de la vérification du périphérique KVM : {error}. Vérifiez le périphérique KVM ou sa transmission directe.",
+  "/dev/kvm API usable": "API /dev/kvm utilisable",
+  "The device responds to KVM API requests.": "Le périphérique répond aux requêtes de l’API KVM.",
   "Unsupported KVM API version: {version}": "Version de l’API KVM non prise en charge : {version}",
   "\n  Could not start pod: {error}": "\n  Impossible de démarrer le pod : {error}",
   "\n  Discovery failed: {error}": "\n  Échec de la découverte : {error}",

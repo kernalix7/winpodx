@@ -410,6 +410,18 @@ def test_unusable_kvm_device_is_not_fixable_by_joining_the_kvm_group() -> None:
     assert not issue.fixable
 
 
+@pytest.mark.parametrize("flag", ["--status", "--apply"])
+def test_host_cli_fails_when_kvm_cannot_be_fixed(flag, monkeypatch, capsys) -> None:
+    import winpodx.setup_wizard.__main__ as setup
+
+    host = HostState(False, True, True, False, True, True, True, dev_kvm_error="not KVM")
+    monkeypatch.setattr(setup, "detect_host_state", lambda: host)
+    with patch.object(setup, "apply_via_pkexec") as apply:
+        assert setup.main([flag]) == 1
+    apply.assert_not_called()
+    assert "/dev/kvm API usable  (not KVM)" in capsys.readouterr().out
+
+
 def test_preflight_readable_kvm_and_docker_need_no_kvm_group_or_subids() -> None:
     from winpodx.setup_wizard.host_state import PreflightFacts, assess_preflight
     from winpodx.utils.deps import DepCheck

@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import sys
 
+from winpodx.core.i18n import tr
 from winpodx.setup_wizard.host_state import detect_host_state
 from winpodx.setup_wizard.pkexec import (
     PkexecAuthDenied,
@@ -35,7 +36,7 @@ def _print_status(state) -> None:  # type: ignore[no-untyped-def]
         print(f"  {mark}  {label}" + (f"  ({note})" if note else ""))
 
     line("/dev/kvm present", state.dev_kvm_present, "host kernel exposes KVM")
-    line("/dev/kvm API usable", state.dev_kvm_readable, state.dev_kvm_error)
+    line(tr("/dev/kvm API usable"), state.dev_kvm_readable, state.dev_kvm_error)
     line("kvm group exists", state.kvm_group_exists)
     line("you are in kvm group", state.in_kvm_group, "log out + back in after fix")
     line("subuid entry for you", state.subuid_configured, "rootless podman uid mapping")
@@ -87,11 +88,8 @@ def main(argv: list[str] | None = None) -> int:
     state = detect_host_state()
     _print_status(state)
 
-    if args.status:
+    if args.status or not state.missing_fixable:
         return 0 if state.is_complete else 1
-
-    if not state.missing_fixable:
-        return 0
 
     if not args.apply:
         if not _confirm("\nApply the above via pkexec?"):
