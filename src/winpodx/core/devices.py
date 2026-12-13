@@ -30,6 +30,8 @@ import shlex
 import subprocess
 from dataclasses import dataclass, field
 
+from winpodx.core.i18n import tr
+
 log = logging.getLogger(__name__)
 
 # Mirrors core/config.py's validators — kept in sync, not imported, to avoid a
@@ -432,9 +434,9 @@ def classify_safety(dev: HostDevice) -> Safety:
     """Classify a host device's passthrough risk.
 
     USB is low-risk (hot-pluggable, the host keeps its other devices). PCI
-    VFIO is high-risk: binding a device to ``vfio-pci`` unbinds it from its
-    host driver, and the whole IOMMU group moves together — so a GPU, the
-    boot-disk controller, or the active NIC can take the host down. Risky PCI
+    VFIO is high-risk: other devices in the same IOMMU group may need to
+    be detached from host drivers too. Detaching a GPU, boot-disk controller,
+    or active NIC can take the host down. Risky PCI
     is flagged ``safe=False`` so the CLI/GUI gate it behind an explicit force.
     """
     if dev.dtype == "usb":
@@ -455,7 +457,10 @@ def classify_safety(dev: HostDevice) -> Safety:
         )
     if dev.iommu_group is not None:
         reasons.append(
-            f"IOMMU group {dev.iommu_group}: every device in the group is passed through together"
+            tr(
+                "IOMMU group {group}: other devices in this group may also need to be detached "
+                "from their host drivers. Only explicitly assigned devices are added to Windows."
+            ).format(group=dev.iommu_group)
         )
     # All PCI passthrough is treated as needing confirmation.
     return Safety(False, reasons)

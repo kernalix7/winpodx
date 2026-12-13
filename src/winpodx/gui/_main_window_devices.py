@@ -6,8 +6,8 @@ devices not yet assigned, the right column lists those passed through to the
 guest. "Attach ->" moves a device to the guest; "<- Detach" releases it.
 
 Safety: USB is low-risk and (when the guest is running with QMP) hot-plugs
-live. PCI passthrough binds the device to vfio-pci, unbinding it from its host
-driver and pulling its whole IOMMU group — so a risky PCI attach pops a
+live. PCI requires host-side VFIO preparation and can affect other devices
+in the same IOMMU group, so a risky PCI attach pops a
 confirmation dialog listing the reasons (the GUI equivalent of the CLI's
 ``--force``) and always needs a guest restart to take effect.
 
