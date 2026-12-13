@@ -323,9 +323,10 @@ fi
 
 # --- Detect distro & package manager ---
 detect_distro() {
+    local os_release=${1:-/etc/os-release}
     local ID=unknown ID_LIKE=
-    if [ -f /etc/os-release ]; then
-        . /etc/os-release
+    if [ -f "$os_release" ]; then
+        . "$os_release"
     fi
     printf '%s %s\n' "$ID" "$ID_LIKE"
 }

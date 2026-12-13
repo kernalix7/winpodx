@@ -51,33 +51,39 @@ def test_upgrade_reuses_only_the_compatible_patched_client(tmp_path, valid):
 
 
 @pytest.mark.parametrize(
-    ("distro", "distro_like", "required_packages"),
+    ("os_release_text", "required_packages"),
     [
-        ("cachyos", "arch", {"base-devel", "sdl3", "sdl3_ttf"}),
-        ("zorin", "ubuntu debian", {"build-essential", "libsdl3-dev", "libsdl3-ttf-dev"}),
-        ("opensuse-tumbleweed", "suse", {"SDL3-devel", "SDL3_ttf-devel", "ffmpeg-devel"}),
-        ("unknown", "rhel", set()),
+        ("ID=cachyos\nID_LIKE=arch\n", {"base-devel", "sdl3", "sdl3_ttf"}),
+        (
+            'ID=zorin\nID_LIKE="ubuntu debian"\n',
+            {"build-essential", "libsdl3-dev", "libsdl3-ttf-dev"},
+        ),
+        (
+            "ID=opensuse-tumbleweed\nID_LIKE=suse\n",
+            {"SDL3-devel", "SDL3_ttf-devel", "ffmpeg-devel"},
+        ),
+        ("ID=unknown\nID_LIKE=rhel\n", set()),
+        ("ID=arch\n", {"base-devel", "sdl3", "sdl3_ttf"}),
     ],
 )
 def test_managed_sdl_installs_distro_family_build_dependencies(
-    tmp_path, distro, distro_like, required_packages
+    tmp_path, os_release_text, required_packages
 ):
     installer = (_RECIPE.parents[1] / "install.sh").read_text()
-    functions = [
-        installer.split(f"\n{name}() {{", 1)[1].split("\n}", 1)[0]
-        for name in ("freerdp_package_family", "prepare_managed_sdl")
-    ]
     definitions = "\n".join(
-        f"{name}() {{{body}\n}}"
-        for name, body in zip(("freerdp_package_family", "prepare_managed_sdl"), functions)
+        f"\n{name}() {{" + installer.split(f"\n{name}() {{", 1)[1].split("\n}", 1)[0] + "\n}"
+        for name in ("detect_distro", "freerdp_package_family", "prepare_managed_sdl")
     )
+    os_release = tmp_path / "os-release"
+    os_release.write_text(os_release_text)
     recipe = tmp_path / "packaging" / "freerdp" / "build.sh"
     recipe.parent.mkdir(parents=True)
     recipe.touch()
     harness = f"""
         set -eu
-        DISTRO=$1 DISTRO_LIKE=$2 WORK_DIR=$3
-        WORK_VENV_DIR=$3/staged VENV_DIR=$3/old WINPODX_SKIP_DEPS= INTERACTIVE=false
+        unset ID ID_LIKE
+        WORK_DIR=$2
+        WORK_VENV_DIR=$2/staged VENV_DIR=$2/old WINPODX_SKIP_DEPS= INTERACTIVE=false
         wants_sdl_rail() {{ return 0; }}
         bash() {{ return 1; }}
         command() {{ return 1; }}
@@ -85,10 +91,11 @@ def test_managed_sdl_installs_distro_family_build_dependencies(
         warn() {{ :; }}
         install_named_pkg() {{ printf '%s\\n' "$@"; }}
         {definitions}
+        read -r DISTRO DISTRO_LIKE < <(detect_distro "$1")
         prepare_managed_sdl
     """
     result = subprocess.run(
-        ["bash", "-c", harness, "installer-test", distro, distro_like, str(tmp_path)],
+        ["bash", "-c", harness, "installer-test", str(os_release), str(tmp_path)],
         capture_output=True,
         text=True,
         timeout=10,
