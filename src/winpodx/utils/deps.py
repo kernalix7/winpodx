@@ -20,6 +20,8 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
+from winpodx.core.i18n import tr
+
 
 @dataclass
 class DepCheck:
@@ -117,13 +119,15 @@ def check_backend_daemon(cmd: str, *, timeout: float = 8.0) -> tuple[bool, str]:
         if cmd == "podman":
             return (
                 False,
-                f"podman runtime did not respond in {int(timeout)}s — run `podman ps -a`",
+                tr("podman runtime did not respond in {timeout}s — run `podman ps -a`").format(
+                    timeout=int(timeout)
+                ),
             )
         return (False, f"{cmd} found but its daemon did not respond in {int(timeout)}s")
     if result.returncode == 0:
         return (True, "")
     if cmd == "podman":
-        return (False, "podman CLI found but its runtime is unreachable — run `podman ps -a`")
+        return (False, tr("podman CLI found but its runtime is unreachable — run `podman ps -a`"))
     low = (result.stderr or result.stdout or "").lower()
     hint = f"{cmd} CLI found but its daemon is unreachable"
     if "podman.sock" in low or "/podman/" in low:

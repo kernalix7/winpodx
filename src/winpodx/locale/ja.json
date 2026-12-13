@@ -984,6 +984,8 @@
   "This cannot be undone.": "この操作は元に戻せません。",
   "You can skip and set up later from Tools.": "スキップして、後でツールからセットアップできます。",
   "Host checks": "ホストの確認",
+  "podman runtime did not respond in {timeout}s — run `podman ps -a`": "Podman ランタイムが {timeout} 秒以内に応答しませんでした — `podman ps -a` を実行してください",
+  "podman CLI found but its runtime is unreachable — run `podman ps -a`": "Podman CLI は見つかりましたが、ランタイムに接続できません — `podman ps -a` を実行してください",
   "pkexec is not installed. Install polkit and try again.": "pkexec がありません。polkit をインストールして再試行してください。",
   "Authentication was cancelled.": "認証がキャンセルされました。",
   "The elevated fix script failed.": "昇格した修正スクリプトが失敗しました。",

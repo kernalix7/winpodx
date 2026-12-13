@@ -217,12 +217,14 @@ def test_check_backend_daemon_podman_runtime_timeout(monkeypatch):
     import subprocess
 
     import winpodx.utils.deps as D
+    from winpodx.core import i18n
 
     monkeypatch.setattr(D.shutil, "which", lambda c: "/usr/bin/" + c)
+    monkeypatch.setattr(i18n, "_catalog", i18n._load_catalog("ko"))
     with patch("subprocess.run", side_effect=subprocess.TimeoutExpired("podman", 8)):
         ok, hint = D.check_backend_daemon("podman")
     assert not ok
-    assert "8s" in hint
+    assert "8초" in hint
 
 
 def test_check_backend_daemon_podman_socket_hint(monkeypatch):
