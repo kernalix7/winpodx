@@ -31,17 +31,22 @@ All guest-side work goes through ``windows_exec.run_in_windows`` (agent
 
 from __future__ import annotations
 
+import fcntl
 import json
 import logging
+import os
 import re
 import shutil
 import time
 from base64 import b64encode
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
 from winpodx.core.config import Config
+from winpodx.utils.paths import runtime_dir
 
 log = logging.getLogger(__name__)
 
@@ -351,6 +356,54 @@ def get_guest_resources(cfg: Config, *, timeout: int = 6) -> GuestResources | No
     return GuestResources(disk=disk, ram_used_bytes=ram_used, ram_total_bytes=ram_total_out)
 
 
+def _disk_maintenance_path(cfg: Config) -> Path:
+    return runtime_dir() / f"disk-maintenance-{cfg.pod.backend}-{cfg.pod.container_name}.lock"
+
+
+def disk_maintenance_active(cfg: Config) -> bool:
+    """Check the lease, not the pathname: a crash can leave an unlocked file."""
+    try:
+        with _disk_maintenance_path(cfg).open("rb") as marker:
+            fcntl.flock(marker, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except FileNotFoundError:
+        return False
+    except BlockingIOError:
+        return True
+    except OSError as exc:
+        log.warning("Could not check disk maintenance lease: %s", exc)
+        return True
+    return False
+
+
+@contextmanager
+def disk_maintenance_lock(cfg: Config) -> Iterator[bool]:
+    """Exclude compaction and idle actions for this pod without waiting."""
+    path = _disk_maintenance_path(cfg)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    while True:
+        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                yield False
+                return
+            # A previous holder removes its marker before closing the fd.
+            # A contender which opened that old inode must try the new path.
+            try:
+                if not os.path.samestat(os.fstat(fd), path.stat()):
+                    continue
+            except FileNotFoundError:
+                continue
+            try:
+                yield True
+            finally:
+                path.unlink(missing_ok=True)
+            return
+        finally:
+            os.close(fd)
+
+
 def compact_guest_disk(cfg: Config, *, timeout: int = 900) -> None:
     """Reissue discards for unused space on C: without changing disk capacity."""
     from winpodx.core.i18n import tr
@@ -380,6 +433,16 @@ $tmp = "$path.tmp"
     )
     encoded = b64encode(worker.encode("utf-16-le")).decode("ascii")
     start = rf"""
+$cutoff = [DateTime]::UtcNow.AddDays(-1)
+Get-ChildItem -LiteralPath $env:LOCALAPPDATA -Filter 'winpodx-trim-*.json*' `
+    -File -ErrorAction SilentlyContinue |
+    Where-Object {{
+        $_.LastWriteTimeUtc -lt $cutoff -and
+            $_.Name -match '^winpodx-trim-[0-9a-f]{{32}}\.json(?:\.tmp)?$'
+    }} |
+    Select-Object -First 32 |
+    ForEach-Object {{ Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }}
+
 try {{
     $start = New-Object Diagnostics.ProcessStartInfo
     $start.FileName = Join-Path $PSHOME 'powershell.exe'
@@ -404,7 +467,9 @@ if ([IO.File]::Exists($path)) {
 """
     )
     try:
-        with agent_only():
+        with disk_maintenance_lock(cfg) as acquired, agent_only():
+            if not acquired:
+                raise DiskError(tr("Another disk maintenance or idle action is in progress."))
             result = run_via_transport(cfg, start, description="compact-disk-start")
             if not result.ok:
                 raise WindowsExecError(result.stderr.strip() or f"exit {result.rc}")
@@ -421,6 +486,10 @@ if ([IO.File]::Exists($path)) {
                         tr("Windows ReTrim failed: {error}").format(error=status["error"])
                     )
                 time.sleep(5)
+    except OSError as exc:
+        raise DiskError(
+            tr("Could not coordinate disk maintenance: {error}").format(error=exc)
+        ) from exc
     except WindowsExecError as exc:
         raise DiskError(
             tr("Could not run disk compaction in Windows: {error}").format(error=exc)

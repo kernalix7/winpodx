@@ -534,6 +534,48 @@ def test_idle_monitor_active_session_resets_idle_timer(monkeypatch):
     assert actions == []
 
 
+def test_idle_monitor_skips_idle_actions_and_autogrow_during_disk_maintenance(monkeypatch):
+    from winpodx.core.disk import disk_maintenance_lock
+
+    cfg = Config()
+    cfg.pod.idle_timeout = 1
+    cfg.pod.disk_autogrow = True
+    monkeypatch.setattr(daemon, "list_active_sessions", lambda: [])
+    monkeypatch.setattr(daemon, "is_pod_paused", lambda _: False)
+    monkeypatch.setattr(
+        "winpodx.core.disk.maybe_autogrow",
+        lambda _: pytest.fail("auto-grow must not run during disk maintenance"),
+    )
+    monkeypatch.setattr(
+        daemon, "_apply_idle_action", lambda _: pytest.fail("disk maintenance is not idle")
+    )
+    stop = _ScriptedStopEvent(iterations=3)
+    with disk_maintenance_lock(cfg) as acquired:
+        assert acquired
+        daemon.run_idle_monitor(cfg, stop)
+    assert stop.waits == [30, 30, 30]
+
+
+def test_idle_monitor_ignores_an_unlocked_disk_maintenance_marker(monkeypatch):
+    from winpodx.core.disk import _disk_maintenance_path
+
+    cfg = Config()
+    cfg.pod.idle_timeout = 1
+    cfg.pod.disk_autogrow = False
+    marker = _disk_maintenance_path(cfg)
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.touch()
+    actions: list[str] = []
+    monkeypatch.setattr(daemon, "list_active_sessions", lambda: [])
+    monkeypatch.setattr(daemon.time, "monotonic", MagicMock(side_effect=[10.0, 12.0]))
+    monkeypatch.setattr(daemon, "_apply_idle_action", lambda _: actions.append("suspend"))
+
+    daemon.run_idle_monitor(cfg, _ScriptedStopEvent(iterations=2))
+
+    assert actions == ["suspend"]
+    assert not marker.exists()
+
+
 def test_idle_monitor_disabled_returns_without_polling(monkeypatch):
     cfg = Config()
     cfg.pod.idle_timeout = 0

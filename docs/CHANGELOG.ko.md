@@ -15,6 +15,7 @@
 - 이동식 저장 장치에서 기존 VM을 오프라인으로 실행하는 데 필요한 영구 저장소, 컨테이너 이미지, KVM 조건을 문서화했습니다 (#664). @pnogaret2019-code 제보.
 - 관리 VM의 저장소, 설정 및 앱 연동 데이터를 중지 상태에서 백업하는 방법을 문서화했습니다. 스파스 이미지와 인증 정보 보관 방법도 포함합니다 (#759). @newyorkthink 제보.
 - `winpodx install compact-disk`를 추가했습니다. VM 디스크 용량을 바꾸지 않고 Windows ReTrim으로 사용하지 않는 호스트 저장 공간을 회수합니다 (#831). @codeart1st 제보.
+- `winpodx install compact-disk`를 추가했습니다. VM 디스크 용량을 바꾸지 않고 Windows ReTrim으로 사용하지 않는 호스트 저장 공간을 회수합니다. Windows 작업의 완료를 기다리는 동안 자동 일시 정지·종료·디스크 확장을 막고, 매 실행마다 오래된 결과 파일을 일정 개수까지 정리합니다 (#831). @codeart1st 제보.
 
 ### Changed
 

@@ -15,6 +15,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 - Document the persistent storage, container image, and KVM requirements for running an existing VM offline from removable media (#664). Thanks @pnogaret2019-code.
 - Document cold backups of managed VM storage, configuration, and app integration data, including sparse images and credential handling (#759). Thanks @newyorkthink.
 - Add `winpodx install compact-disk` to reclaim unused host storage with Windows ReTrim without changing the VM's disk capacity (#831). Thanks @codeart1st.
+- Add `winpodx install compact-disk` to reclaim unused host storage with Windows ReTrim without changing the VM's disk capacity. Compaction blocks unattended pause, stop, and disk auto-grow while it waits for Windows, and each run clears a bounded batch of stale results (#831). Thanks @codeart1st.
 
 ### Changed
 
