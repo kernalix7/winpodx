@@ -155,11 +155,15 @@ def _winpodx_exe() -> str:
     return "winpodx"
 
 
-def _winpodx_exec_token() -> str:
-    """Encode the executable as one freedesktop Exec argument."""
-    program = _winpodx_exe().replace("%", "%%")
+def _winpodx_exec_prefix() -> str:
+    """Encode the command prefix for launching WinPodX from a desktop entry."""
+    program = _winpodx_exe()
+    # GIO checks the executable exists before expanding field codes. Make the
+    # percent-bearing path an argument to a fixed script, never shell source.
+    prefix = r'/bin/sh -c "exec \\"\\$@\\"" winpodx ' if "%" in program else ""
+    program = program.replace("%", "%%")
     if not any(char in program for char in " \t\n\r\"'\\><~|&;$*?#()`"):
-        return program
+        return prefix + program
     # Desktop-entry string escapes are decoded before Exec argument quoting.
     program = (
         program.replace("\\", r"\\\\")
@@ -170,7 +174,7 @@ def _winpodx_exec_token() -> str:
         .replace("\n", r"\n")
         .replace("\r", r"\r")
     )
-    return f'"{program}"'
+    return f'{prefix}"{program}"'
 
 
 def _is_executable_file(path: Path) -> bool:
@@ -238,7 +242,7 @@ def install_desktop_entry(app: AppInfo) -> Path:
     ]
 
     content = DESKTOP_TEMPLATE.format(
-        winpodx_exe=_winpodx_exec_token(),
+        winpodx_exe=_winpodx_exec_prefix(),
         full_name=full_name,
         name=app.name,
         comment=comment,
@@ -283,7 +287,7 @@ def install_desktop_shortcut() -> Path:
     dest_dir.mkdir(parents=True, exist_ok=True)
 
     content = _DESKTOP_SHORTCUT_TEMPLATE.format(
-        winpodx_exe=_winpodx_exec_token(),
+        winpodx_exe=_winpodx_exec_prefix(),
         categories=f"{category_for_folder('')};",
     )
 

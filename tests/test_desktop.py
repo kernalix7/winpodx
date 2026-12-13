@@ -1055,25 +1055,43 @@ def test_winpodx_exe_prefers_appimage_over_ephemeral_mount(tmp_path, monkeypatch
 
 
 @pytest.mark.parametrize(
-    ("filename", "encoded"),
+    ("filename", "encoded", "prefix"),
     [
-        ("WinPodX Desktop.AppImage", "WinPodX Desktop.AppImage"),
-        ('WinPodX "$`\\ 100%.AppImage', r'WinPodX \\"\\$\\`\\\\ 100%%.AppImage'),
+        ("WinPodX Desktop.AppImage", "WinPodX Desktop.AppImage", ""),
+        ('WinPodX "$`\\.AppImage', r'WinPodX \\"\\$\\`\\\\.AppImage', ""),
+        (
+            "WinPodX 100%.AppImage",
+            "WinPodX 100%%.AppImage",
+            r'/bin/sh -c "exec \\"\\$@\\"" winpodx ',
+        ),
     ],
 )
-def test_launcher_exec_quotes_appimage_path(tmp_path, monkeypatch, filename, encoded):
+def test_launcher_exec_quotes_appimage_path(tmp_path, monkeypatch, filename, encoded, prefix):
     appimage = _make_exe(tmp_path / filename)
     monkeypatch.setenv("APPIMAGE", str(appimage))
     app = AppInfo(name="notepad", full_name="Notepad", executable="C:\\notepad.exe")
 
     entry = configparser.ConfigParser(interpolation=None)
     entry.read(install_desktop_entry(app), encoding="utf-8")
-    token = f'"{tmp_path / encoded}"'
+    token = f'{prefix}"{tmp_path / encoded}"'
     assert entry["Desktop Entry"]["Exec"] == f"{token} app run notepad %u"
     assert entry["Desktop Action WindowsDesktop"]["Exec"] == f"{token} app run desktop"
 
     entry.read(entry_mod.install_desktop_shortcut(), encoding="utf-8")
     assert entry["Desktop Entry"]["Exec"] == f"{token} app run desktop"
+
+
+def test_gio_loads_launchers_with_percent_in_appimage_path(tmp_path, monkeypatch):
+    gio = pytest.importorskip("gi.repository.Gio")
+    appimage = _make_exe(tmp_path / "WinPodX 100%.AppImage")
+    monkeypatch.setenv("APPIMAGE", str(appimage))
+    app = AppInfo(name="notepad", full_name="Notepad", executable="C:\\notepad.exe")
+
+    for path in (install_desktop_entry(app), entry_mod.install_desktop_shortcut()):
+        info = gio.DesktopAppInfo.new_from_filename(str(path))
+        assert info is not None
+        assert info.get_executable() == "/bin/sh"
+        assert f'"{tmp_path}/WinPodX 100%%.AppImage"' in info.get_commandline()
 
 
 def test_installed_entry_has_absolute_exec(tmp_path, monkeypatch):

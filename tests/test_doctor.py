@@ -551,7 +551,11 @@ class TestMissingDesktopEntryFixer:
 
     def test_detects_bare_exec_entry(self, tmp_path, monkeypatch):
         entries = {}
-        for name, program in (("alpha", "/home/u/.local/bin/winpodx"), ("beta", "winpodx")):
+        programs = (
+            ("alpha", '"/home/u/AppImages/WinPodX Desktop.AppImage"'),
+            ("beta", "winpodx"),
+        )
+        for name, program in programs:
             f = tmp_path / f"winpodx-{name}.desktop"
             f.write_text(f"[Desktop Entry]\nExec={program} app run {name} %u\n")
             entries[name] = f
@@ -602,6 +606,18 @@ class TestMissingDesktopEntryFixer:
         monkeypatch.setattr("winpodx.desktop.entry._winpodx_exe", lambda: "/usr/bin/winpodx")
 
         assert doctor._desktop_shortcut_missing() is True
+
+    def test_shortcut_with_quoted_absolute_exec_needs_no_repair(self, tmp_path, monkeypatch):
+        from winpodx.desktop.entry import DESKTOP_SHORTCUT_STEM
+
+        path = tmp_path / f"{DESKTOP_SHORTCUT_STEM}.desktop"
+        program = "/home/u/WinPodX Desktop.AppImage"
+        path.write_text(f'[Desktop Entry]\nExec="{program}" app run desktop\n')
+        monkeypatch.setattr("winpodx.utils.paths.applications_dir", lambda: tmp_path)
+        monkeypatch.setattr("winpodx.desktop.entry._winpodx_exe", lambda: "/usr/bin/winpodx")
+
+        assert doctor._entry_exec_program(path) == program
+        assert doctor._desktop_shortcut_missing() is False
 
     def test_check_flags_shortcut_missing_alone(self, monkeypatch):
         # No apps missing, but the shortcut itself is gone -> still a warn.
