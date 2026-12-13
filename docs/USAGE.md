@@ -43,6 +43,12 @@ Run `winpodx app run desktop`. The manual backend lets FreeRDP negotiate the PC'
 
 WinPodX does not provision or control the PC. Enabling Remote Desktop alone does not set up individual RemoteApp windows, WinPodX app discovery, or reverse-open. On Windows client editions, an RDP connection can lock the local console.
 
+### Provisioning limits
+
+There is no supported `winpodx guest setup` command for an existing PC or VM. `winpodx provision`, `winpodx guest sync`, and `winpodx guest recover-oem` are not manual-backend installers. Do not run the bundled `config/oem/install.bat` on an existing machine: it is designed for the managed VM's first logon, changes machine-wide settings, and can restart Windows.
+
+For now, use the RDP desktop path above. WinPodX does not install the guest agent, register reverse-open or file associations, add Defender exclusions, or configure RemoteApp or multi-session support on that machine. Do not expose the managed VM's plain-HTTP agent port on a LAN or the internet as a workaround. For these integrations, use a WinPodX-managed Windows VM; support for provisioning an existing guest is tracked in [#431](https://github.com/kernalix7/winpodx/issues/431).
+
 ## CLI reference
 
 ```bash

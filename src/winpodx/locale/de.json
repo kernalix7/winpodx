@@ -353,7 +353,7 @@
   "Error: /oem/install.bat not found inside container. The host-side OEM mount itself is missing -- recreate the pod with 'winpodx pod recreate' before retrying.": "Fehler: /oem/install.bat nicht im Container gefunden. Der host-seitige OEM-Mount selbst fehlt -- erstellen Sie den Pod mit 'winpodx pod recreate' neu, bevor Sie es erneut versuchen.",
   "Error: container '{container}' not running. Start it first with 'winpodx pod start'.": "Fehler: Container '{container}' läuft nicht. Starten Sie ihn zuerst mit 'winpodx pod start'.",
   "Error: container exec timed out (10s).": "Fehler: Container-Exec Zeitüberschreitung (10s).",
-  "Error: recover-oem only supports podman/docker backends (current: {backend}). For the manual backend, copy /oem into the guest manually.": "Fehler: recover-oem unterstützt nur podman/docker-Backends (aktuell: {backend}). Für manual-Backends kopieren Sie /oem manuell in den Gast.",
+  "Error: recover-oem only supports podman/docker backends (current: {backend}). Do not run the managed VM's OEM installer on an existing Windows machine.": "Fehler: recover-oem unterstützt nur podman/docker-Backends (aktuell: {backend}). Führen Sie das OEM-Installationsprogramm der verwalteten VM nicht auf einem bestehenden Windows-Rechner aus.",
   "Error: tar failed (rc={rc}).": "Fehler: tar fehlgeschlagen (rc={rc}).",
   "Error: tar timed out (60s).": "Fehler: tar Zeitüberschreitung (60s).",
   "Error: {cmd} not found on PATH.": "Fehler: {cmd} nicht im PATH gefunden.",
