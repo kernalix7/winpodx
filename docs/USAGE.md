@@ -287,7 +287,7 @@ If you ran `winpodx setup` on an older release and can no longer log in:
 
 ## Performance tuning profile
 
-`pod.tuning_profile` defaults to `"auto"` and controls WinPodX's Windows-on-KVM tuning for a managed pod. The `[Tuning]` block printed by `winpodx setup` and `winpodx info`, or shown on the GUI Info page, reports detected capabilities and the resolved profile. It does not inspect the running QEMU process: a `yes` is not proof that a tuning is active in the guest.
+`pod.tuning_profile` defaults to `"auto"` and controls WinPodX's Windows-on-KVM tuning for a managed pod. Check the `[Tuning]` block in `winpodx setup` or `winpodx info`, or open **Settings → Performance Tuning → Detection summary (this host)** in the GUI. The summary reports detected capabilities and the resolved profile; it does not inspect the running QEMU process. A `yes` is not proof that a tuning is active in the guest.
 
 ```
 [Tuning]
@@ -331,14 +331,16 @@ Profiles:
 * **Hugepages** — backs the QEMU memory with 2 MB pages. Requires `vm.nr_hugepages` reserved on the host (WinPodX does not auto-reserve).
 * **CPU pinning, explicit hugepage backing, and `io_uring`** — the profile reports capabilities or recommendations for these settings, but WinPodX does not select them in `compose.yaml`. The base image makes its own disk I/O choices. WinPodX requests `BALLOONING=N` for every profile.
 
-### One-shot override
+The pinned x86_64 base image already defaults to [one virtual CPU socket](https://github.com/qemus/qemu/blob/v7.48/src/config.sh#L14) and uses an [IOThread for supported virtio block and SCSI devices](https://github.com/qemus/qemu/blob/v7.48/src/disk.sh#L697-L711) outside legacy Windows boot mode. These are base-image defaults, not effects of selecting `performance`.
 
-`winpodx pod start --tuning {auto,performance,safe,off,manual}` overrides `cfg.pod.tuning_profile` for the lifetime of that container run only. The user's persisted preference in `winpodx.toml` is left untouched. Useful for A/B testing — flip back and forth without `winpodx config set` round-trips.
+### Changing the profile on an existing pod
+
+Run `winpodx config set pod.tuning_profile performance` (or choose another profile), then `winpodx pod recreate` to regenerate the managed pod's compose file. `winpodx pod start --tuning performance` does not change `winpodx.toml` or update an existing `compose.yaml`. If no compose file exists, the flag affects the generated file, which remains on disk after the run.
 
 ### Items that require host-side setup (not auto-applied)
 
 * **Hugepages.** WinPodX detects reserved pages but does not reserve them or configure QEMU to use them. Reserving pages alone does not enable explicit hugepage backing for the pod.
-* **CPU pinning.** The `dedicated` flag reflects whether the host's idle CPU and available RAM were at least twice the VM allocation when probed. It is not a check of QEMU's CPU affinity. WinPodX does not change host scheduling.
+* **CPU pinning.** The `dedicated` flag checks whether the host has at least twice the configured vCPU count idle and twice the configured VM memory in total RAM (`MemTotal`), not currently available RAM. It does not check QEMU's CPU affinity. WinPodX does not change host scheduling.
 * **VFIO GPU passthrough.** Out of scope for the RDP-based WinPodX architecture. (Non-GPU USB / PCI device passthrough *is* supported — see "Host device passthrough" below.) If you need bare-metal GPU performance, run your own GPU-passthrough Windows VM (for example with libvirt / virt-manager) and point WinPodX at its RDP endpoint using the `manual` backend.
 
 ## Configuration

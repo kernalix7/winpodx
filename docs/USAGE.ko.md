@@ -289,7 +289,7 @@ cores / RAM / `win_version` 만 바꾸려고 `winpodx setup` 재실행은 안전
 
 ## 성능 튜닝 프로파일
 
-`pod.tuning_profile`의 기본값은 `"auto"`이며, 관리형 pod의 Windows-on-KVM 튜닝을 제어합니다. `winpodx setup`, `winpodx info` 또는 GUI 정보 페이지의 `[Tuning]`에는 감지한 호스트 기능과 선택한 프로파일이 표시됩니다. 실행 중인 QEMU를 검사하는 것이 아니므로 `yes`가 게스트에 실제로 적용됐다는 뜻은 아닙니다.
+`pod.tuning_profile`의 기본값은 `"auto"`이며, 관리형 pod의 Windows-on-KVM 튜닝을 제어합니다. `winpodx setup`이나 `winpodx info`의 `[Tuning]` 또는 GUI의 **설정 → 성능 튜닝 → 감지 요약 (이 호스트)**에서 확인할 수 있습니다. 요약은 감지한 호스트 기능과 선택한 프로파일을 표시할 뿐 실행 중인 QEMU를 검사하지 않습니다. 따라서 `yes`가 게스트에 실제로 적용됐다는 뜻은 아닙니다.
 
 ```
 [Tuning]
@@ -333,14 +333,16 @@ cores / RAM / `win_version` 만 바꾸려고 `winpodx setup` 재실행은 안전
 * **Hugepages** — QEMU 메모리를 2 MB 페이지로 backing. 호스트 `vm.nr_hugepages` 예약 필요 (WinPodX 자동 예약 없음).
 * **CPU 고정, 명시적 Hugepage 메모리, `io_uring`** — 프로파일에 감지 결과나 권장 여부가 표시되지만 WinPodX는 이 항목을 `compose.yaml`에서 선택하지 않습니다. 디스크 I/O는 기반 이미지가 자체적으로 선택하며, WinPodX는 모든 프로파일에서 `BALLOONING=N`을 요청합니다.
 
-### One-shot override
+고정된 x86_64 기반 이미지는 기본으로 [가상 CPU 소켓 하나](https://github.com/qemus/qemu/blob/v7.48/src/config.sh#L14)를 설정하며, Windows 레거시 부팅 모드가 아닐 때 지원되는 [virtio 블록 및 SCSI 장치에 IOThread](https://github.com/qemus/qemu/blob/v7.48/src/disk.sh#L697-L711)를 사용합니다. 이는 기반 이미지의 기본값이며 `performance`를 선택한 결과가 아닙니다.
 
-`winpodx pod start --tuning {auto,performance,safe,off,manual}`로 해당 실행에 사용할 `pod.tuning_profile`을 바꿀 수 있습니다. `winpodx.toml`에 저장한 설정은 그대로 유지됩니다.
+### 기존 pod의 프로파일 변경
+
+`winpodx config set pod.tuning_profile performance`로 원하는 프로파일을 저장한 뒤 `winpodx pod recreate`로 관리형 pod의 compose 파일을 다시 생성하세요. `winpodx pod start --tuning performance`는 `winpodx.toml`이나 기존 `compose.yaml`을 바꾸지 않습니다. compose 파일이 없을 때만 새 파일 생성에 이 옵션이 반영되며, 생성한 파일은 실행이 끝난 뒤에도 남습니다.
 
 ### 호스트 사전 설정 필요 항목 (자동 적용 안 됨)
 
 * **Hugepage.** WinPodX는 예약된 페이지를 감지하지만 페이지를 직접 예약하거나 QEMU가 이를 사용하도록 설정하지는 않습니다. 페이지만 예약해도 pod가 이를 명시적으로 사용하게 되는 것은 아닙니다.
-* **CPU 고정.** `dedicated`는 점검 당시 호스트의 유휴 CPU와 가용 RAM이 VM 할당량의 두 배 이상이었는지를 나타냅니다. QEMU가 특정 CPU에 고정됐는지 검사하는 항목이 아니며 WinPodX는 호스트 스케줄링을 변경하지 않습니다.
+* **CPU 고정.** `dedicated`는 호스트의 유휴 CPU 수가 설정한 vCPU 수의 두 배 이상이고, 전체 RAM(`MemTotal`)이 설정한 VM 메모리의 두 배 이상인지 확인합니다. 현재 가용 RAM이나 QEMU의 CPU 고정 여부를 검사하지 않으며 WinPodX는 호스트 스케줄링을 변경하지 않습니다.
 * **VFIO GPU passthrough.** RDP 기반 WinPodX 아키텍처에 scope 밖. (GPU 가 아닌 USB / PCI 장치 패스스루는 지원됨 — 아래 "호스트 장치 패스스루" 참고.) 베어메탈 GPU 성능 필요 시 직접 GPU 패스스루 Windows VM (예: libvirt / virt-manager) 을 띄우고 `manual` 백엔드로 그 RDP 엔드포인트에 WinPodX 를 연결.
 
 ## 설정
