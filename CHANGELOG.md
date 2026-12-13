@@ -36,6 +36,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 - Keep the existing Windows autologon secret in sync when rotating a matching local account's password, without enabling autologon or changing its count (#894). Thanks @danielabelski.
 - Do not leave a pending password rotation when the required agent is unavailable before the change is submitted and the agent-only policy forbids falling back to FreeRDP (#904). Thanks @mpierce4131.
 - Allow FreeRDP to negotiate the external Windows host's security policy in manual mode rather than forcing managed-guest TLS. Document connecting to an existing Windows PC and limiting folder sharing (#900). Thanks @unisons.
+- Repair the guest's single-user RDP restriction when it drifts independently of the configured session cap. Previously provisioning skipped the repair if the cap already matched, and opening a second RemoteApp could disconnect the first. The repair takes effect on the next TermService restart (#876). Thanks @adinechin.
 
 ## [0.12.1] - 2026-10-12
 

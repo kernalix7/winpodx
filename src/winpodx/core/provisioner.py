@@ -225,13 +225,11 @@ def ensure_ready(cfg: Config | None = None, timeout: int = 300) -> Config:
 
 
 def _apply_max_sessions(cfg: Config) -> None:
-    """Sync the guest's MaxInstanceCount with cfg.pod.max_sessions.
+    """Sync the guest's session cap and single-user session restriction.
 
-    Idempotent — if the registry already matches, the wrapper short-
-    circuits and skips the TermService restart so active sessions don't
-    drop. Runs via FreeRDP RemoteApp (see ``windows_exec.run_in_windows``)
-    because podman exec can't reach the Windows VM inside the dockur
-    Linux container.
+    Skip writes only when both registry values already match. Changes take
+    effect on the next TermService restart; never restart it here because
+    doing so can disconnect the transport carrying the repair.
     """
     if cfg.pod.backend not in ("podman", "docker"):
         return
@@ -261,16 +259,22 @@ def _apply_max_sessions(cfg: Config) -> None:
         f"$desired = {desired}\n"
         "$current = (Get-ItemProperty $pTcp -Name MaxInstanceCount "
         "-ErrorAction SilentlyContinue).MaxInstanceCount\n"
-        "if ($current -eq $desired) {\n"
+        "$single = (Get-ItemProperty $pTs -Name fSingleSessionPerUser "
+        "-ErrorAction SilentlyContinue).fSingleSessionPerUser\n"
+        "if ($current -eq $desired -and $single -eq 0) {\n"
         '    Write-Output "max_sessions already $desired"\n'
         "    return\n"
         "}\n"
-        "Set-ItemProperty -Path $pTcp -Name MaxInstanceCount "
+        "if ($current -ne $desired) {\n"
+        "    Set-ItemProperty -Path $pTcp -Name MaxInstanceCount "
         "-Value $desired -Type DWord -Force\n"
-        "Set-ItemProperty -Path $pTs  -Name fSingleSessionPerUser "
+        "}\n"
+        "if ($single -ne 0) {\n"
+        "    Set-ItemProperty -Path $pTs -Name fSingleSessionPerUser "
         "-Value 0 -Type DWord -Force\n"
-        'Write-Output "max_sessions: $current -> $desired '
-        '(takes effect on next TermService restart)"\n'
+        "}\n"
+        'Write-Output "max_sessions: $current -> $desired; '
+        'fSingleSessionPerUser: $single -> 0 (takes effect on next TermService restart)"\n'
     )
 
     from winpodx.core.windows_exec import WindowsExecError
