@@ -105,6 +105,7 @@ cat > "$MIME_ROOT/packages/winpodx-document-notepad.xml" <<EOF
   <mime-type type="text/x-shellscript"><icon name="$LINKED_ICON"/></mime-type><!-- 32x32 $PNG_DIGEST -->
 </mime-info>
 EOF
+cp -- "$MIME_ROOT/packages/winpodx-document-notepad.xml" "$SANDBOX/notepad.xml"
 cat > "$MIME_ROOT/packages/winpodx-document-legacy.xml" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- winpodx:document-icons:v1 -->
@@ -169,6 +170,10 @@ chmod +x "$SANDBOX/bin/update-mime-database"
 run_uninstall() {
     local result="$1"
     shift
+    local -a limit=()
+    if [[ -n "${UNINSTALL_TIMEOUT:-}" ]]; then
+        limit=(timeout "$UNINSTALL_TIMEOUT")
+    fi
     env -i \
         HOME="$SANDBOX" \
         PATH="$SANDBOX/bin:/usr/bin:/bin" \
@@ -180,7 +185,7 @@ run_uninstall() {
         WINPODX_CONTAINER_NAME="winpodx-windows-test" \
         WINPODX_STORAGE_PATH="$SANDBOX/.local/share/winpodx/storage" \
         MIME_UPDATER="$MIME_UPDATER" MIME_UPDATER_RESULT="$result" \
-        bash "$UNINSTALL_SH" --from-postrm --yes "$@"
+        "${limit[@]}" bash "$UNINSTALL_SH" --from-postrm --yes "$@"
 }
 
 echo "[smoke] running uninstall.sh against sandbox HOME"
@@ -288,6 +293,30 @@ if [[ -L "$PENDING" || ! -f "$PENDING" ]] ||
     FAIL=$((FAIL + 1))
 fi
 rm -f -- "$MIME_ROOT/packages/winpodx-document-legacy.xml"
+
+echo "[smoke] timing out on a held MIME lock and continuing uninstall"
+NOTEPAD_PACKAGE="$MIME_ROOT/packages/winpodx-document-notepad.xml"
+cp -- "$SANDBOX/notepad.xml" "$NOTEPAD_PACKAGE"
+printf 'document icon' > "$MIME_ICONS/$OWNED_ICON.png"
+mkdir -p "$SANDBOX/.local/share/winpodx"
+touch "$SANDBOX/.local/share/winpodx/timeout-cleanup"
+if ! (
+    flock -xn 9 &&
+        UNINSTALL_TIMEOUT=20s run_uninstall success 9>&- > "$SANDBOX/lock-timeout.log" 2>&1
+) 9<>"$MIME_ROOT/.winpodx-document.lock"; then
+    echo "[smoke] FAIL: uninstall did not finish while the MIME lock was held" >&2
+    FAIL=$((FAIL + 1))
+fi
+if ! grep -Fq "Skipping WinPodX document icon cleanup: timed out waiting" "$SANDBOX/lock-timeout.log" ||
+   ! cmp -s "$SANDBOX/notepad.xml" "$NOTEPAD_PACKAGE" ||
+   ! cmp -s "$MIME_ICONS/$OWNED_ICON.png" <(printf 'document icon') ||
+   [[ -L "$PENDING" || ! -f "$PENDING" ]] ||
+   ! cmp -s "$SANDBOX/rebuild-attempts" <(printf 'failure\n'); then
+    echo "[smoke] FAIL: lock timeout changed the document icons or was not reported" >&2
+    FAIL=$((FAIL + 1))
+fi
+assert_gone "$SANDBOX/.local/share/winpodx/timeout-cleanup"
+rm -f -- "$NOTEPAD_PACKAGE" "$MIME_ICONS/$OWNED_ICON.png"
 
 echo "[smoke] retrying the pending MIME rebuild without owned XML"
 run_uninstall success > "$SANDBOX/retry.log" 2>&1

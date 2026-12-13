@@ -522,9 +522,19 @@ remove_document_icons() {
     if ! command -v flock >/dev/null 2>&1 ||
         ! ensure_document_state_file "$lock" ||
         ! exec {lock_fd}<>"$lock" ||
-        [[ -L "$lock" || ! "$lock" -ef "/proc/self/fd/$lock_fd" ]] ||
-        ! flock -x "$lock_fd"; then
-        log "Could not lock the user MIME database: $lock"
+        [[ -L "$lock" || ! "$lock" -ef "/proc/self/fd/$lock_fd" ]]; then
+        log "Skipping WinPodX document icon cleanup: could not open the user MIME database lock: $lock"
+        return 0
+    fi
+    # Package removal runs this synchronously for each user. Do not wait forever
+    # for another process to finish a refresh.
+    local lock_status=0
+    flock -x -w 10 -E 75 "$lock_fd" || lock_status=$?
+    if [[ "$lock_status" == 75 ]]; then
+        log "Skipping WinPodX document icon cleanup: timed out waiting for the user MIME database lock: $lock"
+        return 0
+    elif [[ "$lock_status" != 0 ]]; then
+        log "Skipping WinPodX document icon cleanup: could not acquire the user MIME database lock: $lock"
         return 0
     fi
     for package in "$mime_root/packages"/winpodx-document-*.xml; do
