@@ -52,6 +52,11 @@ Run on a real install. `winpodx doctor` after each step is a quick health gate.
 - [ ] `apply_fixes: N/N fixes OK` (currently 7) + `discovery: N apps` + `reverse_open: ok`.
 
 ### Apps / RDP / RAIL
+- [ ] After a guest boot, before opening any RAIL app, run `winpodx app run <win32-app> "<host-file>"` (#833).
+      Put the file in the configured home share and include a space, a comma, or a non-ASCII
+      character in its name. Verify the intended file and its contents open on the first
+      attempt without waiting at an error dialog or manually reopening the file. Repeat on
+      an upgraded guest after applying the Windows runtime fixes.
 - [ ] `winpodx app run desktop` — full desktop renders.
 - [ ] `winpodx app run <app>` — RAIL window appears (own window, taskbar entry), not the
       logon/lock screen, no `Invalid appWindow` corruption.
