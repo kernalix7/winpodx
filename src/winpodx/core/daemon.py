@@ -237,6 +237,8 @@ def run_idle_monitor(
     Runs in a loop; intended to be called from a background thread or tray app.
     Pass a threading.Event as stop_event to allow graceful shutdown.
     """
+    from winpodx.core.disk import disk_maintenance_active, disk_maintenance_lock, maybe_autogrow
+
     if stop_event is None:
         stop_event = threading.Event()
 
@@ -254,9 +256,7 @@ def run_idle_monitor(
     last_autogrow_check: float | None = None
 
     while not stop_event.is_set():
-        sessions = list_active_sessions()
-
-        if sessions:
+        if disk_maintenance_active(cfg) or list_active_sessions():
             idle_since = None  # Reset idle timer
         else:
             # Disk auto-grow runs only while idle so a grow (which recreates
@@ -271,9 +271,9 @@ def run_idle_monitor(
             ):
                 last_autogrow_check = time.monotonic()
                 try:
-                    from winpodx.core.disk import maybe_autogrow
-
-                    if maybe_autogrow(cfg):
+                    with disk_maintenance_lock(cfg) as acquired:
+                        grew = acquired and maybe_autogrow(cfg)
+                    if grew:
                         # Pod was recreated -- restart the idle timer so the
                         # freshly-grown pod isn't suspended immediately.
                         idle_since = None
@@ -286,7 +286,12 @@ def run_idle_monitor(
                 idle_since = time.monotonic()
                 log.debug("No active sessions, starting idle timer")
             elif time.monotonic() - idle_since >= idle_timeout:
-                _apply_idle_action(cfg)
+                try:
+                    with disk_maintenance_lock(cfg) as acquired:
+                        if acquired:
+                            _apply_idle_action(cfg)
+                except OSError as exc:
+                    log.warning("Could not coordinate idle action with disk maintenance: %s", exc)
                 idle_since = None  # Reset after the idle action
 
         stop_event.wait(30)  # Check every 30 seconds, interruptible

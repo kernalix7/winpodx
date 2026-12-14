@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Windows guest disk auto-grow + manual grow (#318).
+"""Windows guest disk usage, capacity growth, and host space reclamation.
 
 The Windows system volume sits on dockur's virtual disk, whose ceiling is
 ``cfg.pod.disk_size``. dockur grows the underlying image when ``disk_size``
@@ -31,16 +31,26 @@ All guest-side work goes through ``windows_exec.run_in_windows`` (agent
 
 from __future__ import annotations
 
+import fcntl
 import json
 import logging
+import os
 import re
 import shutil
+import time
+from base64 import b64encode
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import Path
+from uuid import uuid4
 
 from winpodx.core.config import Config
+from winpodx.utils.paths import runtime_dir
 
 log = logging.getLogger(__name__)
+_warned_maintenance_probe = False
 
 # dockur size shape: <integer><unit?> where unit is K/M/G/T (default bytes
 # per dockur, but winpodx always emits an explicit unit). Mirrors
@@ -56,7 +66,7 @@ _UNIT_BYTES = {
 
 
 class DiskError(Exception):
-    """Raised when a grow operation can't proceed (validation / lifecycle)."""
+    """Raised when a disk maintenance operation cannot complete."""
 
 
 @dataclass
@@ -346,6 +356,155 @@ def get_guest_resources(cfg: Config, *, timeout: int = 6) -> GuestResources | No
         ram_used = None
         ram_total_out = None
     return GuestResources(disk=disk, ram_used_bytes=ram_used, ram_total_bytes=ram_total_out)
+
+
+def _disk_maintenance_path(cfg: Config) -> Path:
+    identity = f"{cfg.pod.backend}\0{cfg.pod.container_name}".encode()
+    key = sha256(identity).hexdigest()[:24]
+    return runtime_dir() / f"disk-maintenance-{key}.lock"
+
+
+def disk_maintenance_active(cfg: Config) -> bool:
+    """Check the lease, not the pathname: a crash can leave an unlocked file."""
+    global _warned_maintenance_probe
+
+    try:
+        with _disk_maintenance_path(cfg).open("rb") as marker:
+            try:
+                fcntl.flock(marker, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        if not _warned_maintenance_probe:
+            _warned_maintenance_probe = True
+            log.warning("Could not check disk maintenance lease: %s", exc)
+    return False
+
+
+@contextmanager
+def disk_maintenance_lock(cfg: Config) -> Iterator[bool]:
+    """Exclude compaction and idle actions for this pod without waiting."""
+    path = _disk_maintenance_path(cfg)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    while True:
+        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                yield False
+                return
+            # A previous holder removes its marker before closing the fd.
+            # A contender which opened that old inode must try the new path.
+            try:
+                if not os.path.samestat(os.fstat(fd), path.stat()):
+                    continue
+            except FileNotFoundError:
+                continue
+            try:
+                yield True
+            finally:
+                path.unlink(missing_ok=True)
+            return
+        finally:
+            os.close(fd)
+
+
+def compact_guest_disk(cfg: Config, *, timeout: int = 900) -> None:
+    """Reissue discards for unused space on C: without changing disk capacity."""
+    from winpodx.core.i18n import tr
+    from winpodx.core.transport.policy import agent_only
+    from winpodx.core.windows_exec import WindowsExecError, run_via_transport
+
+    if cfg.pod.backend not in ("docker", "podman"):
+        raise DiskError(tr("Disk compaction requires a managed Podman or Docker guest."))
+
+    # dockur passes discard=unmap to QEMU. Let Windows report the unused
+    # ranges instead of editing the image, and let the guest operation outlive
+    # the agent's per-request timeout. Only a terminal status is published.
+    status_path = f"$path = Join-Path $env:LOCALAPPDATA 'winpodx-trim-{uuid4().hex}.json'"
+    worker = (
+        status_path
+        + r"""
+try {
+    Optimize-Volume -DriveLetter C -ReTrim -ErrorAction Stop
+    $status = @{ ok = $true }
+} catch {
+    $status = @{ ok = $false; error = $_.Exception.Message }
+}
+$tmp = "$path.tmp"
+[IO.File]::WriteAllText($tmp, ($status | ConvertTo-Json -Compress))
+[IO.File]::Move($tmp, $path)
+"""
+    )
+    encoded = b64encode(worker.encode("utf-16-le")).decode("ascii")
+    start = rf"""
+$cutoff = [DateTime]::UtcNow.AddDays(-1)
+Get-ChildItem -LiteralPath $env:LOCALAPPDATA -Filter 'winpodx-trim-*.json*' `
+    -File -ErrorAction SilentlyContinue |
+    Where-Object {{
+        $_.LastWriteTimeUtc -lt $cutoff -and
+            $_.Name -match '^winpodx-trim-[0-9a-f]{{32}}\.json(?:\.tmp)?$'
+    }} |
+    Select-Object -First 32 |
+    ForEach-Object {{ Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }}
+
+try {{
+    $start = New-Object Diagnostics.ProcessStartInfo
+    $start.FileName = Join-Path $PSHOME 'powershell.exe'
+    $start.Arguments = '-NoProfile -NonInteractive -EncodedCommand {encoded}'
+    # Do not inherit the agent's output pipes; it waits for EOF on both.
+    $start.UseShellExecute = $true
+    $start.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
+    [void][Diagnostics.Process]::Start($start)
+    exit 0
+}} catch {{
+    [Console]::Error.WriteLine($_.Exception.Message)
+    exit 1
+}}
+"""
+    read_status = (
+        status_path
+        + r"""
+if ([IO.File]::Exists($path)) {
+    [Console]::Out.Write([IO.File]::ReadAllText($path))
+    Remove-Item -LiteralPath $path
+}
+"""
+    )
+    try:
+        with disk_maintenance_lock(cfg) as acquired, agent_only():
+            if not acquired:
+                raise DiskError(tr("Another disk maintenance or idle action is in progress."))
+            result = run_via_transport(cfg, start, description="compact-disk-start")
+            if not result.ok:
+                raise WindowsExecError(result.stderr.strip() or f"exit {result.rc}")
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                result = run_via_transport(cfg, read_status, description="compact-disk-status")
+                if not result.ok:
+                    raise WindowsExecError(result.stderr.strip() or f"exit {result.rc}")
+                if result.stdout.strip():
+                    status = json.loads(result.stdout)
+                    if status["ok"] is True:
+                        return
+                    raise DiskError(
+                        tr("Windows ReTrim failed: {error}").format(error=status["error"])
+                    )
+                time.sleep(5)
+    except OSError as exc:
+        raise DiskError(
+            tr("Could not coordinate disk maintenance: {error}").format(error=exc)
+        ) from exc
+    except WindowsExecError as exc:
+        raise DiskError(
+            tr("Could not run disk compaction in Windows: {error}").format(error=exc)
+        ) from exc
+    except (ValueError, KeyError, TypeError) as exc:
+        raise DiskError(tr("Windows returned an invalid disk compaction status.")) from exc
+    raise DiskError(tr("Windows ReTrim has not finished; it may still be running in the guest."))
 
 
 def extend_guest_system_volume(cfg: Config, *, timeout: int = 120) -> bool:

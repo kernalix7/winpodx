@@ -904,7 +904,7 @@ def cli(argv: list[str] | None = None) -> None:
     # The old `pod <x>` forms keep working via deprecation aliases.
     install_group_parser = sub.add_parser(
         "install",
-        help="Install progress and storage management (status, resume, grow-disk, disk-usage)",
+        help="Install progress and Windows disk maintenance",
     )
     install_group_sub = install_group_parser.add_subparsers(dest="install_command")
 
@@ -950,6 +950,10 @@ def cli(argv: list[str] | None = None) -> None:
     install_group_sub.add_parser(
         "disk-usage",
         help="Show the Windows C: drive size / free / used%% and auto-grow status.",
+    )
+    install_group_sub.add_parser(
+        "compact-disk",
+        help="Reclaim unused host storage by running ReTrim on Windows C:.",
     )
 
     # --- host-open (reverse file associations, #48) ---

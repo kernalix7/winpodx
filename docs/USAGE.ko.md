@@ -92,6 +92,7 @@ winpodx install disk-usage        # Windows C: 크기 / 여유 / 사용% + 자�
 winpodx install grow-disk         # 자동확장 increment(기본 32G) 만큼 디스크 확장 + C: extend (#318)
 winpodx install grow-disk 128G    # 절대 크기로 확장
 winpodx install grow-disk --extend-only   # 기존 미할당 공간으로 C: 만 확장
+winpodx install compact-disk      # 디스크 크기를 바꾸지 않고 C:의 미사용 블록을 반환하도록 요청
 
 # 전원 관리
 winpodx power --suspend           # 컨테이너 pause (CPU 해제, 메모리 유지)
@@ -184,6 +185,16 @@ VM 이미지에 접근하지 못하도록 하세요.
 인터넷이 필요하지 않지만, 온라인 서비스나 라이선스 확인이 필요한 Windows 앱은
 연결이 필요할 수 있습니다. Windows 데이터, 인증 정보 또는 WinPodX 에이전트
 토큰이 들어 있는 복제 ISO는 배포하지 마세요.
+
+### 디스크 공간 회수
+
+관리 게스트와 WinPodX 에이전트가 실행 중일 때 필요 없는 파일을 삭제하고
+`winpodx install compact-disk`를 실행하세요.
+Windows가 C:의 미사용 블록을 반환하도록 요청합니다. 가상 디스크의 용량과 파티션은
+변경되지 않습니다. 게스트 드라이버, 이미지, 호스트 파일 시스템이 discard를 지원하면
+호스트에서 이미지가 차지하는 공간이 줄어들 수 있습니다. 바인드 마운트된 raw 이미지의
+실제 사용량은 작업 전후에 `du -h /path/to/storage/data.img`로 비교하세요.
+`ls -lh`는 변경되지 않은 논리적 크기를 표시합니다.
 
 ## Qt6 GUI 둘러보기
 

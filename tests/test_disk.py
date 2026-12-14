@@ -505,6 +505,144 @@ def test_extend_guest_system_volume_handles_exec_error(monkeypatch) -> None:
     assert D.extend_guest_system_volume(Config()) is False
 
 
+@pytest.mark.parametrize("backend", ["podman", "docker"])
+def test_compact_guest_disk_retrims_only(backend, monkeypatch) -> None:
+    from base64 import b64decode
+
+    from winpodx.core.transport.policy import agent_required
+    from winpodx.core.windows_exec import WindowsExecResult
+
+    reports = iter(("", "", '{"ok": true}'))
+    scripts = []
+
+    def exec_script(cfg, script, *, description):
+        assert cfg.pod.backend == backend
+        assert agent_required()
+        assert D.disk_maintenance_active(cfg)
+        scripts.append((description, script))
+        return WindowsExecResult(rc=0, stdout=next(reports), stderr="")
+
+    monkeypatch.setattr("winpodx.core.windows_exec.run_via_transport", exec_script)
+    monkeypatch.setattr(D.time, "sleep", lambda _: None)
+    cfg = Config()
+    cfg.pod.backend = backend
+    D.compact_guest_disk(cfg)
+    assert not D._disk_maintenance_path(cfg).exists()
+    assert [description for description, _ in scripts] == [
+        "compact-disk-start",
+        "compact-disk-status",
+        "compact-disk-status",
+    ]
+    start, status, _ = [script for _, script in scripts]
+    work_b64 = start.split("-EncodedCommand ", 1)[1].split("'", 1)[0]
+    cleanup, launch = start.split("try {", 1)
+    assert "Get-ChildItem -LiteralPath $env:LOCALAPPDATA" in cleanup
+    assert "AddDays(-1)" in cleanup
+    assert r"^winpodx-trim-[0-9a-f]{32}\.json(?:\.tmp)?$" in cleanup
+    assert "$_.LastWriteTimeUtc -lt $cutoff" in cleanup
+    assert "Select-Object -First 32" in cleanup
+    assert "Remove-Item -LiteralPath $_.FullName" in cleanup
+    assert "[Diagnostics.Process]::Start($start)" in launch
+    work = b64decode(work_b64).decode("utf-16-le")
+    assert "Optimize-Volume -DriveLetter C -ReTrim -ErrorAction Stop" in work
+    assert work.splitlines()[0] == status.splitlines()[0]
+
+
+def test_compact_guest_disk_rejects_manual_backend() -> None:
+    cfg = Config()
+    cfg.pod.backend = "manual"
+    with pytest.raises(DiskError, match="managed Podman or Docker"):
+        D.compact_guest_disk(cfg)
+
+
+def test_compact_guest_disk_reports_guest_failure(monkeypatch) -> None:
+    from winpodx.core.windows_exec import WindowsExecResult
+
+    results = iter(
+        (
+            WindowsExecResult(0, "", ""),
+            WindowsExecResult(0, '{"ok": false, "error": "discard unavailable"}', ""),
+        )
+    )
+    monkeypatch.setattr(
+        "winpodx.core.windows_exec.run_via_transport", lambda *_a, **_k: next(results)
+    )
+    with pytest.raises(DiskError, match="discard unavailable"):
+        D.compact_guest_disk(Config())
+
+
+def test_compact_guest_disk_times_out_without_reporting_success(monkeypatch) -> None:
+    from winpodx.core.windows_exec import WindowsExecResult
+
+    def start_only(_cfg, _script, *, description):
+        assert description == "compact-disk-start"
+        return WindowsExecResult(0, "", "")
+
+    monkeypatch.setattr("winpodx.core.windows_exec.run_via_transport", start_only)
+    with pytest.raises(DiskError, match="may still be running"):
+        D.compact_guest_disk(Config(), timeout=0)
+    assert not D._disk_maintenance_path(Config()).exists()
+
+
+def test_disk_maintenance_lock_accepts_long_container_names() -> None:
+    cfg = Config()
+    cfg.pod.container_name = "w" * 255
+    other = Config()
+    other.pod.container_name = cfg.pod.container_name
+    other.pod.backend = "docker" if cfg.pod.backend == "podman" else "podman"
+    marker = D._disk_maintenance_path(cfg)
+    with D.disk_maintenance_lock(cfg) as acquired:
+        assert acquired
+        assert marker.exists()
+        assert D.disk_maintenance_active(cfg)
+        assert not D.disk_maintenance_active(other)
+        other.pod.backend = cfg.pod.backend
+        other.pod.container_name += "x"
+        assert not D.disk_maintenance_active(other)
+    assert not marker.exists()
+
+
+def test_disk_maintenance_probe_oserror_is_inactive_and_logs_once(monkeypatch, caplog) -> None:
+    from errno import EIO
+
+    cfg = Config()
+    marker = D._disk_maintenance_path(cfg)
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.touch()
+
+    def broken_probe(*_args):
+        raise OSError(EIO, "I/O failure")
+
+    monkeypatch.setattr(D.fcntl, "flock", broken_probe)
+    monkeypatch.setattr(D, "_warned_maintenance_probe", False)
+    assert not D.disk_maintenance_active(cfg)
+    assert not D.disk_maintenance_active(cfg)
+    assert caplog.text.count("Could not check disk maintenance lease:") == 1
+
+
+def test_compact_guest_disk_rejects_a_second_operation(monkeypatch) -> None:
+    cfg = Config()
+    monkeypatch.setattr(
+        "winpodx.core.windows_exec.run_via_transport",
+        lambda *_a, **_k: pytest.fail("concurrent maintenance must not launch a guest worker"),
+    )
+    with D.disk_maintenance_lock(cfg) as acquired:
+        assert acquired
+        with pytest.raises(DiskError, match="maintenance or idle action is in progress"):
+            D.compact_guest_disk(cfg)
+
+
+def test_compact_guest_disk_reports_transport_failure(monkeypatch) -> None:
+    from winpodx.core.windows_exec import WindowsExecError
+
+    def offline(*_a, **_k):
+        raise WindowsExecError("offline")
+
+    monkeypatch.setattr("winpodx.core.windows_exec.run_via_transport", offline)
+    with pytest.raises(DiskError, match="offline"):
+        D.compact_guest_disk(Config())
+
+
 def test_compute_grow_target_refuses_when_host_reserve_has_no_headroom(monkeypatch) -> None:
     cfg = Config()
     cfg.pod.disk_size = "64G"

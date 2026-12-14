@@ -101,6 +101,17 @@ def test_podman_failure_hints_are_translated_with_matching_placeholders(lang: st
         assert _format_fields(value) == _format_fields(key)
 
 
+@pytest.mark.parametrize("lang", [lang for lang in i18n.SUPPORTED if lang != "en"])
+def test_disk_maintenance_errors_are_translated(lang: str) -> None:
+    catalog = i18n._load_catalog(lang)
+    for key in (
+        "Another disk maintenance or idle action is in progress.",
+        "Could not coordinate disk maintenance: {error}",
+    ):
+        assert catalog[key].strip() and catalog[key] != key, f"{lang}: {key!r}"
+        assert _format_fields(catalog[key]) == _format_fields(key)
+
+
 _REINSTALL_WARNING = (
     "This destroys the Windows disk and installed applications. "
     "WinPodX settings and app profiles are kept. Backend, storage, "

@@ -1257,5 +1257,7 @@
   "Local Windows ISO": "本地 Windows ISO",
   "Replacement ISO selection is unavailable on reinstall.": "重新安装时不能选择替换 ISO。",
   "Leave blank to download Windows.": "留空则下载 Windows。",
-  "The desktop session is already running, but its window could not be activated. Switch to the existing FreeRDP window.": "桌面会话已在运行，但无法激活其窗口。请切换到现有的 FreeRDP 窗口。"
+  "The desktop session is already running, but its window could not be activated. Switch to the existing FreeRDP window.": "桌面会话已在运行，但无法激活其窗口。请切换到现有的 FreeRDP 窗口。",
+  "Another disk maintenance or idle action is in progress.": "正在执行其他磁盘维护操作或空闲时操作。",
+  "Could not coordinate disk maintenance: {error}": "无法协调磁盘维护：{error}"
 }
