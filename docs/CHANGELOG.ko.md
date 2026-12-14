@@ -20,6 +20,7 @@
 - 기본 x86_64 dockur/windows 이미지를 v6.06으로 갱신했습니다 (#888). 테스트용 Windows 게스트에서 인증된 에이전트 실행과 활성 RDP 데스크톱 세션을 검증했습니다. 하드웨어 검증이 완료될 때까지 ARM64 이미지 핀과 기존 CPU 및 네트워크 호환성 설정은 유지합니다. @github-actions[bot] 업데이트 제보.
 - 수동 RDP 백엔드의 프로비저닝 제한을 문서화하고, 기존 Windows 컴퓨터에서 관리형 VM의 OEM 설치 프로그램을 실행하지 않도록 안내합니다 (#431). @sundaysfantasy 제보.
 - 양쪽 README에는 새 디자인의 Dashboard 및 Applications 스크린샷을, 웹사이트 소셜 미리보기에는 Dashboard 스크린샷을 사용하며 기존 RemoteApp 데모는 이전 버전으로 표시합니다 (#899). @realahmed7777 제보.
+- Windows-on-KVM 튜닝에서 실제 적용하는 항목과 요약에만 표시하는 항목을 구분하고 지원하는 `pod.tuning_profile` 값을 문서화했습니다 (#526). @ismikes 제보.
 
 ### Fixed
 
