@@ -218,6 +218,64 @@ v0.5.5 부터 tray 가 GUI 창과 pod 를 건드리는 모든 CLI 서브커맨�
 
 tray 가 pod 상태 30초 주기로 감시. `RUNNING → UNRESPONSIVE` 전이 시 (컨테이너가 fresh boot 와 헷갈릴 수 없을 만큼 오래 살아있는데 RDP 포트 miss) 데스크톱 알림 발사 + 백그라운드 worker 가 agent 에게 Windows `TermService` cycle 요청. 회복 시 "Pod recovered" 알림; 실패 시 "needs manual restart" 알림이 `winpodx pod restart` 안내. `install.sh` 의 `[3/4]` / `[4/4]` Sysprep + OEM 재부팅 단계 진행 중에는 marker 파일 `~/.config/winpodx/.install_in_progress` 가 회복 경로 억제 — install 단계의 정당한 RDP 공백에 spurious 알림 발사 안 함.
 
+## 관리 Windows VM 백업
+
+WinPodX는 로컬 VM 한 대를 관리합니다. 아직 아카이브 가져오기나 스냅샷 명령은
+없습니다. VM을 중지한 상태에서 백업하려면 다음과 같이 하세요.
+
+1. Windows 앱을 닫으세요. `winpodx pod stop`을 실행한 뒤 `winpodx pod status`로
+   게스트가 중지됐는지 확인하고 WinPodX GUI와 트레이를 종료하세요. 복사 중에는
+   앱 실행, 자동 시작 또는 다른 컨테이너가 VM을 시작하지 않도록 하세요.
+2. 주 디스크 이미지만이 아니라 WinPodX 설정 및 데이터 디렉터리 전체를
+   복사하세요. 기본 경로는 `~/.config/winpodx`와 `~/.local/share/winpodx`이며,
+   XDG 경로를 지정했다면 해당 위치를 사용하세요. `pod.storage_path`가 데이터
+   디렉터리 밖을 가리키면 그 디렉터리 전체도 별도로 복사하세요. VM 디스크,
+   펌웨어 상태 및 추가 게스트 디스크가 들어 있습니다. 이전 설치가 Podman
+   이름 있는 볼륨을 사용한다면 `winpodx setup --migrate-storage`로 먼저
+   이전한 뒤 VM을 다시 중지할 수 있습니다. Docker 이름 있는 볼륨은 아래의
+   중지 상태 백업 절차를 사용하세요.
+3. 스파스 파일을 지원하는 파일 시스템의 비공개 백업 위치에 `rsync -aS` 또는
+   GNU `cp -a --sparse=always`로 복사하세요. Windows 데이터, 인증 정보 및 에이전트
+   토큰이 포함되므로 백업을 암호화하거나 접근을 제한하세요.
+   백업이 끝났다고 판단하기 전에 주 디스크 이미지(보통 `data.img` 또는
+   `data.qcow2`)가 백업에 들어 있는지 확인하고, VM을 중지한 상태에서
+   `cmp` 등으로 원본과 비교하세요.
+
+같은 호스트에서 복원하려면 게스트를 중지하고 GUI와 트레이를 다시 종료하세요.
+기존 디렉터리는 따로 보관하고 백업을 원래 위치에 복원해 Compose 마운트와
+인증 정보를 일치시키세요. Btrfs라면 저장소가 데이터 디렉터리 아래에 있더라도
+빈 저장소 디렉터리를 다시 만들고, 이미지를 복사하기 **전에**
+`chattr +C /path/to/storage`를 실행하세요. NoCoW 디렉터리 안에서 이미지 파일을
+새로 만들어야 하며, 복사 후에 플래그를 설정해도 기존 데이터에는 적용되지 않습니다.
+이전 사본을 삭제하기 전에 게스트와 앱이 정상 동작하는지 확인하세요. 다른 호스트로
+옮길 때는 백엔드, 이미지 아키텍처, 경로가 맞아야 하고 호스트별 데스크톱 항목을
+다시 만들어야 합니다.
+
+### 이전 Docker 이름 있는 볼륨
+
+복사하는 동안 게스트와 해당 볼륨을 사용하는 다른 컨테이너를 모두 중지하세요.
+로컬 Docker 호스트에서 `/storage`에 마운트된 실제 볼륨을 확인하세요.
+
+```bash
+docker inspect --format '{{range .Mounts}}{{if eq .Destination "/storage"}}{{.Type}} {{.Name}}{{end}}{{end}}' winpodx-windows
+docker volume inspect --format '{{.Mountpoint}}' VOLUME_NAME
+```
+
+컨테이너 이름을 바꿨다면 설정한 이름을 사용하세요. 첫 명령은 `volume`과
+볼륨 이름을 표시해야 합니다. `bind` 마운트라면 위의 디렉터리 절차를 따르세요.
+이 방법은 Docker 데몬 호스트에서 마운트 지점에 접근할 수 있는 일반 로컬
+볼륨에 적용됩니다. 마운트 지점을 읽고 소유권을 보존할 수 있는 권한으로
+`rsync -aS`를 사용해 전체 내용을 별도의 비공개 백업 디렉터리에 복사하세요
+(원본 마운트 경로 끝에 `/`를 붙이세요). 위에서 설명한 대로 백업에 디스크가
+들어 있는지 확인하세요. WinPodX XDG 디렉터리만 복사하면 이 디스크는 빠집니다.
+
+복원하기 전에 기존 데이터를 백업해 두세요. 복원한 Compose 설정이 기대하는
+이름의 볼륨을 사용하세요(없다면 `docker volume create VOLUME_NAME`). 마운트
+지점을 다시 확인하고, 검증한 백업의 내용을 소유권을 보존하며 **빈** 마운트
+지점에 복사하세요. Btrfs라면 복사 전에 빈 마운트 지점에 `chattr +C`를
+적용하세요. 데이터가 있는 볼륨에 백업을 덮어 합치거나, 복사가 끝나기 전에
+VM을 시작하지 마세요.
+
 ## 호스트 장치 패스스루
 
 호스트 USB 또는 (GPU 가 아닌) PCI 장치를 Windows 게스트로 패스스루 (#286). 세 가지 표면이 같은 백엔드를 구동:

@@ -219,6 +219,70 @@ To launch the tray at every login, open the GUI → Settings → tick **"Launch 
 
 The tray watches the pod state every 30 s. On a `RUNNING → UNRESPONSIVE` transition (container alive long enough that an RDP-port miss can't be confused with a fresh boot) it fires a desktop notification and spawns a background worker that asks the agent to cycle Windows `TermService`. On recovery a "Pod recovered" notification fires; on failure a "needs manual restart" notification points at `winpodx pod restart`. While `install.sh` is running its `[3/4]` / `[4/4]` Sysprep + OEM-reboot phases, the marker file `~/.config/winpodx/.install_in_progress` suppresses the recovery path so genuine install-time RDP gaps don't fire spurious notifications.
 
+## Back up a managed Windows VM
+
+WinPodX manages one local VM. It does not yet have an archive import or
+snapshot command. For a cold backup:
+
+1. Close the Windows apps. Run `winpodx pod stop`, then verify the guest is
+   stopped with `winpodx pod status` and quit the WinPodX GUI and tray.
+   Do not allow app launch, autostart, or another container to start the VM
+   during the copy.
+2. Copy the complete WinPodX config and data directories, not just the main
+   disk image. The defaults are `~/.config/winpodx` and `~/.local/share/winpodx`;
+   substitute your XDG config and data roots if set. If `pod.storage_path`
+   points outside the data directory, copy that whole directory separately.
+   It contains the VM disk, firmware state, and any other guest disks. If an
+   older installation uses a Podman named volume, you can first run
+   `winpodx setup --migrate-storage`, then stop the VM again. For a Docker
+   named volume, use the stopped-volume procedure below instead.
+3. Copy the storage to a private backup on a filesystem that supports sparse
+   files, using e.g. `rsync -aS` or GNU `cp -a --sparse=always`. Keep the
+   backup encrypted or otherwise protected: it contains Windows data,
+   credentials, and the agent token.
+   Before treating the backup as complete, verify that it contains the
+   primary disk image (typically `data.img` or `data.qcow2`) and compare it
+   with the source, for example with `cmp` while the VM is still stopped.
+
+For a same-host recovery, stop the guest and quit the GUI/tray again. Keep
+the existing directories aside and restore to their original paths, so
+the compose mounts and credentials still match. On Btrfs, recreate the
+empty storage directory and run `chattr +C /path/to/storage` **before**
+copying the image back, even if storage is under the data directory.
+The image must be created inside the NoCoW directory; setting the flag
+after the copy does not convert existing data. Verify the guest and its
+apps before discarding the old copy. Moving to another host also requires
+matching the backend, image architecture, and paths and regenerating
+host-specific desktop entries.
+
+### Legacy Docker named volumes
+
+Keep the guest and any other containers using the volume stopped throughout
+the copy. On the local Docker host, identify the actual named volume mounted
+at `/storage`:
+
+```bash
+docker inspect --format '{{range .Mounts}}{{if eq .Destination "/storage"}}{{.Type}} {{.Name}}{{end}}{{end}}' winpodx-windows
+docker volume inspect --format '{{.Mountpoint}}' VOLUME_NAME
+```
+
+Use your configured container name if different. The first command should
+show `volume` followed by its name; a `bind` mount uses the directory
+procedure above. This method applies to an ordinary local Docker volume
+whose mountpoint is accessible on the daemon host. With the privileges
+needed to read the mountpoint and preserve ownership, copy its entire
+contents into a separate private backup directory using `rsync -aS`
+(include a trailing `/` on the source mountpoint). Verify the backed-up
+disk as above; copying only the WinPodX XDG directories omits this disk.
+
+To restore, keep any existing data backed up. Use the volume name expected
+by the restored Compose configuration (`docker volume create VOLUME_NAME`
+if it is missing), inspect its mountpoint again, and copy the verified
+backup contents into that **empty** mountpoint with ownership preserved.
+On Btrfs, apply `chattr +C` to the empty mountpoint before copying. Do not
+merge a backup into a populated volume or start the VM before the copy
+has completed.
+
 ## Host device passthrough
 
 Pass a host USB or (non-GPU) PCI device through to the Windows guest (#286). Three surfaces drive the same backend:
