@@ -236,7 +236,28 @@ SDL3 FreeRDP를 사용하는 네이티브 Wayland RemoteApp은 연결된 모니�
 | `multimon` | FreeRDP의 `/multimon` 모드를 명시적으로 요청 |
 | `off` | 기존 경로에서 멀티모니터 플래그를 생략. SDL3는 기본적으로 모든 출력을 전달 |
 
-`winpodx config set rdp.multimon off` 또는 GUI Settings 페이지로 변경.
+### RemoteApp에서 모니터 하나만 사용하기
+
+X11/XWayland 클라이언트에서 `/span`은 여러 디스플레이를 하나의 넓은 모니터로 Windows에 전달합니다. 특정 앱에서 모니터 하나만 사용하려면 해당 앱의 프로필에서 `multimon = "off"`를 지정하세요. 전역 설정은 바꿀 필요가 없습니다.
+
+앱 실행에 사용하는 FreeRDP 클라이언트로 모니터 ID를 확인하세요.
+
+- 네이티브: `xfreerdp /list:monitor` 또는 `xfreerdp3 /list:monitor`.
+- Flatpak: `flatpak run --command=xfreerdp com.freerdp.FreeRDP /list:monitor`.
+
+`${XDG_DATA_HOME:-$HOME/.local/share}/winpodx/discovered/<app>/`에 있는 해당 앱의 `app.toml`에 `[rdp]` 섹션을 추가하거나 수정하세요. 우선 적용되는 사용자 프로필이 있다면 `winpodx/apps/<app>/`에 있는 파일을 수정하세요.
+
+```toml
+[rdp]
+multimon = "off"
+extra_flags = "/monitors:1"
+```
+
+Linux 디스플레이 설정의 번호가 아니라 클라이언트 목록에 표시된 ID 하나를 사용하세요. Wayland에서 `off`는 이 앱을 기존 클라이언트로 실행하므로 XWayland가 정상 작동해야 합니다. 설정을 적용하려면 RemoteApp을 다시 여세요. 이 설정은 RDP 세션을 모니터 하나로 제한하지만 Linux 창 관리자가 로컬 창을 어디에 배치할지 보장하지는 않습니다.
+
+두 모니터를 모두 사용하면서 한 화면에서만 최대화하려면 X11에서 `multimon`을 시도하세요. 주 모니터의 왼쪽이나 위에 화면이 있을 때 마우스 입력 위치가 어긋나면 주 모니터를 맨 왼쪽 위에 놓고 확인하세요. FreeRDP에서 [이러한 배치의 RAIL 입력 문제](https://github.com/FreeRDP/FreeRDP/issues/10373)가 보고된 적이 있습니다. 한 모니터만 사용하는 대안은 `off`입니다.
+
+이 설정은 RemoteApp용이며 전체 데스크톱의 모니터 배치를 변경하지 않습니다.
 
 ## 헬스 체크
 
