@@ -152,6 +152,39 @@ winpodx config import             # 기존 winapps.conf import
 
 `winpodx gui` 첫 실행은 Welcome, Configuration, Prerequisites, Review, Install, Finish 여섯 페이지입니다. Prerequisites는 방금 고른 백엔드, RAM, 디스크, 저장 위치, 선택적 ISO를 검사합니다. Tools의 재설치는 백엔드, 저장 위치, 설치 미디어를 고정하고, 파괴적 확인은 검토 뒤에만 합니다. 로컬 ISO를 골랐다고 완전 오프라인 설치가 되지는 않습니다.
 
+### 이동식 저장 장치에서 기존 VM을 오프라인으로 실행
+
+설치된 Linux를 복제해서 만든 경우에도 Linux 라이브 ISO만으로 WinPodX VM을
+실행할 수는 없습니다. Linux 호스트에는 KVM과 컨테이너 엔진이 필요하고, 엔진에는
+로컬 dockur 이미지가, Windows에는 쓰기 가능한 VM 디스크가 필요합니다.
+바탕 화면 바로 가기는 이런 구성 요소를 제공하지 않습니다.
+
+오프라인 사용에는 쓰기 가능한 외장 드라이브에 Linux를 일반 설치하는 방식을
+권장합니다. 라이브 환경이라면 시스템 변경 사항이 유지되는 오버레이를 사용하거나,
+호스트 도구와 WinPodX 실행기가 미리 설치된 라이브 이미지를 사용하세요. XDG
+디렉터리만 보존해서는 부족합니다. 컨테이너 엔진, FreeRDP 등의 시스템 패키지,
+WinPodX와 실행기(스크립트 설치 경로는 `~/.local/bin/winpodx-app`,
+`~/.local/bin/winpodx-run`, 그리고 이를 가리키는 `~/.local/bin/winpodx` 심볼릭
+링크), 데스크톱 항목도 보존하세요. 엔진의 이미지 저장소,
+WinPodX 설정과 데이터, VM 디스크도 유지해야 합니다. 백엔드가 지원하는 Linux
+파일 시스템과 충분한 여유 공간을 사용하고, 매번 같은 경로에 마운트하세요.
+
+FreeRDP가 기본으로 Windows에 공유할 수 있는 `/media`와 `/run/media` 아래에는
+VM 저장소를 두지 마세요. 그곳에 저장해야 한다면 접속 전에
+`rdp.media_drive_enabled = false`로 설정해 게스트가 `\\tsclient\media`를 통해
+VM 이미지에 접근하지 못하도록 하세요.
+
+인터넷에 연결된 상태에서 Windows 설치를 마친 뒤 Windows 앱을 설치하고 실행을
+확인하세요. Linux 자체가 Hyper-V에서 실행된다면 중첩 가상화로 Linux에 `/dev/kvm`이
+노출되는지 확인하세요. 실제 하드웨어에서 라이브 부팅할 때는 펌웨어의 가상화 기능을
+활성화해야 합니다.
+
+인터넷 연결을 끊은 상태로 같은 환경을 다시 부팅한 뒤 `winpodx doctor --quick`,
+`winpodx pod start --wait`를 실행하고 바로 가기를 테스트하세요. 로컬 RDP에는
+인터넷이 필요하지 않지만, 온라인 서비스나 라이선스 확인이 필요한 Windows 앱은
+연결이 필요할 수 있습니다. Windows 데이터, 인증 정보 또는 WinPodX 에이전트
+토큰이 들어 있는 복제 ISO는 배포하지 마세요.
+
 ## Qt6 GUI 둘러보기
 
 `winpodx gui`로 실행합니다. Qt6 데스크톱 앱은 Fluent 라이트 및 다크 스타일을 갖춘 Windows 11 설정 스타일 NavigationView를 사용합니다. 시스템 색상 방식을 따르며, 실행 전에 `WINPODX_COLOR_SCHEME=light` 또는 `WINPODX_COLOR_SCHEME=dark`를 지정하면 해당 프로세스에만 적용할 수 있습니다. 글꼴은 Segoe UI Variable, Segoe UI, 번들 Selawik, 데스크톱 기본 글꼴 순으로 선택합니다. Selawik은 WinPodX에 포함되어 있으므로 시스템 글꼴 패키지가 필요하지 않습니다.

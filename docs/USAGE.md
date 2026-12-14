@@ -152,6 +152,40 @@ winpodx config import             # Import existing winapps.conf
 
 `winpodx gui` first run uses the same choices in six pages: Welcome, Configuration, Prerequisites, Review, Install, and Finish. Prerequisites check the backend, RAM, disk, storage, and optional ISO you just selected. Reinstall from Tools keeps backend, storage, and installation media fixed, and the destructive confirmation happens only after review. A selected local ISO does not by itself make the install fully offline.
 
+### Running an existing VM offline from removable media
+
+A Linux live ISO, including one made by cloning an installed Linux system,
+is not a self-contained WinPodX VM. The Linux host still needs KVM and the
+container engine; the engine needs its local dockur image; and Windows
+needs a writable VM disk. A desktop shortcut cannot supply any of these.
+
+For offline use, prefer a normal Linux installation on a writable external
+drive. For a live environment, use a persistent system overlay or a live image
+with the host tools and WinPodX launcher preinstalled. Persisting only XDG
+directories is not enough: keep the container engine, FreeRDP and other system
+packages, WinPodX and its launcher (the script installer uses
+`~/.local/bin/winpodx-app`, `~/.local/bin/winpodx-run`, and the
+`~/.local/bin/winpodx` symlink to it), and the desktop entries.
+Also persist the engine's image store, WinPodX config and data, and the VM disk.
+Use a Linux filesystem supported by the backend, with enough free space, and
+mount it at the same path between boots.
+
+Keep VM storage outside the `/media` and `/run/media` trees that FreeRDP can
+share with Windows by default. If storage must be there, set
+`rdp.media_drive_enabled = false` before connecting so the guest cannot
+access the VM image through `\\tsclient\media`.
+
+While online, finish Windows setup and install and test your Windows apps.
+If Linux itself runs under Hyper-V, confirm nested virtualization exposes
+`/dev/kvm` to Linux. A bare-metal live boot needs virtualization enabled
+in firmware instead.
+
+Reboot that same environment with the Internet disconnected and run
+`winpodx doctor --quick`, then `winpodx pod start --wait` before testing the
+shortcut. Local RDP does not require Internet access, but Windows apps that
+need online services or licensing may still need it. Do not distribute a
+cloned ISO containing Windows data, credentials, or the WinPodX agent token.
+
 ## Qt6 GUI tour
 
 Launch with `winpodx gui`. The Qt6 desktop app uses a Windows 11 Settings-style NavigationView with Fluent light and dark styling. It follows the system color scheme; set `WINPODX_COLOR_SCHEME=light` or `WINPODX_COLOR_SCHEME=dark` before launch to override it for that process. The font order is Segoe UI Variable, Segoe UI, bundled Selawik, then the desktop default. Selawik ships with WinPodX, so it needs no system font package.
