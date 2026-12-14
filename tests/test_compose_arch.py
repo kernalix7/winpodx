@@ -143,12 +143,7 @@ def test_compose_cpu_flags_x86_64(monkeypatch):
 
 @pytest.mark.parametrize("arch", ["x86_64", "aarch64"])
 def test_compose_normal_mode_leaves_the_rng_device_to_the_base_image(monkeypatch, arch):
-    """#853: exactly one virtio-rng, and it is the base image's.
-
-    qemus/qemu's src/config.sh already emits ``rng-random`` +
-    ``virtio-rng-pci`` unless ``RNG`` is disabled, so appending our own gave
-    the guest two RNG devices.
-    """
+    """#853: let the selected base image decide whether to add an RNG."""
     monkeypatch.setattr(_compose_module.platform, "machine", lambda: arch)
     monkeypatch.setattr(_config_module.platform, "machine", lambda: arch)
     cfg = _cfg()
@@ -158,7 +153,11 @@ def test_compose_normal_mode_leaves_the_rng_device_to_the_base_image(monkeypatch
 
     assert "virtio-rng" not in content, "the base image owns the RNG device"
     assert "rng-random" not in content
-    assert 'RNG: "N"' not in content, "normal mode keeps the base image default"
+    assert 'RNG: "Y"' in content
+    if arch == "aarch64":
+        assert "\n      VM:" not in content
+    else:
+        assert 'VM: "Y"' in content
 
 
 @pytest.mark.parametrize("arch", ["x86_64", "aarch64"])
@@ -168,8 +167,7 @@ def test_compose_max_disguise_turns_the_base_rng_off(monkeypatch, arch):
     The virtio RNG is a VEN_1AF4 PCI device, which is exactly the ID max
     disguise exists to hide. Skipping our own copy left the base image's in
     place, so the mode never actually removed it. ``RNG=N`` is the supported
-    control; ``VM=N`` drops the ``+hypervisor`` CPU bit the base image adds by
-    default.
+    control; ``VM=N`` only applies to the x86 hypervisor CPU bit.
     """
     monkeypatch.setattr(_compose_module.platform, "machine", lambda: arch)
     monkeypatch.setattr(_config_module.platform, "machine", lambda: arch)
@@ -180,7 +178,10 @@ def test_compose_max_disguise_turns_the_base_rng_off(monkeypatch, arch):
     content = _build_compose_content(cfg)
 
     assert 'RNG: "N"' in content
-    assert 'VM: "N"' in content
+    if arch == "aarch64":
+        assert "\n      VM:" not in content
+    else:
+        assert 'VM: "N"' in content
     assert "virtio-rng" not in content, "no replacement RNG device"
     assert "rng-random" not in content
 
