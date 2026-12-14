@@ -16,11 +16,11 @@ curl -fsSL https://raw.githubusercontent.com/kernalix7/winpodx/main/install.sh |
 # 제거 (Windows VM은 유지, 전부 지우려면 --purge 추가)
 curl -fsSL https://raw.githubusercontent.com/kernalix7/winpodx/main/uninstall.sh | bash -s -- --confirm</code></pre>
 
-<a href="images/demo.png">
-  <img src="images/demo.png" alt="KDE에서 네이티브 Linux 창으로 실행되는 Windows 앱" width="720">
+<a href="images/gui-dashboard.png">
+  <img src="images/gui-dashboard.png" alt="pod 제어, 리소스 표시 및 실행 중인 앱을 보여주는 WinPodX Dashboard" width="720">
 </a>
 
-<sub>Windows 정보 / 작업 관리자 / PowerShell이 각각 별도의 Linux 창으로, WinPodX Dashboard와 나란히 떠 있습니다.</sub>
+<sub>WinPodX Dashboard (0.11.0 레이아웃). <a href="images/demo.png">이전 RemoteApp 데모 (0.6.0 레이아웃)</a>.</sub>
 
 [![Beta](https://img.shields.io/badge/status-beta-orange?style=for-the-badge)](#상태-베타)
 [![Latest](https://img.shields.io/github/v/release/kernalix7/winpodx?include_prereleases&style=for-the-badge&label=latest&color=2962FF)](https://github.com/kernalix7/winpodx/releases)
@@ -150,8 +150,8 @@ winpodx gui                       # 데스크톱 앱
 
 ## 데스크톱 앱
 
-<a href="images/gui-dashboard.png">
-  <img src="images/gui-dashboard.png" alt="WinPodX Dashboard" width="720">
+<a href="images/gui-applications.png">
+  <img src="images/gui-applications.png" alt="고정 및 최근 앱을 보여주는 WinPodX Applications" width="720">
 </a>
 
 `winpodx gui`는 Windows 11 설정 앱 스타일의 셸을 여덟 페이지로 제공합니다:

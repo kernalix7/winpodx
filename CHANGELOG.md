@@ -19,6 +19,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 - On Wayland, `install.sh` can install the missing SDL3 FreeRDP 3.33.1+ client from enabled distro repositories in auto mode, even when X11 FreeRDP is already present. An unavailable client does not block installation. Thanks @kernalix7 for reporting the gap.
 - Update the default x86_64 dockur/windows image to v6.06 (#888), verified with a disposable Windows guest, authenticated agent execution, and an active RDP desktop session. The ARM64 image pin and existing CPU/network compatibility controls remain unchanged pending hardware qualification. Thanks @github-actions[bot] for the update report.
 - Document the manual RDP backend's provisioning limits and warn against running the managed VM's OEM installer on an existing Windows machine (#431). Thanks @sundaysfantasy for reporting the existing-VM use case.
+- Use the redesigned Dashboard and Applications screenshots in both READMEs and the Dashboard for the website's social preview, labeling the older RemoteApp demonstration as such (#899). Thanks @realahmed7777.
 
 ### Fixed
 

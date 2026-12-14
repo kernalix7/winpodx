@@ -16,11 +16,11 @@ curl -fsSL https://raw.githubusercontent.com/kernalix7/winpodx/main/install.sh |
 # Uninstall (keeps the Windows VM; add --purge to wipe everything)
 curl -fsSL https://raw.githubusercontent.com/kernalix7/winpodx/main/uninstall.sh | bash -s -- --confirm</code></pre>
 
-<a href="docs/images/demo.png">
-  <img src="docs/images/demo.png" alt="Windows apps as native Linux windows on KDE" width="720">
+<a href="docs/images/gui-dashboard.png">
+  <img src="docs/images/gui-dashboard.png" alt="WinPodX Dashboard with pod controls, resource rings and running apps" width="720">
 </a>
 
-<sub>Windows About / Task Manager / PowerShell, each in its own Linux window, next to the WinPodX Dashboard.</sub>
+<sub>WinPodX Dashboard (0.11.0 layout). <a href="docs/images/demo.png">Earlier RemoteApp demo (0.6.0 layout)</a>.</sub>
 
 [![Beta](https://img.shields.io/badge/status-beta-orange?style=for-the-badge)](#status-beta)
 [![Latest](https://img.shields.io/github/v/release/kernalix7/winpodx?include_prereleases&style=for-the-badge&label=latest&color=2962FF)](https://github.com/kernalix7/winpodx/releases)
@@ -151,8 +151,8 @@ Or just click a Windows app in your application menu — WinPodX installs real d
 
 ## Desktop app
 
-<a href="docs/images/gui-dashboard.png">
-  <img src="docs/images/gui-dashboard.png" alt="WinPodX Dashboard" width="720">
+<a href="docs/images/gui-applications.png">
+  <img src="docs/images/gui-applications.png" alt="WinPodX Applications with pinned and recent apps" width="720">
 </a>
 
 `winpodx gui` opens a Windows 11 Settings-style shell with eight pages:
