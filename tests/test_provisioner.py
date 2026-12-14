@@ -577,18 +577,25 @@ def test_apply_windows_runtime_fixes_skips_manual():
     assert "skipped" in result["backend"]
 
 
-def test_apply_windows_runtime_fixes_returns_per_helper_status(monkeypatch):
+@pytest.mark.parametrize("respawn_agent", [True, False])
+def test_apply_windows_runtime_fixes_returns_per_helper_status(monkeypatch, respawn_agent):
     from winpodx.core import provisioner
     from winpodx.core.config import Config
     from winpodx.core.windows_exec import WindowsExecResult
 
     cfg = Config()
+    launcher_payloads = []
 
     def fake(cfg_inner, payload, *, timeout=60, description="windows-exec"):
+        if description == "apply-vbs-launchers":
+            launcher_payloads.append(payload)
         return WindowsExecResult(rc=0, stdout="ok", stderr="")
 
     monkeypatch.setattr("winpodx.core.windows_exec.run_in_windows", fake)
-    result = provisioner.apply_windows_runtime_fixes(cfg)
+    if respawn_agent:
+        result = provisioner.apply_windows_runtime_fixes(cfg)
+    else:
+        result = provisioner.apply_windows_runtime_fixes(cfg, respawn_agent=False)
     assert set(result.keys()) == {
         "max_sessions",
         "rdp_timeouts",
@@ -600,6 +607,9 @@ def test_apply_windows_runtime_fixes_returns_per_helper_status(monkeypatch):
     }
     for v in result.values():
         assert v == "ok"
+    [payload] = launcher_payloads
+    assert ("Start-Process wscript.exe -ArgumentList $respawnArgs" in payload) is respawn_agent
+    assert "Set-ItemProperty -Path $runKey -Name 'WinpodxAgent'" in payload
 
 
 def test_apply_windows_runtime_fixes_records_individual_failures(monkeypatch):

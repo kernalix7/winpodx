@@ -895,13 +895,16 @@ def _apply_multi_session(cfg: Config) -> None:
     log.info("multi_session: %s", result.stdout.strip())
 
 
-def apply_windows_runtime_fixes(cfg: Config) -> dict[str, str]:
+def apply_windows_runtime_fixes(cfg: Config, *, respawn_agent: bool = True) -> dict[str, str]:
     """Public entry point: run all idempotent Windows-side runtime applies.
 
     Used by the standalone ``winpodx pod apply-fixes`` CLI command, the
     GUI Tools-page button, and v0.1.9.3+ migrate (which always invokes
     this regardless of version comparison so users on a "already current"
     marker still receive fixes that landed in patch releases).
+
+    Guest sync opts out of the launcher respawn and schedules a verified
+    restart after all runtime fixes have completed.
 
     Returns a per-helper result map: ``{helper_name: "ok" | "failed: ..."}``
     so the caller can render success/failure rows. Backend gating returns
@@ -926,7 +929,7 @@ def apply_windows_runtime_fixes(cfg: Config) -> dict[str, str]:
         ("max_sessions", _apply_max_sessions),
         ("rdp_timeouts", _apply_rdp_timeouts),
         ("oem_runtime_fixes", _apply_oem_runtime_fixes),
-        ("vbs_launchers", _apply_vbs_launchers),
+        ("vbs_launchers", lambda cfg: _apply_vbs_launchers(cfg, respawn_agent=respawn_agent)),
         ("multi_session", _apply_multi_session),
         ("agent_keepalive", _apply_agent_keepalive),
         # Share the guest C: over SMB (loopback only) so the host can open
@@ -1057,7 +1060,7 @@ def _apply_guest_share(cfg: Config) -> None:
     log.info("guest_share: %s", result.stdout.strip())
 
 
-def _apply_vbs_launchers(cfg: Config) -> None:
+def _apply_vbs_launchers(cfg: Config, *, respawn_agent: bool = True) -> None:
     """Push hidden-launcher.vbs / launch_uwp.{vbs,ps1} / launch_file.vbs /
     agent-respawn.ps1 + update HKCU\\Run + auto-respawn the running agent
     under the new wrapper so existing pods stop flashing PowerShell windows
@@ -1071,14 +1074,12 @@ def _apply_vbs_launchers(cfg: Config) -> None:
     universally writable for Authenticated Users (the agent runs as User
     and can't write to ``C:\\OEM\\``, which is SYSTEM-owned).
 
-    The respawn fires as a detached wscript invocation at the end of the
-    payload. ``agent-respawn.ps1`` waits ~3s (giving this /exec response
-    time to land), kills the old agent process, waits for port 8765 to
-    free, then starts a fresh agent under wscript+hidden-launcher.vbs.
+    When requested, the payload queues a detached respawn. The helper waits
+    for the /exec reply to land, then replaces the old agent. Guest sync
+    defers the restart until the remaining runtime fixes finish.
 
-    Idempotent — re-running rewrites files, refreshes the registry
-    value, and triggers another respawn cycle. UWP launch path is picked
-    up immediately by the host's next ``rdp.build_rdp_command`` call.
+    Re-running rewrites the files and refreshes the registry value. UWP
+    launches pick up the new wrapper immediately.
     """
     if cfg.pod.backend not in ("podman", "docker"):
         return
@@ -1159,27 +1160,21 @@ def _apply_vbs_launchers(cfg: Config) -> None:
             "Remove-ItemProperty -Path $runKey -Name 'WinpodxMedia' -ErrorAction SilentlyContinue",
         ]
     )
-    # Auto-respawn the running agent under the new wscript wrapper so the
-    # autostart-flash fix takes effect without requiring a user logout or
-    # `winpodx pod restart`. The respawn script waits ~3s before killing
-    # the old agent — long enough for THIS /exec response to land at the
-    # host. Spawned hidden via wscript+hidden-launcher.vbs.
-    respawn_args_ps = (
-        "@(",
-        f"        '{target_dir}\\hidden-launcher.vbs',",
-        "        'powershell.exe',",
-        "        '-NoProfile',",
-        "        '-ExecutionPolicy', 'Bypass',",
-        f"        '-File', '{target_dir}\\agent-respawn.ps1'",
-        "    )",
-    )
-    lines.extend(
-        [
-            "$respawnArgs = " + "\n    ".join(respawn_args_ps),
-            "Start-Process wscript.exe -ArgumentList $respawnArgs | Out-Null",
-            "Write-Output 'vbs_launchers applied + agent respawn queued'",
-        ]
-    )
+    if respawn_agent:
+        # Give this /exec response time to land before replacing its agent.
+        lines.extend(
+            [
+                "$respawnArgs = @(",
+                f"    '{target_dir}\\hidden-launcher.vbs',",
+                "    'powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass',",
+                f"    '-File', '{target_dir}\\agent-respawn.ps1'",
+                ")",
+                "Start-Process wscript.exe -ArgumentList $respawnArgs | Out-Null",
+                "Write-Output 'vbs_launchers applied + agent respawn queued'",
+            ]
+        )
+    else:
+        lines.append("Write-Output 'vbs_launchers applied'")
     payload = "\n".join(lines) + "\n"
 
     from winpodx.core.windows_exec import WindowsExecError
@@ -1269,6 +1264,8 @@ def _apply_agent_keepalive(cfg: Config) -> None:
         # Start Menu context intact for discovery + reverse-open.
         '$me = "$env:USERDOMAIN\\$env:USERNAME"',
         "$prin = New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunLevel Limited",
+        # Bound the watchdog itself, not the agent it launches via WMI
+        # outside the scheduled task's job (#925).
         "$set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries"
         " -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew"
         " -ExecutionTimeLimit (New-TimeSpan -Minutes 2)",

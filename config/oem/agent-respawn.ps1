@@ -29,16 +29,14 @@ Start-Sleep -Seconds 3
 
 $ourPid = $PID
 
-# Find the running agent. Match on the cmdline mentioning agent.ps1 and
-# exclude this respawn script to avoid suicide. Both classic powershell.exe
-# and the newer pwsh.exe count.
+# Match the actual agent script path, never a restart helper.
+# Both classic powershell.exe and the newer pwsh.exe count.
 $victims = @(
     Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
         Where-Object {
             $_.ProcessId -ne $ourPid -and
             $_.CommandLine -and
-            $_.CommandLine -like '*agent.ps1*' -and
-            $_.CommandLine -notlike '*agent-respawn*' -and
+            $_.CommandLine -like '*C:\OEM\agent.ps1*' -and
             ($_.Name -ieq 'powershell.exe' -or $_.Name -ieq 'pwsh.exe')
         }
 )
@@ -63,12 +61,15 @@ if (-not (Test-Path -LiteralPath $launcher)) {
     # bring the agent back without the flash.
     exit 1
 }
-# wscript.exe is GUI-subsystem so the spawned PowerShell child starts
-# windowless from the very first instant. No flash.
-Start-Process wscript.exe -ArgumentList @(
-    $launcher,
-    'powershell.exe',
-    '-NoProfile',
-    '-ExecutionPolicy', 'Bypass',
-    '-File', 'C:\OEM\agent.ps1'
-) | Out-Null
+# Create the agent via the local WMI provider, not as a descendant of a
+# short-lived task job (#925). The wscript wrapper keeps launch windowless.
+$cmd = 'wscript.exe "' + $launcher + '" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\OEM\agent.ps1"'
+try {
+    $created = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmd } -ErrorAction Stop
+    if ($created.ReturnValue -ne 0) {
+        throw "Win32_Process.Create returned $($created.ReturnValue)"
+    }
+} catch {
+    Add-Content -LiteralPath 'C:\winpodx\agent-keepalive.log' -Value "$((Get-Date).ToString('o')) Agent respawn failed: $_"
+    exit 1
+}

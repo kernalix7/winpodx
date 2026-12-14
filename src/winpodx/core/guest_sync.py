@@ -24,6 +24,8 @@ import logging
 import shutil
 import subprocess
 from dataclasses import dataclass
+from datetime import datetime
+from uuid import uuid4
 
 from winpodx.core.agent import AGENT_PORT
 from winpodx.core.config import Config
@@ -32,6 +34,11 @@ log = logging.getLogger(__name__)
 
 # Where the guest records what provisioned it.
 _STAMP_PATH = r"C:\winpodx\install-state\guest_version.json"
+_RESTART_MARKER_PATH = r"C:\OEM\restart-agent-completed.txt"
+_READ_RESTART_MARKER_PS = (
+    f"if (Test-Path -LiteralPath '{_RESTART_MARKER_PATH}') "
+    f"{{ Get-Content -LiteralPath '{_RESTART_MARKER_PATH}' }}"
+)
 # Container-internal HTTP port for OEM delivery (shared with recover-oem).
 _OEM_HTTP_PORT = 8766
 _SERVE_DIR = "/tmp/winpodx-sync"
@@ -152,23 +159,32 @@ _URLACL_PS = (
 # mangled by the /exec wrapper.
 _LAUNCHER_VBS = r"C:\Users\Public\winpodx\launchers\hidden-launcher.vbs"
 _RESTART_AGENT_SCRIPT = (
+    # Match the actual agent path: restart-agent.ps1 also ends in
+    # agent.ps1, so a basename-only match kills the restart helper itself.
     "Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" |\n"
-    "  Where-Object { $_.CommandLine -like '*agent.ps1*' } |\n"
+    "  Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*C:\\OEM\\agent.ps1*' } |\n"
     "  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\n"
     "Start-Sleep -Seconds 2\n"
     f"$wrap = '{_LAUNCHER_VBS}'\n"
     "if (Test-Path -LiteralPath $wrap) {\n"
-    "  Start-Process wscript.exe -ArgumentList "
-    '("`"$wrap`"",\'"powershell.exe"\',\'"-NoProfile"\',\'"-ExecutionPolicy"\','
-    "'\"Bypass\"','\"-File\"','\"C:\\OEM\\agent.ps1\"')\n"
+    "  $cmd = 'wscript.exe \"' + $wrap + '\" powershell.exe -NoProfile "
+    '-ExecutionPolicy Bypass -File "C:\\OEM\\agent.ps1"\'\n'
     "} else {\n"
-    "  Start-Process powershell.exe -WindowStyle Hidden -ArgumentList "
-    "'-NoProfile','-ExecutionPolicy','Bypass','-File','C:\\OEM\\agent.ps1'\n"
+    "  $cmd = 'powershell.exe -NoProfile -ExecutionPolicy Bypass "
+    '-WindowStyle Hidden -File "C:\\OEM\\agent.ps1"\'\n'
     "}\n"
+    # Do not own the new agent as a child of this short-lived task (#925).
+    "$launchedAt = (Get-Date).ToUniversalTime().ToString('o')\n"
+    "$created = Invoke-CimMethod -ClassName Win32_Process -MethodName Create "
+    "-Arguments @{ CommandLine = $cmd } -ErrorAction Stop\n"
+    "if ($created.ReturnValue -ne 0) { "
+    'throw "Win32_Process.Create returned $($created.ReturnValue)" }\n'
+    f"Set-Content -LiteralPath '{_RESTART_MARKER_PATH}' -Encoding ASCII "
+    '-Value "$restartId $launchedAt" -ErrorAction Stop\n'
 )
 
 
-def _restart_agent_ps() -> str:
+def _restart_agent_ps(restart_id: str) -> str:
     """Build the /exec payload that stages the restart script + schedules it.
 
     The agent serves this very /exec, so it can't Stop-Process itself
@@ -178,11 +194,15 @@ def _restart_agent_ps() -> str:
     hidden powershell as a fallback) so the task firing causes no console
     flash either. Registered via the ScheduledTasks cmdlets so -Execute /
     -Argument are real strings (no schtasks /tr quoting hell).
+    The helper records the request ID and launch time only after creating
+    the replacement, so a watchdog launch before this task fires cannot pass.
     """
     import base64
 
-    b64 = base64.b64encode(_RESTART_AGENT_SCRIPT.encode("utf-8")).decode("ascii")
+    script = f"$restartId = '{restart_id}'\n" + _RESTART_AGENT_SCRIPT
+    b64 = base64.b64encode(script.encode("utf-8")).decode("ascii")
     return (
+        "$ErrorActionPreference = 'Stop'; "
         f"$s = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{b64}')); "
         r"Set-Content -Path 'C:\OEM\restart-agent.ps1' -Value $s -Encoding UTF8; "
         f"$wrap = '{_LAUNCHER_VBS}'; "
@@ -311,12 +331,7 @@ _PULL_OEM_PS = (
 
 
 def _write_stamp_with_retry(cfg: Config, *, attempts: int = 4, wait: float = 5.0) -> bool:
-    """Write the guest stamp, retrying while the agent settles.
-
-    rdprrap re-activation in the preceding fix step briefly drops the RDP
-    session + agent, so the first stamp write can hit an unreachable guest.
-    Retry a few times (the agent rebinds within seconds) before giving up.
-    """
+    """Write the stamp after restart; retry transient /exec failures."""
     import time
 
     for i in range(attempts):
@@ -334,21 +349,14 @@ def sync_guest(cfg: Config, *, force: bool = False) -> dict[str, str]:
     Returns a per-step result map (``"ok"`` / ``"failed: ..."`` / ``"skipped"``)
     for CLI/GUI rendering. Raises :class:`GuestSyncError` only on a
     precondition failure (wrong backend, ``/oem`` missing). Each step is
-    idempotent; the version stamp is written only when delivery + fixes
-    succeed so an interrupted run re-syncs on the next trigger.
+    idempotent; the version stamp is written only after delivery, fixes and
+    a verified restart so an interrupted run re-syncs on the next trigger.
     """
     from winpodx.core.provisioner import apply_windows_runtime_fixes
     from winpodx.core.windows_exec import WindowsExecError, run_via_transport
 
-    # All three guest-mutating calls below (OEM pull, urlacl, agent restart)
-    # run while the agent is still up -- maybe_autosync gates on agent health,
-    # and the restart's /exec returns before the scheduled task kills the
-    # agent. Route them through the windowless agent channel, NOT FreeRDP
-    # run_in_windows: the latter pops a visible RemoteApp/PowerShell window for
-    # each call, which is exactly the console-flash this is meant to avoid (it
-    # only surfaced once guest-sync first actually fired, on a 0.5.8 -> 0.5.9
-    # upgrade). Falls back to FreeRDP only if the agent is unreachable at
-    # dispatch (e.g. manual `--force` on a dead agent).
+    # Prefer the windowless agent channel. A forced sync can also deliver
+    # fixes and schedule a restart over FreeRDP if the agent is hung.
 
     if cfg.pod.backend not in ("podman", "docker"):
         return {"backend": f"skipped (backend={cfg.pod.backend} not supported)"}
@@ -382,71 +390,100 @@ def sync_guest(cfg: Config, *, force: bool = False) -> dict[str, str]:
         results["urlacl"] = f"failed: {e}"
 
     # 3. Idempotent registry / runtime fixes + rdprrap re-activation.
-    for name, res in apply_windows_runtime_fixes(cfg).items():
+    for name, res in apply_windows_runtime_fixes(cfg, respawn_agent=False).items():
         results[f"fix:{name}"] = res
 
-    # 4. Stamp the guest -- BEFORE the agent restart. The restart kills the
-    # agent we're /exec-ing through (a ~5s scheduled task), so the stamp
-    # write must land while the agent is still up; doing it after races the
-    # restart and times out on the RDP fallback. The preceding multi_session
-    # / rdprrap re-activation also briefly disrupts the RDP session + agent,
-    # so retry a few times to let it settle before giving up.
-    delivery_ok = results.get("oem_delivery") == "ok"
-    fixes_ok = all(not v.startswith("failed") for k, v in results.items() if k.startswith("fix:"))
-    if delivery_ok and fixes_ok:
-        results["stamp"] = "ok" if _write_stamp_with_retry(cfg) else "failed: stamp write"
-    else:
-        results["stamp"] = "skipped (a step failed; will retry next sync)"
-
-    # 5. Restart the agent LAST (one-shot scheduled task; fire-and-forget) so
-    # it picks up the refreshed agent.ps1 + urlacl. Nothing else runs over
-    # /exec after this.
+    # 4. Schedule the restart even if the old agent is alive but hung.
+    restart_id = uuid4().hex
     try:
         r = run_via_transport(
-            cfg, _restart_agent_ps(), timeout=60, description="guest-sync-agent-restart"
+            cfg, _restart_agent_ps(restart_id), timeout=60, description="guest-sync-agent-restart"
         )
         results["agent_restart"] = "ok" if r.ok else f"failed: rc={r.rc}"
     except WindowsExecError as e:
         results["agent_restart"] = f"failed: {e}"
 
-    # 6. Wait for the agent to answer /health again before returning. The
-    # restart above is fire-and-forget over a scheduled task, and the
-    # preceding apply chain cycles TermService -- so without this the caller's
-    # downstream work (migrate apply, app discovery, reverse-open) races the
-    # relaunch, finds the agent unreachable, and degrades to a pending-resume.
-    # Poll generously; pending-resume stays the backstop if the relaunch is
-    # unusually slow (e.g. a session teardown).
+    # Do not let downstream work race the scheduled restart.
     if results.get("agent_restart") == "ok":
-        results["agent_back"] = "ok" if _wait_agent_back(cfg) else "timeout (still settling)"
+        if _wait_agent_back(cfg, restart_id=restart_id):
+            results["agent_back"] = "ok"
+        else:
+            results["agent_back"] = "failed: agent restart not verified"
+
+    # 5. Only stamp a completed sync. The replacement agent now owns /exec.
+    if any(outcome.startswith("failed") for outcome in results.values()):
+        results["stamp"] = "skipped (a step failed; will retry next sync)"
+    else:
+        results["stamp"] = "ok" if _write_stamp_with_retry(cfg) else "failed: stamp write"
 
     return results
 
 
-def _wait_agent_back(cfg: Config, *, timeout: int = 180, interval: float = 5.0) -> bool:
+def _guest_utc_time(value: object) -> datetime | None:
+    """Read the .NET UTC round-trip format also used by /health."""
+    if not isinstance(value, str) or len(value) != 28 or not value.endswith("Z"):
+        return None
+    if value[19] != "." or not value[20:27].isascii() or not value[20:27].isdigit():
+        return None
+    try:
+        # .NET emits seven fractional digits; Python 3.10 accepts six.
+        return datetime.fromisoformat(value[:26])
+    except ValueError:
+        return None
+
+
+def _wait_agent_back(
+    cfg: Config,
+    *,
+    restart_id: str | None = None,
+    timeout: int = 180,
+    interval: float = 5.0,
+) -> bool:
     """Poll the agent ``/health`` until it answers after a restart, or time out.
 
-    Returns True once the agent is reachable again. Bounded so a guest that
-    won't come back doesn't hang the caller forever -- the caller treats a
-    timeout as "deferred" and relies on the next pod start / pending-resume.
+    For sync, require the matching completion marker and an agent that
+    started no earlier than the recorded launch. With no ID this is a
+    reachability check (doctor recovery).
+    Bounded so a guest that won't come back doesn't hang the caller forever.
     """
     import time
 
     from winpodx.core.agent import AgentClient
+    from winpodx.core.windows_exec import run_via_transport
 
     client = AgentClient(cfg)
     deadline = time.monotonic() + max(15, timeout)
+    launched_at = None
     while time.monotonic() < deadline:
         try:
-            client.health()
-            return True
+            health = client.health()
+            if restart_id is None:
+                return True
+            if launched_at is None:
+                # /health is public; reading the marker may still need FreeRDP.
+                marker = run_via_transport(
+                    cfg, _READ_RESTART_MARKER_PS, description="guest-sync-restart-marker"
+                )
+                nonce, _, timestamp = marker.stdout.strip().partition(" ")
+                if marker.ok and nonce == restart_id:
+                    launched_at = _guest_utc_time(timestamp)
+                if launched_at is not None:
+                    health = client.health()
+            if launched_at is not None and isinstance(health, dict):
+                started_at = _guest_utc_time(health.get("started_at"))
+                if started_at is not None and started_at >= launched_at:
+                    return True
         except Exception:  # noqa: BLE001 -- agent transports raise varied types
-            time.sleep(interval)
+            pass
+        time.sleep(interval)
     return False
 
 
 def maybe_autosync(cfg: Config) -> bool:
-    """Trigger hook: sync the guest when the host is newer. Returns True when
-    a sync ran. Honours ``pod.guest_autosync``; safe no-op when current.
+    """Sync the guest when the enabled auto-sync policy requires an upgrade.
+
+    Return True after a successful sync, False when no sync was attempted.
+    Raise GuestSyncError when an attempted sync fails so callers can defer.
 
     Crucially, this only auto-syncs when a stamp is **present and older**. An
     *absent* stamp is treated as "fresh install or pre-stamp pod": we record
@@ -491,9 +528,10 @@ def maybe_autosync(cfg: Config) -> bool:
         return False
 
     log.info("guest %s older than host %s; auto-syncing", guest, host_version())
-    try:
-        sync_guest(cfg)
-    except GuestSyncError as e:
-        log.warning("guest auto-sync skipped: %s", e)
-        return False
-    return True
+    results = sync_guest(cfg)
+    failures = [
+        f"{step}: {outcome}" for step, outcome in results.items() if outcome.startswith("failed")
+    ]
+    if failures:
+        raise GuestSyncError("; ".join(failures))
+    return any(outcome == "ok" for outcome in results.values())

@@ -2087,7 +2087,7 @@ def _wait_ready(
             from winpodx.core.guest_sync import maybe_autosync
 
             if maybe_autosync(cfg):
-                print(tr("      Guest synced to the upgraded host (agent restarting)."))
+                print(tr("      Guest synced to the upgraded host."))
         except Exception as e:  # noqa: BLE001 -- never fail wait-ready on sync
             say(tr("      WARN guest auto-sync skipped: {error}").format(error=e))
 
@@ -2460,4 +2460,4 @@ def _sync_guest(*, force: bool) -> None:
     if any(v.startswith("failed") for v in results.values()):
         print(tr("\nSome steps failed -- re-run `winpodx pod sync-guest` once the guest is up."))
         sys.exit(1)
-    print(tr("\nGuest synced. The agent restarts in ~5s; run `winpodx doctor` to confirm."))
+    print(tr("\nGuest synced. Run `winpodx doctor` to confirm."))

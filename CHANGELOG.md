@@ -57,6 +57,10 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 - Allow FreeRDP to negotiate the external Windows host's security policy in manual mode rather than forcing managed-guest TLS. Document connecting to an existing Windows PC and limiting folder sharing (#900). Thanks @unisons.
 - Repair the guest's single-user RDP restriction when it drifts independently of the configured session cap. Previously provisioning skipped the repair if the cap already matched, and opening a second RemoteApp could disconnect the first. The repair takes effect on the next TermService restart (#876). Thanks @adinechin.
 - Omit the x86-only `VM` setting from ARM64 compose output. The base image continues to control the RNG device on both architectures (#853, #838). Thanks @kroese.
+- Keep watchdog-launched guest agents independent of short-lived scheduled tasks, avoid the sync restart helper stopping itself, and wait for the replacement agent before continuing (#925). Thanks @tuha263.
+- Keep watchdog-launched guest agents independent of short-lived scheduled tasks, and avoid the sync restart helper stopping itself. Verify the replacement agent before marking the guest current; a failed restart leaves the upgrade pending (#925). Thanks @tuha263.
+- Keep watchdog-launched guest agents independent of short-lived scheduled tasks, and avoid the sync restart helper stopping itself. Forced sync can restart a hung agent over FreeRDP. Verify the replacement before marking the guest current; a failed restart leaves the upgrade pending (#925). Thanks @tuha263.
+- Keep watchdog-launched guest agents independent of short-lived scheduled tasks, and avoid the sync restart helper stopping itself. Forced sync can restart a hung agent over FreeRDP. Mark the guest current only after the requested restart completes and the replacement answers; otherwise the upgrade remains pending (#925). Thanks @tuha263.
 
 ## [0.12.1] - 2026-10-12
 
