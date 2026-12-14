@@ -35,6 +35,7 @@ def test_desktop_template():
         mime_types=";".join(app.mime_types) + ";",
         wm_class="winword",
         folder_line="",
+        desktop_action_name="Windows Desktop",
     )
 
     assert "Name=Microsoft Word" in content
@@ -44,6 +45,9 @@ def test_desktop_template():
     assert "Categories=Office;WordProcessor;" in content
     assert "MimeType=application/msword;" in content
     assert "StartupWMClass=winword" in content
+    assert "Actions=WindowsDesktop;\n" in content
+    assert "[Desktop Action WindowsDesktop]\nName=Windows Desktop\n" in content
+    assert "Exec=winpodx app run desktop\n" in content
 
 
 def test_register_mime_excludes_http_https_from_default_grab(tmp_path, monkeypatch):
@@ -285,12 +289,12 @@ def test_install_desktop_entry_strips_newlines_in_full_name(tmp_path, monkeypatc
     desktop_path = install_desktop_entry(app)
     content = desktop_path.read_text(encoding="utf-8")
 
-    # The only Exec= line is winpodx's own; the injected one must be gone.
+    # Both Exec= lines must be WinPodX's; the injected one must be gone.
     exec_lines = [ln for ln in content.splitlines() if ln.startswith("Exec=")]
-    assert exec_lines == ["Exec=winpodx app run evil %u"]
+    assert exec_lines == ["Exec=winpodx app run evil %u", "Exec=winpodx app run desktop"]
     # Name= stays on a single line with the newline collapsed to a space.
     name_lines = [ln for ln in content.splitlines() if ln.startswith("Name=")]
-    assert len(name_lines) == 1
+    assert len(name_lines) == 2  # app name and the launcher action label
     assert "touch /tmp/pwned" in name_lines[0]  # payload neutralised into the name text
 
 
@@ -711,10 +715,15 @@ def test_install_desktop_entry_uses_absolute_exec_path(tmp_path, monkeypatch):
         name="notepad",
         full_name="Notepad",
         executable="C:\\notepad.exe",
+        start_menu_folder="Accessories",
     )
     desktop_path = install_desktop_entry(app)
-    content = desktop_path.read_text(encoding="utf-8")
-    assert "Exec=/home/u/.local/bin/winpodx app run notepad %u" in content
+    entry = configparser.ConfigParser(interpolation=None)
+    entry.read(desktop_path, encoding="utf-8")
+    assert entry["Desktop Entry"]["Exec"] == "/home/u/.local/bin/winpodx app run notepad %u"
+    assert entry["Desktop Entry"]["Actions"] == "WindowsDesktop;"
+    action = entry["Desktop Action WindowsDesktop"]
+    assert action["Exec"] == "/home/u/.local/bin/winpodx app run desktop"
 
 
 def test_winpodx_exe_falls_back_to_bare_name(monkeypatch):
@@ -1043,6 +1052,46 @@ def test_winpodx_exe_prefers_appimage_over_ephemeral_mount(tmp_path, monkeypatch
     monkeypatch.setattr(entry_mod.shutil, "which", lambda name: "/tmp/.mount_abc/usr/bin/winpodx")
 
     assert entry_mod._winpodx_exe() == str(appimage)
+
+
+@pytest.mark.parametrize(
+    ("filename", "encoded", "prefix"),
+    [
+        ("WinPodX Desktop.AppImage", "WinPodX Desktop.AppImage", ""),
+        ('WinPodX "$`\\.AppImage', r'WinPodX \\"\\$\\`\\\\.AppImage', ""),
+        (
+            "WinPodX 100%.AppImage",
+            "WinPodX 100%%.AppImage",
+            r'/bin/sh -c "exec \\"\\$@\\"" winpodx ',
+        ),
+    ],
+)
+def test_launcher_exec_quotes_appimage_path(tmp_path, monkeypatch, filename, encoded, prefix):
+    appimage = _make_exe(tmp_path / filename)
+    monkeypatch.setenv("APPIMAGE", str(appimage))
+    app = AppInfo(name="notepad", full_name="Notepad", executable="C:\\notepad.exe")
+
+    entry = configparser.ConfigParser(interpolation=None)
+    entry.read(install_desktop_entry(app), encoding="utf-8")
+    token = f'{prefix}"{tmp_path / encoded}"'
+    assert entry["Desktop Entry"]["Exec"] == f"{token} app run notepad %u"
+    assert entry["Desktop Action WindowsDesktop"]["Exec"] == f"{token} app run desktop"
+
+    entry.read(entry_mod.install_desktop_shortcut(), encoding="utf-8")
+    assert entry["Desktop Entry"]["Exec"] == f"{token} app run desktop"
+
+
+def test_gio_loads_launchers_with_percent_in_appimage_path(tmp_path, monkeypatch):
+    gio = pytest.importorskip("gi.repository.Gio")
+    appimage = _make_exe(tmp_path / "WinPodX 100%.AppImage")
+    monkeypatch.setenv("APPIMAGE", str(appimage))
+    app = AppInfo(name="notepad", full_name="Notepad", executable="C:\\notepad.exe")
+
+    for path in (install_desktop_entry(app), entry_mod.install_desktop_shortcut()):
+        info = gio.DesktopAppInfo.new_from_filename(str(path))
+        assert info is not None
+        assert info.get_executable() == "/bin/sh"
+        assert f'"{tmp_path}/WinPodX 100%%.AppImage"' in info.get_commandline()
 
 
 def test_installed_entry_has_absolute_exec(tmp_path, monkeypatch):

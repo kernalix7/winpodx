@@ -14,6 +14,8 @@ winpodx app run desktop           # Full Windows desktop
 
 Or just click an app icon in your application menu — WinPodX registers every discovered Windows app as a `.desktop` entry the first time the pod boots.
 
+On desktops that show launcher actions, right-click a Windows app's launcher or grouped taskbar icon and choose **Windows Desktop** to open the full Windows desktop. This is a shortcut, not a copy of the Windows app's Jump List or a replacement for the Linux window menu. Run `winpodx app install-all` to update existing launchers.
+
 ### Reopening the full desktop
 
 Reopening **Full Desktop** from the CLI, tray, or GUI reuses the tracked FreeRDP client. WinPodX invokes optional `wmctrl` or `xdotool` to request activation of that client's PID-owned X11/XWayland window, not another window with a similar title or class. These tools are not installed automatically and are not required to launch the desktop.

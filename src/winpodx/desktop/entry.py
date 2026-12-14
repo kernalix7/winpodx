@@ -12,6 +12,7 @@ import tempfile
 from pathlib import Path
 
 from winpodx.core.app import AppInfo
+from winpodx.core.i18n import tr
 from winpodx.desktop._svg_export import _export_png_svg
 from winpodx.desktop.icons import _install_user_file
 from winpodx.desktop.menu import (
@@ -38,7 +39,12 @@ Keywords=windows;winpodx;rdp;{name};
 Terminal=false
 StartupNotify=true
 StartupWMClass={wm_class}
-{folder_line}"""
+{folder_line}Actions=WindowsDesktop;
+
+[Desktop Action WindowsDesktop]
+Name={desktop_action_name}
+Exec={winpodx_exe} app run desktop
+"""
 
 # Default Comment when discovery couldn't pull a real description from
 # the app's metadata. Better than nothing — keeps the .desktop spec's
@@ -149,6 +155,28 @@ def _winpodx_exe() -> str:
     return "winpodx"
 
 
+def _winpodx_exec_prefix() -> str:
+    """Encode the command prefix for launching WinPodX from a desktop entry."""
+    program = _winpodx_exe()
+    # GIO checks the executable exists before expanding field codes. Make the
+    # percent-bearing path an argument to a fixed script, never shell source.
+    prefix = r'/bin/sh -c "exec \\"\\$@\\"" winpodx ' if "%" in program else ""
+    program = program.replace("%", "%%")
+    if not any(char in program for char in " \t\n\r\"'\\><~|&;$*?#()`"):
+        return prefix + program
+    # Desktop-entry string escapes are decoded before Exec argument quoting.
+    program = (
+        program.replace("\\", r"\\\\")
+        .replace('"', r'\\"')
+        .replace("$", r"\\$")
+        .replace("`", r"\\`")
+        .replace("\t", r"\t")
+        .replace("\n", r"\n")
+        .replace("\r", r"\r")
+    )
+    return f'{prefix}"{program}"'
+
+
 def _is_executable_file(path: Path) -> bool:
     """True when ``path`` is an existing file we are allowed to execute."""
     try:
@@ -214,7 +242,7 @@ def install_desktop_entry(app: AppInfo) -> Path:
     ]
 
     content = DESKTOP_TEMPLATE.format(
-        winpodx_exe=_winpodx_exe(),
+        winpodx_exe=_winpodx_exec_prefix(),
         full_name=full_name,
         name=app.name,
         comment=comment,
@@ -223,6 +251,7 @@ def install_desktop_entry(app: AppInfo) -> Path:
         mime_types=";".join(mime_entries) + ";" if mime_entries else "",
         wm_class=wm_class,
         folder_line=folder_line,
+        desktop_action_name=tr("Windows Desktop"),
     )
 
     desktop_path = dest_dir / f"winpodx-{app.name}.desktop"
@@ -258,7 +287,7 @@ def install_desktop_shortcut() -> Path:
     dest_dir.mkdir(parents=True, exist_ok=True)
 
     content = _DESKTOP_SHORTCUT_TEMPLATE.format(
-        winpodx_exe=_winpodx_exe(),
+        winpodx_exe=_winpodx_exec_prefix(),
         categories=f"{category_for_folder('')};",
     )
 

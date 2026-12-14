@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -805,7 +806,13 @@ def _entry_exec_program(entry_path) -> str:
     try:
         for line in entry_path.read_text(encoding="utf-8", errors="replace").splitlines():
             if line.startswith("Exec="):
-                parts = line[len("Exec=") :].strip().split()
+                # The key-file string escapes are removed before Exec quoting.
+                escapes = {"s": " ", "t": "\t", "n": "\n", "r": "\r", "\\": "\\"}
+                command = re.sub(r"\\([stnr\\])", lambda m: escapes[m[1]], line[5:]).lstrip()
+                if command.startswith('"'):
+                    quoted = re.match(r'^"((?:\\.|[^"\\])*)"(?:\s|$)', command, re.DOTALL)
+                    return re.sub(r'\\(["`$\\])', r"\1", quoted[1]) if quoted else ""
+                parts = command.split(maxsplit=1)
                 return parts[0] if parts else ""
     except OSError:
         return ""
