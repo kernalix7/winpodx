@@ -20,6 +20,12 @@ Reopening **Full Desktop** from the CLI, tray, or GUI reuses the tracked FreeRDP
 
 If the tools cannot request activation, WinPodX logs a warning and displays *The desktop session is already running, but its window could not be activated. Switch to the existing FreeRDP window.* The running session stays tracked and no duplicate client is started. A compositor, especially on Wayland, may also ignore an otherwise successful activation request; switch to the existing window manually in that case.
 
+### Start or taskbar search keeps loading
+
+First check whether the same Windows account has another session open. Run `quser` in a Windows Command Prompt; disconnected sessions are included. Save your work and **sign out** of the web viewer's Windows session and any RDP sessions for that account, including the Full Desktop session where search failed. Just closing the windows leaves the sessions signed in. Then open a fresh Full Desktop session and test search again. If you need to keep multiple sessions open, use **Start → All apps** or **Win+R** to start apps without search.
+
+[Microsoft documents a Windows Search limitation](https://jpwinsup.github.io/blog/2026/12/08/Shell/Search/SearchNotWorkingInMultipleRDPSessionsWithSameUser/) on some multi-session builds: an earlier session can hold shared search data open, causing a later session for the same account to keep loading. This can also happen between a console session (the web viewer) and an RDP session, even while `WSearch` is running. If the problem persists with only one session, include your Windows build (`winver`), whether search works in the web viewer, and the `quser` session states (with usernames redacted) in a bug report.
+
 ## Using an existing Windows PC (manual RDP backend)
 
 Use the `manual` backend to open the full desktop of an existing Windows PC without creating or managing a local VM. Install FreeRDP 3+ on Linux. On Windows Pro, Enterprise, Education, or Server, enable **Settings → System → Remote Desktop** and allow the account to connect. Windows Home cannot host RDP. Keep Network Level Authentication (NLA) enabled and allow the RDP port only on a trusted LAN or VPN.
