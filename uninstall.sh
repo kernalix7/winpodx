@@ -433,11 +433,148 @@ fi
 
 # --- 3. Icons ---
 ICON_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor"
+# Match the canonical packages emitted by desktop/mime_icons.py. V1 proves
+# ownership of the XML only; V2 also records the exact PNG path and content.
+owned_document_icon_entries() {
+    local file="$1" stem="$2" mime name mime_digest png_digest size previous=""
+    local LC_ALL=C i
+    local -a rows=() entries=()
+    local row='^  <mime-type type="([a-z0-9][a-z0-9.+_-]{0,126}/[a-z0-9][a-z0-9.+_-]{0,126})"><icon name="([a-z0-9_-]+)"/></mime-type>'
+    local v2=false
+    mapfile -t rows < "$file" || return 1
+    (( ${#rows[@]} > 4 && ${#rows[@]} <= 20 )) || return 1
+    [[ "${rows[0]}" == '<?xml version="1.0" encoding="UTF-8"?>' &&
+       "${rows[2]}" == '<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">' &&
+       "${rows[-1]}" == '</mime-info>' ]] || return 1
+    case "${rows[1]}" in
+        '<!-- winpodx:document-icons:v2 -->')
+            v2=true
+            row+='<!-- (16|22|24|32|48|64|128|256)x([0-9]+) ([a-f0-9]{64}) -->$'
+            ;;
+        '<!-- winpodx:document-icons:v1 -->') row+='$' ;;
+        *) return 1 ;;
+    esac
+    # mapfile alone cannot distinguish a missing final newline or NUL bytes.
+    printf '%s\n' "${rows[@]}" | cmp -s -- "$file" - || return 1
+    for ((i = 3; i < ${#rows[@]} - 1; i++)); do
+        [[ "${rows[i]}" =~ $row ]] || return 1
+        mime="${BASH_REMATCH[1]}" name="${BASH_REMATCH[2]}"
+        [[ "$mime" > "$previous" ]] || return 1
+        previous="$mime"
+        mime_digest="$(printf '%s' "$mime" | sha256sum)" || return 1
+        if [[ "$v2" == true ]]; then
+            size="${BASH_REMATCH[3]}" png_digest="${BASH_REMATCH[5]}"
+            [[ "$size" == "${BASH_REMATCH[4]}" &&
+               "$name" == "$stem-${mime_digest:0:16}-${png_digest:0:16}" ]] || return 1
+            entries+=("${size}x${size} $name $png_digest")
+        else
+            [[ "$name" == "$stem-${mime_digest:0:16}" ]] || return 1
+        fi
+    done
+    if [[ "$v2" == true ]]; then
+        printf '%s\n' "${entries[@]}"
+    fi
+}
+
+ensure_document_state_file() {
+    local marker="$1" tmp
+    [[ ! -L "$marker" ]] || return 1
+    if [[ -e "$marker" ]]; then
+        [[ -f "$marker" ]]
+        return
+    fi
+    # Publish a regular file without opening or replacing anything at the path.
+    tmp="$(mktemp -- "$marker.XXXXXX")" || return 1
+    ln -T -- "$tmp" "$marker" 2>/dev/null || true
+    rm -f -- "$tmp"
+    [[ ! -L "$marker" && -f "$marker" ]]
+}
+
+remove_recorded_document_pngs() {
+    local entries="$1" size_dir icon_name expected icon_path digest
+    [[ -n "$entries" && ! -L "${ICON_DIR%/*}" && ! -L "$ICON_DIR" ]] || return 0
+    while read -r size_dir icon_name expected; do
+        size_dir="$ICON_DIR/$size_dir"
+        [[ ! -L "$size_dir" && ! -L "$size_dir/mimetypes" ]] || continue
+        icon_path="$size_dir/mimetypes/$icon_name.png"
+        [[ ! -L "$icon_path" && -f "$icon_path" ]] || continue
+        digest="$(sha256sum < "$icon_path")" || continue
+        [[ "${digest%% *}" == "$expected" ]] || continue
+        rm -f -- "$icon_path" || log "Could not remove WinPodX document icon: $icon_path"
+    done <<< "$entries"
+}
+
+remove_document_icons() {
+    local data_root="${XDG_DATA_HOME:-$HOME/.local/share}"
+    # Like Python's Path, discard trailing separators and "." components
+    # before checking the XDG boundary itself rather than a link's target.
+    while [[ "$data_root" == */ || "$data_root" == */. ]]; do
+        data_root="${data_root%/.}"
+        data_root="${data_root%/}"
+    done
+    [[ ! -L "$data_root" ]] || return 0
+    local mime_root="$data_root/mime"
+    local marker="$mime_root/.winpodx-document-rebuild-pending"
+    # Keep this file in place and share its inode with desktop/mime_icons.py.
+    local lock="$mime_root/.winpodx-document.lock" lock_fd
+    local LC_ALL=C package stem entries unsafe_path
+    [[ -d "$mime_root" && ! -L "$mime_root" && ! -L "$mime_root/packages" ]] || return 0
+    if ! command -v flock >/dev/null 2>&1 ||
+        ! ensure_document_state_file "$lock" ||
+        ! exec {lock_fd}<>"$lock" ||
+        [[ -L "$lock" || ! "$lock" -ef "/proc/self/fd/$lock_fd" ]]; then
+        log "Skipping WinPodX document icon cleanup: could not open the user MIME database lock: $lock"
+        return 0
+    fi
+    # Package removal runs this synchronously for each user. Do not wait forever
+    # for another process to finish a refresh.
+    local lock_status=0
+    flock -x -w 10 -E 75 "$lock_fd" || lock_status=$?
+    if [[ "$lock_status" == 75 ]]; then
+        log "Skipping WinPodX document icon cleanup: timed out waiting for the user MIME database lock: $lock"
+        return 0
+    elif [[ "$lock_status" != 0 ]]; then
+        log "Skipping WinPodX document icon cleanup: could not acquire the user MIME database lock: $lock"
+        return 0
+    fi
+    for package in "$mime_root/packages"/winpodx-document-*.xml; do
+        [[ ! -L "$package" && -f "$package" ]] || continue
+        stem="${package##*/}"
+        stem="${stem%.xml}"
+        [[ "$stem" =~ ^winpodx-document-[a-z0-9_-]{1,64}$ ]] || continue
+        entries="$(owned_document_icon_entries "$package" "$stem")" || continue
+        if ! ensure_document_state_file "$marker"; then
+            log "Could not mark the user MIME database for rebuilding: $marker"
+            break
+        fi
+        rm -f -- "$package" || continue
+        remove_recorded_document_pngs "$entries"
+    done
+    if [[ ! -L "$marker" && -f "$marker" ]]; then
+        if command -v update-mime-database >/dev/null 2>&1 &&
+            unsafe_path="$(find "$mime_root" -maxdepth 2 -path "$mime_root/packages" -prune \
+                -o -type l -print -quit)" &&
+            [[ -z "$unsafe_path" ]] &&
+            update-mime-database "$mime_root" 2>/dev/null; then
+            if [[ ! -L "$marker" ]] && rm -f -- "$marker"; then
+                log "Rebuilt the user MIME database after removing WinPodX document icons"
+            else
+                log "Could not clear the user MIME rebuild marker: $marker"
+            fi
+        else
+            log "Could not rebuild the user MIME database after removing WinPodX document icons"
+        fi
+    fi
+}
+(remove_document_icons)
+
 if [[ -d "$ICON_DIR" ]]; then
-    ICON_COUNT=$(find "$ICON_DIR" \( -name "winpodx-*" -o -name "winpodx.svg" \) 2>/dev/null | wc -l)
+    ICON_COUNT=$(find "$ICON_DIR" ! -path '*/mimetypes/*' \
+        \( -name "winpodx-*" -o -name "winpodx.svg" \) 2>/dev/null | wc -l)
     if [[ "$ICON_COUNT" -gt 0 ]]; then
         if ask "Remove $ICON_COUNT icons?"; then
-            find "$ICON_DIR" \( -name "winpodx-*" -o -name "winpodx.svg" \) -delete 2>/dev/null || true
+            find "$ICON_DIR" ! -path '*/mimetypes/*' \
+                \( -name "winpodx-*" -o -name "winpodx.svg" \) -delete 2>/dev/null || true
             log "Removed $ICON_COUNT icons"
             REMOVED=$((REMOVED + ICON_COUNT))
         fi
@@ -451,20 +588,64 @@ if [[ -d "$ICON_DIR" ]]; then
 fi
 
 # --- 4. MIME associations ---
-MIMEINFO="${XDG_DATA_HOME:-$HOME/.local/share}/applications/mimeinfo.cache"
-if [[ -f "$MIMEINFO" ]] && grep -q "winpodx" "$MIMEINFO" 2>/dev/null; then
-    sed -i '/winpodx/d' "$MIMEINFO" 2>/dev/null || true
-    log "Cleaned WinPodX MIME associations"
-fi
-# mimeapps.list keeps [Default Applications] / [Added Associations] entries
-# pointing at winpodx-*.desktop (written by `winpodx app install --mime` and
-# `winpodx doctor --fix` via xdg-mime default). Left behind they dangle at
-# removed handlers. Drop any line that references a winpodx handler.
-MIMEAPPS="${XDG_CONFIG_HOME:-$HOME/.config}/mimeapps.list"
-if [[ -f "$MIMEAPPS" ]] && grep -q "winpodx-" "$MIMEAPPS" 2>/dev/null; then
-    sed -i '/winpodx-/d' "$MIMEAPPS" 2>/dev/null || true
-    log "Cleaned WinPodX entries from mimeapps.list"
-fi
+# Remove individual desktop IDs, not whole MIME rows: native handlers may
+# share a row with a WinPodX app. Only edit user-level association files.
+scrub_winpodx_associations() {
+    local file="$1" tmp
+    if [[ -L "$file" ]]; then
+        log "Skipping symlinked MIME association file: $file"
+        return 0
+    fi
+    [[ -f "$file" ]] && grep -q 'winpodx' "$file" || return 0
+    tmp="$(mktemp -- "$file.XXXXXX")" || return 1
+    if ! awk '
+        /^\[/ {
+            group = $0
+            sub(/\r$/, "", group)
+            associations = (group == "[MIME Cache]" || group == "[Default Applications]" ||
+                            group == "[Added Associations]" || group == "[Removed Associations]")
+        }
+        associations && /^[[:alnum:]][^=]*=/ {
+            eq = index($0, "=")
+            n = split(substr($0, eq + 1), ids, ";")
+            keep = ""
+            removed = 0
+            for (i = 1; i <= n; i++) {
+                id = ids[i]
+                gsub(/^[[:space:]]+|[[:space:]]+$/, "", id)
+                if (id ~ /^winpodx(-[^;[:space:]]+)?\.desktop$/) {
+                    removed = 1
+                } else if (id != "") {
+                    keep = keep id ";"
+                }
+            }
+            if (removed) {
+                if (keep != "") print substr($0, 1, eq) keep ($0 ~ /\r$/ ? "\r" : "")
+                next
+            }
+        }
+        { print }
+    ' "$file" > "$tmp"; then
+        rm -f -- "$tmp"
+        return 1
+    fi
+    if cmp -s -- "$tmp" "$file"; then
+        rm -f -- "$tmp"
+    elif chmod --reference="$file" -- "$tmp" && mv -f -- "$tmp" "$file"; then
+        log "Cleaned WinPodX associations in $file"
+    else
+        rm -f -- "$tmp"
+        return 1
+    fi
+}
+
+MIME_CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}"
+for associations_file in "$DESKTOP_DIR/mimeinfo.cache" \
+    "$MIME_CONFIG_DIR/mimeapps.list" "$MIME_CONFIG_DIR"/*-mimeapps.list \
+    "$DESKTOP_DIR/mimeapps.list" "$DESKTOP_DIR"/*-mimeapps.list; do
+    scrub_winpodx_associations "$associations_file" ||
+        log "Could not clean WinPodX associations in $associations_file"
+done
 
 # --- 5. App definitions ---
 DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/winpodx"

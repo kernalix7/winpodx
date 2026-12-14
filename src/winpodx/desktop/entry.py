@@ -339,6 +339,10 @@ def remove_desktop_entry(app_name: str) -> None:
     desktop_path = apps_dir / f"winpodx-{app_name}.desktop"
     desktop_path.unlink(missing_ok=True)
 
+    from winpodx.desktop.mime_icons import remove_mime_icons
+
+    remove_mime_icons(app_name)
+
     # Clean both scalable/apps (SVG) and sized dirs (PNG fallbacks from old installs).
     hicolor = icons_dir()
     scalable_apps = hicolor / "scalable" / "apps"

@@ -27,6 +27,9 @@
 #     "start_menu_folder": str }   # #581 Goal 2: relative Start Menu subfolder
 #                                  # ("" for top-level / non-.lnk sources)
 #
+# With document icon discovery enabled: "document_icons" maps a subset of
+# the entry's "extensions" to base64-encoded PNGs from file type associations.
+#
 # Semantic contract for `launch_uri`:
 #   - source == "uwp"   : bare AUMID of the form `PackageFamilyName!AppId`
 #                         (NO `shell:AppsFolder\` prefix -- the host prepends
@@ -58,6 +61,9 @@ param(
 # switch forces it for direct file / CLI runs.
 $WinpodxFullScan = $false
 if ($FullScan.IsPresent) { $WinpodxFullScan = $true }
+
+# #851: the host rewrites this literal only when document icons are enabled.
+$WinpodxMimeIcons = $false
 
 $ErrorActionPreference = 'Continue'
 
@@ -246,6 +252,7 @@ if ($DryRun) {
             start_menu_folder = 'Accessories'
         }
     )
+    if ($WinpodxMimeIcons) { $canned[0]['document_icons'] = [ordered]@{} }
     # @(...) wrapper forces array even for single element on PS 5.1.
     ConvertTo-Json -InputObject @($canned) -Depth 6 -Compress
     exit 0
@@ -327,6 +334,14 @@ $seen    = @{}
 # extensions to MIME types for the .desktop MimeType=.
 $script:WinpodxExtMap = $null
 $script:WinpodxIdCache = @{}
+if ($WinpodxMimeIcons) {
+    $script:WinpodxCapabilitiesProgIds = @{}
+    $script:WinpodxUserChoiceProgIds = @{}
+    $script:WinpodxClassProgIds = @{}
+    $script:WinpodxProgIconCache = @{}
+    $script:WinpodxIconResourceCache = @{}
+    $script:WinpodxPackageRoots = @{}
+}
 
 # URL-scheme harvest state (#421 mailto->Outlook + #694). Same shape as
 # WinpodxExtMap: {identity -> List[<scheme>]} built ONCE per run, identity being
@@ -434,6 +449,7 @@ function Build-ExtMap {
         foreach ($ext in (Get-RegistrySubKeys $cu $fe)) {
             if ($ext -notmatch '^\.[a-z0-9]{1,16}$') { continue }
             $uc = Get-RegistryValue $cu "$fe\$ext\UserChoice" 'ProgId'
+            if ($WinpodxMimeIcons -and $uc) { $script:WinpodxUserChoiceProgIds[$ext] = $uc }
             foreach ($id in (Resolve-Identity $uc)) { Add-ExtTo $map $id $ext }
         }
         # Per-app DECLARED associations: RegisteredApplications -> Capabilities\
@@ -450,7 +466,21 @@ function Build-ExtMap {
                 $fa = Get-RegistryValues $hive "$capRel\FileAssociations"
                 foreach ($ext in $fa.Keys) {
                     if ($ext -notlike '.*') { continue }
-                    foreach ($id in (Resolve-Identity $fa[$ext])) { Add-ExtTo $map $id $ext }
+                    $progId = $fa[$ext]
+                    foreach ($id in (Resolve-Identity $progId)) {
+                        Add-ExtTo $map $id $ext
+                        if ($WinpodxMimeIcons -and $ext -match '^\.[a-z0-9]{1,16}$') {
+                            $key = "$id|$ext"
+                            if (-not $script:WinpodxCapabilitiesProgIds.ContainsKey($key)) {
+                                $script:WinpodxCapabilitiesProgIds[$key] = [System.Collections.Generic.List[string]]::new()
+                            }
+                            $candidates = $script:WinpodxCapabilitiesProgIds[$key]
+                            # The surrounding scan keeps its historical LM/CU
+                            # order; prefer CU if both register this handler.
+                            if ($hive -eq $cu) { $candidates.Insert(0, $progId) }
+                            else { $candidates.Add($progId) }
+                        }
+                    }
                 }
             }
         }
@@ -468,22 +498,24 @@ function Build-ExtMap {
     return $map
 }
 
+function Get-AppExtensionIdentities {
+    param([string]$ExePath, [string]$LaunchUri)
+    if ($LaunchUri) {
+        $aumid = $LaunchUri -replace '^shell:AppsFolder\\', ''
+        if ($aumid) { "aumid:$aumid" }
+    }
+    if ($ExePath) { "exe:" + ([System.IO.Path]::GetFileName($ExePath)).ToLower() }
+}
+
 function Get-AppExtensions {
-    # Extensions the given app handles, matched by AUMID (UWP, from launch_uri =
-    # "shell:AppsFolder\<AUMID>") then by exe basename (Win32).
+    # Extensions the given app handles, matched by AUMID or exe basename.
     param([string]$ExePath, [string]$LaunchUri)
     try {
         if ($null -eq $script:WinpodxExtMap) { $script:WinpodxExtMap = Build-ExtMap }
-        $keys = New-Object System.Collections.Generic.List[string]
-        if ($LaunchUri) {
-            $aumid = $LaunchUri -replace '^shell:AppsFolder\\', ''
-            if ($aumid) { $keys.Add("aumid:$aumid") }
-        }
-        if ($ExePath) { $keys.Add("exe:" + ([System.IO.Path]::GetFileName($ExePath)).ToLower()) }
         # Union every matching identity (an app discovered with both an AUMID
         # and an exe path can have entries under both keys).
         $acc = New-Object System.Collections.Generic.List[string]
-        foreach ($k in $keys) {
+        foreach ($k in (Get-AppExtensionIdentities $ExePath $LaunchUri)) {
             if ($script:WinpodxExtMap.ContainsKey($k)) {
                 foreach ($x in $script:WinpodxExtMap[$k]) { if (-not $acc.Contains($x)) { $acc.Add($x) } }
             }
@@ -492,6 +524,224 @@ function Get-AppExtensions {
         return @($acc)
     } catch { return @() }
     return @()
+}
+
+# --- Opt-in document icons (#851) -----------------------------------------
+
+function Get-DocumentIconLocation {
+    param([string]$Location)
+    # A DefaultIcon is a literal path, optionally quoted, with an optional
+    # signed comma index. Never interpret it as a command or shell locator.
+    if (-not $Location -or $Location.Length -gt $MAX_PATH_LEN -or
+        $Location -notmatch '\A\s*(?:"(?<file>[^"]+)"|(?<file>[^"]+?))(?:\s*,\s*(?<index>[+-]?[0-9]+))?\s*\z') {
+        return
+    }
+    $file = $Matches['file']
+    $index = 0
+    if ($Matches['index'] -and -not [int]::TryParse($Matches['index'], [ref]$index)) { return }
+    # Negative indices are resource IDs (16-bit), not offsets.
+    if ($index -lt -65535) { return }
+    $file = [Environment]::ExpandEnvironmentVariables($file).Replace('/', '\')
+    if ($file -notmatch '\.(ico|exe|dll)\z' -or -not (Test-LocalIconPath $file)) { return }
+    return [pscustomobject]@{ Path = $file; Index = $index }
+}
+
+function Test-LocalIconPath {
+    param([string]$Path)
+    if ($Path.Length -gt $MAX_PATH_LEN -or
+        $Path -notmatch '\A[a-z]:\\[^\\/:*?"<>|\x00-\x1f]+(?:\\[^\\/:*?"<>|\x00-\x1f]+)*\z') { return $false }
+    foreach ($part in $Path.Substring(3).Split([char]'\')) {
+        if ($part -match '[. ]\z' -or
+            $part -match '\A(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9\u00b9\u00b2\u00b3]) *(?:\.|\z)') {
+            return $false
+        }
+    }
+    return $true
+}
+
+function Test-LocalIconFile {
+    param([string]$Path)
+    # Caller checked drive-absolute syntax. No network drives or reparse
+    # points: even a drive-letter path could otherwise resolve to a share.
+    $root = $Path.Substring(0, 3)
+    $drive = [System.IO.DriveInfo]::new($root)
+    if ($drive.DriveType -notin @('Fixed', 'Removable', 'CDRom', 'Ram')) {
+        return $false
+    }
+    $current = $root
+    foreach ($part in $Path.Substring(3).Split([char]'\')) {
+        $current = [System.IO.Path]::Combine($current, $part)
+        try { $attributes = [System.IO.File]::GetAttributes($current) }
+        catch { return $false }
+        if ($attributes -band ([System.IO.FileAttributes]::ReparsePoint -bor [System.IO.FileAttributes]::Device)) {
+            return $false
+        }
+    }
+    return -not ($attributes -band [System.IO.FileAttributes]::Directory)
+}
+
+function Get-AppxDocumentIconLocation {
+    param([string]$Location)
+    # Resolve only the AppX file-asset form. Do not pass indirect registry
+    # strings to shell/MRT APIs. The package root comes from Get-AppxPackage,
+    # not from the registry, and the resource authority must match its name.
+    if ($Location.Length -gt $MAX_PATH_LEN -or
+        $Location -notmatch '\A@\{(?<package>[a-z0-9_.-]+)\?ms-resource://(?<name>[a-z0-9_.-]*)/Files/(?<asset>[a-z0-9_. /-]+\.png)\}\z') {
+        return
+    }
+    $pkg = $script:WinpodxPackageRoots[$Matches['package']]
+    if (-not $pkg -or ($Matches['name'] -and $Matches['name'] -ne $pkg.Name)) { return }
+    $relative = $Matches['asset'].Replace('/', '\')
+    if ($relative.StartsWith('\') -or $relative.Split([char]'\') -contains '..') { return }
+    $basePath = [System.IO.Path]::Combine($pkg.InstallLocation, $relative)
+    if (-not (Test-LocalIconPath $basePath)) { return }
+    if (Test-LocalIconFile $basePath) { return [pscustomobject]@{ Path = $basePath; Index = 0 } }
+    $stem = $basePath.Substring(0, $basePath.Length - 4)
+    # The PRI asset can name an unqualified file even when only packaged
+    # target-size or DPI-scale variants exist. Probe a bounded list.
+    foreach ($variant in @('targetsize-32', 'targetsize-32_altform-unplated',
+            'targetsize-48', 'targetsize-48_altform-unplated', 'targetsize-24',
+            'targetsize-24_altform-unplated', 'targetsize-16', 'targetsize-16_altform-unplated',
+            'scale-100', 'scale-125', 'scale-150', 'scale-200', 'scale-400')) {
+        $path = "$stem.$variant.png"
+        if (Test-LocalIconFile $path) { return [pscustomobject]@{ Path = $path; Index = 0 } }
+    }
+}
+
+function Read-DocumentIconPng {
+    param([string]$Path, [int]$Index)
+    $handle = [IntPtr]::Zero
+    $icon = $null; $bmp = $null; $resized = $null; $g = $null; $ms = $null
+    try {
+        if (-not (Test-LocalIconFile $Path)) { return '' }
+        if (-not ('System.Drawing.Bitmap' -as [type])) {
+            Add-Type -AssemblyName System.Drawing -ErrorAction Stop
+        }
+        if ($Path -match '\.png\z') {
+            $info = [System.IO.FileInfo]::new($Path)
+            if ($info.Length -gt 1MB) { return '' }
+            $bmp = [System.Drawing.Image]::FromFile($Path)
+            $pngFormat = [System.Drawing.Imaging.ImageFormat]::Png
+            if ($bmp.RawFormat.Guid -ne $pngFormat.Guid -or $bmp.Width -gt 1024 -or $bmp.Height -gt 1024) {
+                return ''
+            }
+        } else {
+            if (-not ('Winpodx.DocumentIcon' -as [type])) {
+                if ($script:WinpodxDocIconInteropTried) { return '' }
+                $script:WinpodxDocIconInteropTried = $true
+                Add-Type -Namespace Winpodx -Name DocumentIcon -ErrorAction Stop -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("shell32.dll", EntryPoint="ExtractIconExW", CharSet=System.Runtime.InteropServices.CharSet.Unicode, ExactSpelling=true)]
+public static extern uint ExtractIconEx(string file, int index, out System.IntPtr large, System.IntPtr small, uint count);
+[System.Runtime.InteropServices.DllImport("shell32.dll", EntryPoint="SHDefExtractIconW", CharSet=System.Runtime.InteropServices.CharSet.Unicode, ExactSpelling=true)]
+public static extern int SHDefExtractIcon(string file, int index, uint flags, out System.IntPtr large, System.IntPtr small, uint size);
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern bool DestroyIcon(System.IntPtr icon);
+'@
+            }
+            # Use the registered resource, never the app's associated icon.
+            # SHDefExtractIcon also handles system DLLs with MUN resources.
+            $count = [Winpodx.DocumentIcon]::ExtractIconEx($Path, $Index, [ref]$handle, [IntPtr]::Zero, 1)
+            if ($count -ne 1 -or $handle -eq [IntPtr]::Zero) {
+                if ($handle -ne [IntPtr]::Zero) { [void][Winpodx.DocumentIcon]::DestroyIcon($handle) }
+                $handle = [IntPtr]::Zero
+                $hr = [Winpodx.DocumentIcon]::SHDefExtractIcon($Path, $Index, 0, [ref]$handle, [IntPtr]::Zero, $ICON_SIZE)
+                if ($hr -ne 0 -or $handle -eq [IntPtr]::Zero) { return '' }
+            }
+            $icon = [System.Drawing.Icon]::FromHandle($handle)
+            $bmp = $icon.ToBitmap()
+        }
+        $resized = [System.Drawing.Bitmap]::new($ICON_SIZE, $ICON_SIZE)
+        $g = [System.Drawing.Graphics]::FromImage($resized)
+        $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+        $g.DrawImage($bmp, 0, 0, $ICON_SIZE, $ICON_SIZE)
+        $ms = [System.IO.MemoryStream]::new()
+        $resized.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
+        if ($ms.Length -gt 16KB) { return '' }
+        return [Convert]::ToBase64String($ms.GetBuffer(), 0, [int]$ms.Length)
+    } catch {
+        return ''
+    } finally {
+        if ($ms)      { $ms.Dispose() }
+        if ($g)       { $g.Dispose() }
+        if ($resized) { $resized.Dispose() }
+        if ($bmp)     { $bmp.Dispose() }
+        if ($icon)    { $icon.Dispose() }
+        if ($handle -ne [IntPtr]::Zero) { [void][Winpodx.DocumentIcon]::DestroyIcon($handle) }
+    }
+}
+
+function Get-ClassesDefault {
+    param([string]$RelativePath)
+    foreach ($hive in @([Microsoft.Win32.Registry]::CurrentUser, [Microsoft.Win32.Registry]::LocalMachine)) {
+        $value = Get-RegistryValue $hive "SOFTWARE\Classes\$RelativePath" ''
+        if ($value) { return $value }
+    }
+    return ''
+}
+
+function Get-ProgIdDocumentIcon {
+    param([string]$ProgId)
+    # Exclude indirect paths such as Applications\foo.exe: those designate
+    # an application rather than a file type.
+    if ($ProgId -notmatch '\A[a-z0-9][a-z0-9_.-]{0,254}\z') { return '' }
+    if (-not $script:WinpodxProgIconCache.ContainsKey($ProgId)) {
+        $png = ''
+        $raw = Get-ClassesDefault "$ProgId\DefaultIcon"
+        $location = if ($raw.StartsWith('@{')) { Get-AppxDocumentIconLocation $raw }
+                    else { Get-DocumentIconLocation $raw }
+        if ($location) {
+            $key = "$($location.Path)|$($location.Index)"
+            if (-not $script:WinpodxIconResourceCache.ContainsKey($key)) {
+                $script:WinpodxIconResourceCache[$key] = Read-DocumentIconPng $location.Path $location.Index
+            }
+            $png = $script:WinpodxIconResourceCache[$key]
+        }
+        $script:WinpodxProgIconCache[$ProgId] = $png
+    }
+    return $script:WinpodxProgIconCache[$ProgId]
+}
+
+function Get-ExtensionDocumentIcon {
+    param([string]$Ext, [string[]]$Identities)
+    # This app's own declared file type takes precedence over whichever app
+    # currently owns the extension. Otherwise try the current per-user
+    # association, then the extension's registered Classes fallback.
+    foreach ($id in $Identities) {
+        foreach ($progId in $script:WinpodxCapabilitiesProgIds["$id|$Ext"]) {
+            $png = Get-ProgIdDocumentIcon $progId
+            if ($png) { return $png }
+        }
+    }
+    $png = Get-ProgIdDocumentIcon $script:WinpodxUserChoiceProgIds[$Ext]
+    if ($png) { return $png }
+    if (-not $script:WinpodxClassProgIds.ContainsKey($Ext)) {
+        $script:WinpodxClassProgIds[$Ext] = Get-ClassesDefault $Ext
+    }
+    return (Get-ProgIdDocumentIcon $script:WinpodxClassProgIds[$Ext])
+}
+
+function Add-DocumentIcons {
+    param([object[]]$Entries)
+    # Account for every added byte in compressed JSON, including the new
+    # property, keys and separators. Extensions and base64 are ASCII.
+    $remaining = 1MB - ($Entries.Count * ',"document_icons":{}'.Length)
+    foreach ($entry in $Entries) {
+        $icons = [ordered]@{}
+        $entry['document_icons'] = $icons
+        if ($remaining -le 0 -or -not $entry.extensions) { continue }
+        try { $ids = @(Get-AppExtensionIdentities $entry.path $entry.launch_uri) }
+        catch { $ids = @() }
+        foreach ($ext in $entry.extensions) {
+            $png = Get-ExtensionDocumentIcon $ext $ids
+            if (-not $png) { continue }
+            $cost = $ext.Length + $png.Length + 5 # "<ext>":"<base64>"
+            if ($icons.Count) { $cost++ } # comma between members
+            if ($cost -gt $remaining) { continue }
+            $icons[$ext] = $png
+            $remaining -= $cost
+            if ($icons.Count -ge 16 -or $remaining -le 0) { break }
+        }
+    }
 }
 
 function Add-SchemeTo {
@@ -769,6 +1019,9 @@ try {
     } catch { }
     foreach ($pkg in $pkgs) {
         try {
+            if ($WinpodxMimeIcons -and $pkg.PackageFullName -and $pkg.InstallLocation) {
+                $script:WinpodxPackageRoots[$pkg.PackageFullName] = $pkg
+            }
             if ($pkg.IsFramework) { continue }
             if ($pkg.SignatureKind -eq 'System') { continue }
             if (-not $pkg.InstallLocation) { continue }
@@ -1116,6 +1369,7 @@ Emit-EssentialUwp 'windows.immersivecontrolpanel_' 'Settings' 'microsoft.windows
 # --- Emit JSON -------------------------------------------------------------
 
 $output = $results.ToArray()
+if ($WinpodxMimeIcons) { Add-DocumentIcons $output }
 if ($results.Count -ge $MAX_APPS) {
     $output = $output + [ordered]@{ _truncated = $true }
 }

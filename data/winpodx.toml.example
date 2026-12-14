@@ -67,3 +67,7 @@ level = "INFO"            # DEBUG | INFO | WARNING | ERROR | RAW
 
 [ui]
 language = "auto"         # winpodx UI language: auto | en | ko | zh | ja | de | fr | it
+
+[desktop]
+mime_associations = true  # offer supported file types in "Open with"
+mime_icons = false        # opt-in: use Windows document icons for those types

@@ -63,6 +63,52 @@ def test_host_patch_sentinel_is_present_and_unique(discover_source: str):
     assert discover_source.count("$WinpodxFullScan = $false") == 1
 
 
+def test_document_icons_opt_in_sentinel(discover_source: str):
+    assert discover_source.count("$WinpodxMimeIcons = $false") == 1
+
+
+def test_document_icon_location_parsing():
+    """Exercise PowerShell's projection of literal icon locations without registry or I/O."""
+    pwsh = shutil.which("pwsh")
+    if not pwsh:
+        pytest.skip("pwsh not installed on this host")
+    script = r"""
+$ErrorActionPreference = 'Stop'
+$MAX_PATH_LEN = 1024
+$ast = [System.Management.Automation.Language.Parser]::ParseFile('__PATH__', [ref]$null, [ref]$null)
+foreach ($name in 'Get-DocumentIconLocation', 'Test-LocalIconPath') {
+    $definition = $ast.Find({ param($node) $node.Name -eq $name -and
+        $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false)
+    . ([scriptblock]::Create($definition.Extent.Text))
+}
+$env:WINPODX_TEST_ICON_ROOT = 'C:\folder, with spaces'
+$indexed = Get-DocumentIconLocation ' "%WINPODX_TEST_ICON_ROOT%\resource.dll" , -102 '
+if ($indexed.Path -cne 'C:\folder, with spaces\resource.dll' -or $indexed.Index -ne -102) {
+    throw 'Did not parse quoted, expanded path with a negative resource ID'
+}
+$exe = Get-DocumentIconLocation 'C:/apps/viewer.exe,11'
+if ($exe.Path -cne 'C:\apps\viewer.exe' -or $exe.Index -ne 11) {
+    throw 'Did not parse indexed executable'
+}
+$ico = Get-DocumentIconLocation 'C:\assets\document.ico'
+if ($ico.Path -cne 'C:\assets\document.ico' -or $ico.Index -ne 0) {
+    throw 'Did not accept a standalone ICO'
+}
+foreach ($invalid in '%1', '\\server\share\icon.ico', '\\?\C:\icon.ico',
+        'C:relative.ico', 'C:\..\icon.dll', 'C:\CON\icon.dll', 'C:\x.dll:stream.ico',
+        'C:\icon.dll,2147483648', '"C:\icon.dll" -flag', 'https://example.org/icon.ico') {
+    if (Get-DocumentIconLocation $invalid) { throw "Accepted invalid location: $invalid" }
+}
+""".replace("__PATH__", str(DISCOVER_PS1).replace("'", "''"))
+    result = subprocess.run(
+        [pwsh, "-NoProfile", "-NonInteractive", "-Command", script],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+
+
 def test_legacy_sources_are_gated_behind_full_scan(discover_source: str):
     """App Paths (Source 1) and choco/scoop shims (Source 4) must only run in
     full-scan mode, else the default would still flood the menu."""

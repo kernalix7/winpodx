@@ -4,6 +4,21 @@
 
 The full feature set: peripherals & sharing, multi-session RDP, app profiles, and reverse-open (Linux apps in the Windows "Open with…" menu).
 
+## Windows apps in the Linux file manager
+
+Discovered Windows apps can appear in Linux's **Open With** menu for the file types they handle (`desktop.mime_associations`). For example, choosing Word as the default for `.docx` opens those files in Word but does not change their document icons. The app's icon identifies Word in the launcher or app picker; the file manager gets document icons separately from the Linux MIME database and icon theme.
+
+To use Windows document icons for supported types, enable the opt-in and refresh discovery:
+
+```bash
+winpodx config set desktop.mime_icons true
+winpodx app refresh
+```
+
+This requires `desktop.mime_associations` and `update-mime-database` (provided by `shared-mime-info`). It changes the icon for the MIME type in your Linux account, regardless of the app that currently opens it; it does not change the default app. WinPodX leaves existing custom user MIME icons alone, and files without an importable document icon keep their usual icon. To restore the previous icons, run `winpodx config set desktop.mime_icons false`. Removing a WinPodX app or uninstalling WinPodX also removes the corresponding overrides. File managers may need to be reopened to reload cached icons.
+
+This is separate from reverse-open, which adds Linux applications to the Windows **Open with** menu.
+
 ## Reverse-open (Linux apps in Windows "Open with…")
 
 Shipped in v0.5.0, default-on since. Right-click any file inside the Windows guest and your Linux-side handler appears in the "Open with…" menu — Kate for `.txt`, gwenview for `.png`, Firefox for `.html`, and so on. Picking one round-trips the file open back to that discovered Linux app.

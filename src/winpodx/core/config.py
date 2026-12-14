@@ -863,6 +863,10 @@ class DesktopConfig:
     app as the *default* handler (no ``xdg-mime default``) — it only adds it as
     an option. Turn it off to keep discovered apps out of "Open with".
 
+    ``mime_icons`` (default OFF) imports Windows document icons for the file
+    types advertised by discovered apps. It does not change any handler or
+    file type, and requires ``mime_associations``.
+
     ``full_app_scan`` (default OFF, #581) controls how broadly discovery scans
     the guest. Default (False) is Start-Menu-only: discovery surfaces just the
     apps the Windows Start Menu actually shows (Start Menu shortcuts +
@@ -874,10 +878,12 @@ class DesktopConfig:
 
     mime_associations: bool = True
     full_app_scan: bool = False
+    mime_icons: bool = False
 
     def __post_init__(self) -> None:
         self.mime_associations = bool(self.mime_associations)
         self.full_app_scan = bool(self.full_app_scan)
+        self.mime_icons = self.mime_icons is True
 
 
 @dataclass
@@ -1043,6 +1049,7 @@ class Config:
             "desktop": {
                 "mime_associations": self.desktop.mime_associations,
                 "full_app_scan": self.desktop.full_app_scan,
+                "mime_icons": self.desktop.mime_icons,
             },
         }
 

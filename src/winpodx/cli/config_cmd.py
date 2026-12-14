@@ -146,6 +146,7 @@ def _show() -> None:
             v=cfg.desktop.mime_associations
         )
     )
+    print(f"  mime_icons        = {cfg.desktop.mime_icons}")
     print(
         tr("  full_app_scan     = {v}  (off = Start Menu apps only)").format(
             v=cfg.desktop.full_app_scan
@@ -247,6 +248,12 @@ def _set(key: str, value: str | None, *, auto: bool = False) -> None:
     cfg.save()
     display_value = "auto" if key == "pod.ssd" and coerced is None else coerced
     print(tr("Set {key} = {value}").format(key=key, value=display_value))
+
+    if section == "desktop" and field in ("mime_associations", "mime_icons"):
+        if not (cfg.desktop.mime_associations and cfg.desktop.mime_icons):
+            from winpodx.desktop.mime_icons import remove_mime_icons
+
+            remove_mime_icons()
 
     # Budget warning only fires when over-subscribed — default config
     # stays quiet. Applies whenever max_sessions or ram_gb changes.
