@@ -70,6 +70,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 - Keep watchdog-launched guest agents independent of short-lived scheduled tasks, and avoid the sync restart helper stopping itself. Verify the replacement agent before marking the guest current; a failed restart leaves the upgrade pending (#925). Thanks @tuha263.
 - Keep watchdog-launched guest agents independent of short-lived scheduled tasks, and avoid the sync restart helper stopping itself. Forced sync can restart a hung agent over FreeRDP. Verify the replacement before marking the guest current; a failed restart leaves the upgrade pending (#925). Thanks @tuha263.
 - Keep watchdog-launched guest agents independent of short-lived scheduled tasks, and avoid the sync restart helper stopping itself. Forced sync can restart a hung agent over FreeRDP. Mark the guest current only after the requested restart completes and the replacement answers; otherwise the upgrade remains pending (#925). Thanks @tuha263.
+- Bump the OEM bundle revision so existing 0.12.1 guests receive the updated agent watchdog and restart logic even when the host package version is unchanged (#925). Thanks @tuha263.
 
 ## [0.12.1] - 2026-10-12
 
