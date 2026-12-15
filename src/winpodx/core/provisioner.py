@@ -429,6 +429,7 @@ def finish_provisioning(
     require_agent: bool = False,
     with_reverse_open: bool = True,
     with_discovery: bool = True,
+    respawn_agent: bool = True,
     retries: int = 5,
     on_progress: Callable[[str, str], None] | None = None,
     wait_fn: Callable[[Config, int], bool] | None = None,
@@ -466,6 +467,8 @@ def finish_provisioning(
       resource-constrained guest.
     * ``with_reverse_open`` — run the host-open listener-start + manifest
       refresh, gated additionally on ``cfg.reverse_open.enabled``.
+    * ``respawn_agent`` — allow runtime fixes to respawn the agent. Migration
+      leaves it running through discovery and lets guest sync verify any restart.
     * ``on_progress(stage, detail)`` — optional callback so a GUI can mirror
       the same stages onto a progress bar without re-running the chain.
     * ``wait_fn(cfg, timeout) -> bool`` — optional override for the wait-ready
@@ -581,7 +584,7 @@ def finish_provisioning(
         # No gate — apply_windows_runtime_fixes is idempotent and surfaces its
         # own per-helper success/failure map.
         _progress("apply_fixes", "applying Windows-side runtime fixes")
-        apply_results = apply_windows_runtime_fixes(cfg)
+        apply_results = apply_windows_runtime_fixes(cfg, respawn_agent=respawn_agent)
         results["apply_fixes"] = apply_results
         _progress("apply_fixes", ", ".join(f"{k}: {v}" for k, v in apply_results.items()))
 

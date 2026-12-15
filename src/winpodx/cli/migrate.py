@@ -897,6 +897,7 @@ def _apply_runtime_fixes_to_existing_guest(non_interactive: bool, *, verbose: bo
             require_agent=True,
             with_reverse_open=getattr(cfg.reverse_open, "enabled", False),
             with_discovery=True,
+            respawn_agent=False,
             retries=5,
             wait_fn=_rich_wait,
         )
@@ -958,6 +959,8 @@ def _apply_runtime_fixes_to_existing_guest(non_interactive: bool, *, verbose: bo
     except Exception as e:  # noqa: BLE001
         print(f"  note: guest script sync deferred to next pod start ({e}).")
 
+    if failures:
+        return 1
     discovery = results.get("discovery")
     return 5 if isinstance(discovery, str) and discovery.startswith("failed:") else 0
 
