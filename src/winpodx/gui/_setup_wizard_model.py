@@ -95,7 +95,7 @@ def prereq_specs() -> tuple[PrereqSpec, ...]:
             False,
             "",
         ),
-        PrereqSpec("ram", tr("Host RAM"), tr("at least 8 GiB"), True, ""),
+        PrereqSpec("ram", tr("Host RAM"), tr("at least 8 GB installed"), True, ""),
         PrereqSpec("disk", tr("Windows storage space"), tr("disk and ISO space"), True, ""),
         PrereqSpec("iso", tr("Local Windows ISO"), tr("readable when selected"), True, ""),
         PrereqSpec("freerdp", tr("FreeRDP"), tr("version 3 or newer"), True, ""),

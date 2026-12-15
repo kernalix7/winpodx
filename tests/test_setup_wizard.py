@@ -498,11 +498,78 @@ def test_preflight_checks_chosen_vm_ram_against_host_capacity() -> None:
     assert {issue.key for issue in report.failures} == {"ram"}
 
 
+@pytest.mark.parametrize(
+    ("total_kib", "selected_vm_ram", "error"),
+    [
+        pytest.param(round(7.6 * 1024**2), None, None, id="7.6-gib"),
+        pytest.param(round(7.2 * 1024**2), None, None, id="7.2-gib"),
+        pytest.param(7 * 1024**2, None, None, id="allowance-boundary"),
+        pytest.param(
+            7 * 1024**2 - 1,
+            None,
+            "At least 8 GB of installed host RAM is required (found 7.0 GiB usable).",
+            id="one-kib-below-boundary",
+        ),
+        pytest.param(
+            6 * 1024**2,
+            None,
+            "At least 8 GB of installed host RAM is required (found 6.0 GiB usable).",
+            id="6-gib",
+        ),
+        pytest.param(
+            round(7.6 * 1024**2),
+            6,
+            "The selected VM needs 8 GiB of usable RAM including 2 GiB for the host "
+            "(found 7.6 GiB usable).",
+            id="larger-vm-still-needs-headroom",
+        ),
+    ],
+)
+def test_preflight_checks_usable_memtotal(
+    monkeypatch, tmp_path, total_kib, selected_vm_ram, error
+) -> None:
+    from winpodx.core.config import Config
+    from winpodx.setup_wizard import host_state
+    from winpodx.utils import specs
+    from winpodx.utils.deps import DepCheck
+
+    meminfo = tmp_path / "meminfo"
+    meminfo.write_text(f"MemTotal: {total_kib} kB\n")
+    monkeypatch.setattr(specs, "Path", lambda path: meminfo)
+    host = specs.detect_host_specs()
+    tier = specs.recommend_tier(host)
+    assert host.ram_gb == total_kib // 1024**2
+    assert tier.name == "low" and tier.ram_gb == 4
+
+    cfg = Config()
+    cfg.pod.backend = "docker"
+    cfg.pod.storage_path = str(tmp_path)
+    cfg.pod.ram_gb = tier.ram_gb if selected_vm_ram is None else selected_vm_ram
+    monkeypatch.setattr(
+        host_state, "detect_host_state", lambda: HostState(True, True, True, True, True, True, True)
+    )
+    monkeypatch.setattr(host_state, "_cpu_virtualization_available", lambda: True)
+    monkeypatch.setattr(host_state, "_storage_free_gb", lambda path: 100)
+    monkeypatch.setattr("winpodx.utils.deps.check_compose_provider", lambda backend: True)
+    deps = {
+        "freerdp": DepCheck("freerdp", True),
+        "docker": DepCheck("docker", True, daemon_reachable=True),
+    }
+
+    report = host_state.inspect_preflight(cfg, deps=deps)
+
+    if error is None:
+        assert report.ready
+    else:
+        (issue,) = report.failures
+        assert issue.key == "ram"
+        assert issue.detail == error
+
+
 def test_read_only_preflight_counts_selected_storage_and_local_iso(monkeypatch, tmp_path) -> None:
     from winpodx.core.config import Config
     from winpodx.setup_wizard import host_state
     from winpodx.utils.deps import DepCheck
-    from winpodx.utils.specs import HostSpecs
 
     cfg = Config()
     cfg.pod.backend = "docker"
@@ -516,7 +583,7 @@ def test_read_only_preflight_counts_selected_storage_and_local_iso(monkeypatch, 
         lambda: HostState(False, False, True, True, False, False, True),
     )
     monkeypatch.setattr(host_state, "_cpu_virtualization_available", lambda: True)
-    monkeypatch.setattr("winpodx.utils.specs.detect_host_specs", lambda: HostSpecs(8, 16))
+    monkeypatch.setattr("winpodx.utils.specs.detect_host_ram_gib", lambda: 16.0)
     monkeypatch.setattr("winpodx.utils.deps.check_compose_provider", lambda backend: True)
     monkeypatch.setattr(host_state, "_storage_free_gb", lambda path: 60)
     deps = {
@@ -534,7 +601,6 @@ def test_preflight_reports_missing_local_iso_with_other_failures(monkeypatch, tm
     from winpodx.core.config import Config
     from winpodx.setup_wizard import host_state
     from winpodx.utils.deps import DepCheck
-    from winpodx.utils.specs import HostSpecs
 
     cfg = Config()
     cfg.pod.backend = "docker"
@@ -543,7 +609,7 @@ def test_preflight_reports_missing_local_iso_with_other_failures(monkeypatch, tm
         host_state, "detect_host_state", lambda: HostState(True, True, True, True, True, True, True)
     )
     monkeypatch.setattr(host_state, "_cpu_virtualization_available", lambda: True)
-    monkeypatch.setattr("winpodx.utils.specs.detect_host_specs", lambda: HostSpecs(8, 4))
+    monkeypatch.setattr("winpodx.utils.specs.detect_host_ram_gib", lambda: 4.0)
     monkeypatch.setattr("winpodx.utils.deps.check_compose_provider", lambda backend: True)
     monkeypatch.setattr(host_state, "_storage_free_gb", lambda path: 100)
     deps = {
@@ -560,7 +626,6 @@ def test_preflight_fails_when_named_volume_mount_cannot_be_inspected(monkeypatch
     from winpodx.core.config import Config
     from winpodx.setup_wizard import host_state
     from winpodx.utils.deps import DepCheck
-    from winpodx.utils.specs import HostSpecs
 
     cfg = Config()
     cfg.pod.backend = "docker"
@@ -578,7 +643,7 @@ def test_preflight_fails_when_named_volume_mount_cannot_be_inspected(monkeypatch
         host_state, "detect_host_state", lambda: HostState(True, True, True, True, True, True, True)
     )
     monkeypatch.setattr(host_state, "_cpu_virtualization_available", lambda: True)
-    monkeypatch.setattr("winpodx.utils.specs.detect_host_specs", lambda: HostSpecs(8, 16))
+    monkeypatch.setattr("winpodx.utils.specs.detect_host_ram_gib", lambda: 16.0)
     monkeypatch.setattr("winpodx.utils.deps.check_compose_provider", lambda backend: True)
     deps = {
         "freerdp": DepCheck("freerdp", True),
@@ -600,7 +665,6 @@ def test_preflight_uses_podman_runtime_mode_for_subid_requirements(
     from winpodx.core.config import Config
     from winpodx.setup_wizard import host_state
     from winpodx.utils.deps import DepCheck
-    from winpodx.utils.specs import HostSpecs
 
     cfg = Config()
     cfg.pod.backend = "podman"
@@ -611,7 +675,7 @@ def test_preflight_uses_podman_runtime_mode_for_subid_requirements(
         lambda: HostState(True, True, True, True, False, False, True),
     )
     monkeypatch.setattr(host_state, "_cpu_virtualization_available", lambda: True)
-    monkeypatch.setattr("winpodx.utils.specs.detect_host_specs", lambda: HostSpecs(8, 16))
+    monkeypatch.setattr("winpodx.utils.specs.detect_host_ram_gib", lambda: 16.0)
     monkeypatch.setattr("winpodx.utils.deps.check_compose_provider", lambda backend: True)
     monkeypatch.setattr(host_state, "_storage_free_gb", lambda path: 100)
 
