@@ -22,7 +22,8 @@ wheel runtime payload:
 
 Set ``WINPODX_PAYLOAD_WHEEL=/path/to/winpodx-*.whl`` to additionally verify a
 real built wheel's inventory and the recipe resolver from a controlled prefix
-outside this checkout (skipped otherwise; CI runs the static contracts).
+outside this checkout. Set ``WINPODX_PAYLOAD_SDIST=/path/to/winpodx-*.tar.gz``
+to check the source archive. Both are checked by the release build.
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ import os
 import re
 import shutil
 import subprocess
+import tarfile
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
@@ -63,6 +65,7 @@ DEV_SCRIPTS = (
     "scripts/gen_web_i18n.py",
 )
 WHEEL = os.environ.get("WINPODX_PAYLOAD_WHEEL")
+SDIST = os.environ.get("WINPODX_PAYLOAD_SDIST")
 
 
 def _toml() -> dict:
@@ -202,14 +205,57 @@ def test_wheel_excludes_shim_rebuild_sources(
 # ---- sdist: every rebuild source stays -------------------------------------
 
 
-def test_sdist_keeps_every_rebuild_source(pyproject: dict) -> None:
-    # No global or sdist-target selection may drop the shim rebuild sources,
-    # CI helpers, or the recipe: the sdist is the rebuild material.
-    build_cfg = pyproject["tool"]["hatch"]["build"]
-    targets = build_cfg["targets"]
-    for cfg in (build_cfg, targets.get("sdist", {})):
-        for key in ("exclude", "include", "only-include", "skip-excluded-dirs"):
-            assert not cfg.get(key), f"{key} would drop sdist rebuild sources: {cfg.get(key)}"
+@pytest.mark.skipif(not SDIST, reason="set WINPODX_PAYLOAD_SDIST to a built source archive")
+def test_built_sdist_inventory() -> None:
+    with tarfile.open(SDIST, "r:gz") as archive:
+        files = {member.name.split("/", 1)[1] for member in archive if member.isfile()}
+
+    required = {
+        "PKG-INFO",
+        "pyproject.toml",
+        "flake.nix",
+        "flake.lock",
+        "src/winpodx/cli/main.py",
+        "src/winpodx/gui/fonts/LICENSE-Selawik.txt",
+        "config/oem/install.bat",
+        "data/org.winpodx.WinPodX.metainfo.xml",
+        "data/winpodx-icon.svg",
+        "data/winpodx.desktop",
+        "data/winpodx.toml.example",
+        "install.sh",
+        "uninstall.sh",
+        "debian/rules",
+        "packaging/aur/PKGBUILD",
+        "packaging/aur-git/PKGBUILD",
+        "packaging/obs/_service",
+        "packaging/rpm/winpodx.spec",
+        "packaging/appimage/build.sh",
+        "packaging/freerdp/build.sh",
+        "packaging/scripts/postrm-common.sh",
+        "LICENSE",
+        "THIRD_PARTY_LICENSES.md",
+        "CHANGELOG.md",
+        "README.md",
+        "docs/README.ko.md",
+        "docs/images/demo.png",
+        "docs/images/gui-applications.png",
+        "docs/images/gui-dashboard.png",
+        "tests/test_release_payload_contract.py",
+        "tests/fixtures/dockur/record.json",
+        ".github/workflows/appimage-publish.yml",
+        ".github/workflows/arch-publish.yml",
+        *DEV_SCRIPTS,
+        *(rel for rel in SHIM_REBUILD_SOURCES if not rel.endswith("/Cargo.lock")),
+        f"{SHIM}/bin/licenses/provenance/Cargo.lock.txt",
+        *(f"packaging/qemu-disguise/{name}" for name in RECIPE_FILES),
+    }
+    assert not (required - files)
+    assert not {name for name in files if name.endswith(".log")}
+    assert not {name for name in files if name.startswith(("web/", "notes/"))}
+    assert {name for name in files if name.startswith(".github/")} == {
+        ".github/workflows/appimage-publish.yml",
+        ".github/workflows/arch-publish.yml",
+    }
 
 
 # ---- install.sh local source-copy route -----------------------------------
@@ -381,6 +427,10 @@ def _wheel_share_names() -> list[str]:
 
 @pytest.mark.skipif(not WHEEL, reason="set WINPODX_PAYLOAD_WHEEL to a built wheel")
 class TestBuiltWheelInventory:
+    def test_logs_absent(self) -> None:
+        with zipfile.ZipFile(WHEEL) as zf:
+            assert not {name for name in zf.namelist() if name.endswith(".log")}
+
     def test_recipe_and_notices_ship(self) -> None:
         names = _wheel_share_names()
         for name in RECIPE_FILES:

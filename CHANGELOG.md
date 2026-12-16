@@ -62,6 +62,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 - Ship the ICU 73.2 and cffi-bundled libffi 3.4.6 notices in the AppImage, remove unused GPL-only Qt components, and gate releases on a reviewed Qt native inventory without removing Wayland client support.
 - Bind the AppImage Qt review to exact wheel archives and their installed files, and prevent local builds from picking up stale AppImages.
+- Exclude local logs and notes from Python distribution artifacts and limit the source archive to build, documentation, and test inputs.
 - Setup accepts 8 GB hosts even when Linux reports less usable RAM due to hardware and kernel reservations, while still checking that the selected VM leaves RAM for the host (#952). Thanks @snappyhaswell.
 - Warn rather than block setup or pod startup when the selected VM leaves less than 2 GiB of usable RAM for Linux; hosts with less than 7 GiB usable are still blocked (#952). Thanks @snappyhaswell.
 - Apply only the host RAM checks when starting or restarting pods from the CLI or tray, without requiring spare disk space reserved for setup.
