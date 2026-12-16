@@ -56,6 +56,15 @@ HEALTH_RESPONSE_LIMIT = 64 * 1024  # 64 KiB
 EXEC_RESPONSE_LIMIT = 64 * 1024 * 1024  # 64 MiB
 
 
+class _NoRedirect(urllib_request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None  # Let urllib report the redirect as an HTTPError.
+
+
+# Talk directly to the configured agent; never forward its bearer credentials.
+_OPENER = urllib_request.build_opener(urllib_request.ProxyHandler({}), _NoRedirect())
+
+
 class AgentError(RuntimeError):
     """Base class for all AgentClient failures."""
 
@@ -238,7 +247,7 @@ class AgentClient:
         """
         req = self._build_request("/health", method="GET", with_auth=False)
         try:
-            with urllib_request.urlopen(req, timeout=self.HEALTH_TIMEOUT) as resp:
+            with _OPENER.open(req, timeout=self.HEALTH_TIMEOUT) as resp:
                 status = resp.status
                 raw = _read_capped(resp, self.HEALTH_RESPONSE_LIMIT, AgentUnavailableError)
         except urllib_error.HTTPError as e:
@@ -291,7 +300,7 @@ class AgentClient:
         )
         urlopen_timeout = float(timeout) + _EXEC_RESPONSE_GRACE
         try:
-            with urllib_request.urlopen(req, timeout=urlopen_timeout) as resp:
+            with _OPENER.open(req, timeout=urlopen_timeout) as resp:
                 status = resp.status
                 raw = _read_capped(resp, self.EXEC_RESPONSE_LIMIT, AgentError)
         except urllib_error.HTTPError as e:

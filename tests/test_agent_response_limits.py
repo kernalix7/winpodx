@@ -87,7 +87,7 @@ def cfg() -> Config:
 
 def _patch_urlopen(monkeypatch: pytest.MonkeyPatch, resp: object) -> None:
     monkeypatch.setattr(
-        "winpodx.core.agent.urllib_request.urlopen",
+        "winpodx.core.agent._OPENER.open",
         lambda req, timeout=None: resp,
     )
 
@@ -135,7 +135,7 @@ class TestHealthResponseCap:
             captured["headers"] = dict(req.header_items())
             return _SizedResponse(body, status=200)
 
-        monkeypatch.setattr("winpodx.core.agent.urllib_request.urlopen", fake_urlopen)
+        monkeypatch.setattr("winpodx.core.agent._OPENER.open", fake_urlopen)
 
         assert AgentClient(cfg).health() == {"ok": True}
         assert captured["url"].endswith("/health")
@@ -168,7 +168,7 @@ class TestExecResponseCap:
             captured["headers"] = {k.lower(): v for k, v in req.header_items()}
             return _SizedResponse(body, status=200)
 
-        monkeypatch.setattr("winpodx.core.agent.urllib_request.urlopen", fake_urlopen)
+        monkeypatch.setattr("winpodx.core.agent._OPENER.open", fake_urlopen)
 
         result = authed_client.exec("Write-Output ok", timeout=5)
 
@@ -189,7 +189,7 @@ class TestExecResponseCap:
                 req.full_url, 401, "Unauthorized", hdrs=None, fp=io.BytesIO(b"")
             )
 
-        monkeypatch.setattr("winpodx.core.agent.urllib_request.urlopen", fake_urlopen)
+        monkeypatch.setattr("winpodx.core.agent._OPENER.open", fake_urlopen)
 
         with pytest.raises(AgentAuthError):
             AgentClient(cfg, token="cafebabe" * 4).exec("Write-Output ok")
