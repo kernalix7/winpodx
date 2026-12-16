@@ -1105,6 +1105,7 @@ def test_launch_app_folds_rdp_overrides_into_build_command(monkeypatch, tmp_path
     monkeypatch.setattr(rdp_mod, "build_rdp_command", fake_build)
     monkeypatch.setattr(rdp_mod, "runtime_dir", lambda: tmp_path)
     monkeypatch.setattr("winpodx.core.process.runtime_dir", lambda: tmp_path)
+    monkeypatch.setenv("DISPLAY", ":91")
 
     cfg = Config()
     cfg.rdp.user = "u"
@@ -1137,6 +1138,7 @@ def test_launch_app_no_rdp_overrides_passes_none(monkeypatch, tmp_path):
     monkeypatch.setattr(rdp_mod, "build_rdp_command", fake_build)
     monkeypatch.setattr(rdp_mod, "runtime_dir", lambda: tmp_path)
     monkeypatch.setattr("winpodx.core.process.runtime_dir", lambda: tmp_path)
+    monkeypatch.setenv("DISPLAY", ":91")
 
     cfg = Config()
     cfg.rdp.user = "u"
@@ -1444,6 +1446,7 @@ def test_launch_app_existing_session_with_file_spawns_fresh_window(monkeypatch, 
         raise _ReachedCold()
 
     monkeypatch.setattr(rdp_mod, "build_rdp_command", _boom)
+    monkeypatch.setenv("DISPLAY", ":91")
 
     cfg = Config()
     cfg.pod.backend = "manual"

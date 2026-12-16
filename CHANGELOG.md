@@ -11,6 +11,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ### Security
 
+- Cover RemoteApp command assembly with a local display in headless regression tests.
 - Sort RPM and OBS prereleases before their corresponding final versions while preserving Arch package version spelling.
 - Run the manual security version probe with the launch environment and report the selected client’s diagnostic command on failure.
 - Reject unsafe names and executable values in guest discovery and saved app profiles without changing window or session naming.

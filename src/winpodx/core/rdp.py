@@ -222,7 +222,9 @@ def _probe_freerdp_version(
 ) -> tuple[int, int, int] | None:
     cmd = _freerdp_version_command(found)
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=5, check=False, env=env)
+        result = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=5, check=False, env=env
+        )
     except (FileNotFoundError, OSError, subprocess.TimeoutExpired):
         return None
 
