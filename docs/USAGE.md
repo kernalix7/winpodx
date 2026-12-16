@@ -200,6 +200,14 @@ For a bind-mounted raw image,
 compare `du -h /path/to/storage/data.img` before and after; `ls -lh` reports
 the unchanged logical size.
 
+The command reports progress when Windows exposes it. It waits up to 900
+seconds by default; use `--timeout SECONDS` to change how long it waits.
+Exit code `2` with “still running” means Windows is continuing the trim, not
+that it failed. Run `winpodx install compact-disk` again to check the same
+operation and get its final result (exit `0` for success, `1` for an error).
+WinPodX keeps unattended pause, stop, and disk auto-grow blocked while
+Windows is still working.
+
 ## Qt6 GUI tour
 
 Launch with `winpodx gui`. The Qt6 desktop app uses a Windows 11 Settings-style NavigationView with Fluent light and dark styling. It follows the system color scheme; set `WINPODX_COLOR_SCHEME=light` or `WINPODX_COLOR_SCHEME=dark` before launch to override it for that process. The font order is Segoe UI Variable, Segoe UI, bundled Selawik, then the desktop default. Selawik ships with WinPodX, so it needs no system font package.

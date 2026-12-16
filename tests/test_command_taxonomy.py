@@ -595,6 +595,31 @@ class TestInstallDispatch:
         _install.handle_install_group(ns)
         assert called
 
+    @pytest.mark.parametrize("complete", [False, True])
+    def test_install_compact_disk_reports_progress_and_final_status(
+        self, monkeypatch, capsys, complete
+    ):
+        from winpodx.cli import install_cmd as _install
+
+        def trim(_cfg, *, timeout, progress):
+            assert timeout == 21
+            progress(43)
+            return complete
+
+        monkeypatch.setattr("winpodx.core.disk.compact_guest_disk", trim)
+        args = argparse.Namespace(install_command="compact-disk", timeout=21)
+        if complete:
+            _install.handle_install_group(args)
+        else:
+            with pytest.raises(SystemExit) as exc:
+                _install.handle_install_group(args)
+            assert exc.value.code == 2
+        captured = capsys.readouterr()
+        assert captured.err == ""
+        assert "43%" in captured.out
+        assert ("ReTrim completed" in captured.out) is complete
+        assert ("still running. Rerun" in captured.out) is not complete
+
     def test_install_status_calls_handle(self, monkeypatch):
         from winpodx.cli import install_cmd as _install
 
@@ -714,6 +739,12 @@ class TestArgparseParsing:
         ns = _parse(["install", "disk-usage"])
         assert ns is not None
         assert ns.install_command == "disk-usage"
+
+    def test_install_compact_disk_timeout_parses(self):
+        ns = _parse(["install", "compact-disk", "--timeout", "30"])
+        assert ns is not None
+        assert ns.install_command == "compact-disk"
+        assert ns.timeout == 30
 
     def test_doctor_json_flag_parses(self):
         ns = _parse(["doctor", "--json"])

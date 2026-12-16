@@ -198,6 +198,13 @@ Windows가 C:의 미사용 블록을 반환하도록 요청합니다. 가상 디
 실제 사용량은 작업 전후에 `du -h /path/to/storage/data.img`로 비교하세요.
 `ls -lh`는 변경되지 않은 논리적 크기를 표시합니다.
 
+Windows에서 진행률을 제공하면 명령이 이를 표시합니다. 기본 대기 시간은 900초이며
+`--timeout SECONDS`로 변경할 수 있습니다. 계속 실행 중이라는 메시지와 함께 종료 코드
+`2`가 나오면 실패한 것이 아니라 Windows가 작업을 이어가는 중입니다.
+`winpodx install compact-disk`를 다시 실행하면 같은 작업의 상태와 최종 결과를
+확인할 수 있습니다(성공 `0`, 오류 `1`). 작업이 끝날 때까지 WinPodX의 자동 일시 정지,
+자동 종료, 디스크 자동 확장은 차단됩니다.
+
 ## Qt6 GUI 둘러보기
 
 `winpodx gui`로 실행합니다. Qt6 데스크톱 앱은 Fluent 라이트 및 다크 스타일을 갖춘 Windows 11 설정 스타일 NavigationView를 사용합니다. 시스템 색상 방식을 따르며, 실행 전에 `WINPODX_COLOR_SCHEME=light` 또는 `WINPODX_COLOR_SCHEME=dark`를 지정하면 해당 프로세스에만 적용할 수 있습니다. 글꼴은 Segoe UI Variable, Segoe UI, 번들 Selawik, 데스크톱 기본 글꼴 순으로 선택합니다. Selawik은 WinPodX에 포함되어 있으므로 시스템 글꼴 패키지가 필요하지 않습니다.

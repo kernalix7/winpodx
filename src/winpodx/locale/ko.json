@@ -1118,7 +1118,10 @@
   "Disk compaction requires a managed Podman or Docker guest.": "디스크 공간 회수에는 WinPodX에서 관리하는 Podman 또는 Docker 게스트가 필요합니다.",
   "Windows ReTrim failed: {error}": "Windows ReTrim에 실패했습니다: {error}",
   "Windows returned an invalid disk compaction status.": "Windows에서 올바르지 않은 디스크 공간 회수 상태를 반환했습니다.",
-  "Windows ReTrim has not finished; it may still be running in the guest.": "Windows ReTrim이 아직 완료되지 않았습니다. 게스트에서 계속 실행 중일 수 있습니다.",
+  "Seconds to wait for Windows ReTrim before returning.": "Windows ReTrim이 끝날 때까지 기다리는 시간(초)입니다.",
+  "Windows ReTrim progress: {percent}%": "Windows ReTrim 진행률: {percent}%",
+  "Windows ReTrim is still running. Rerun `winpodx install compact-disk` to check.": "Windows ReTrim이 계속 실행 중입니다. 상태를 확인하려면 `winpodx install compact-disk`를 다시 실행하세요.",
+  "Windows ReTrim ended without saving a result.": "Windows ReTrim이 결과를 저장하지 않고 종료되었습니다.",
   "Windows ReTrim completed. Virtual disk capacity is unchanged.": "Windows ReTrim을 완료했습니다. 가상 디스크 용량은 변경되지 않았습니다.",
   "Another disk maintenance or idle action is in progress.": "다른 디스크 유지 관리 작업 또는 유휴 상태에 따른 작업이 진행 중입니다.",
   "Could not coordinate disk maintenance: {error}": "디스크 유지 관리 작업을 조율할 수 없습니다: {error}"

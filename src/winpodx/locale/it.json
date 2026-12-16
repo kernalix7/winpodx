@@ -1057,5 +1057,9 @@
   "Leave blank to download Windows.": "Lascia vuoto per scaricare Windows.",
   "The desktop session is already running, but its window could not be activated. Switch to the existing FreeRDP window.": "La sessione desktop è già in esecuzione, ma non è stato possibile attivarne la finestra. Passa alla finestra FreeRDP esistente.",
   "Another disk maintenance or idle action is in progress.": "È già in corso un'altra operazione di manutenzione del disco o un'azione per inattività.",
-  "Could not coordinate disk maintenance: {error}": "Impossibile coordinare la manutenzione del disco: {error}"
+  "Could not coordinate disk maintenance: {error}": "Impossibile coordinare la manutenzione del disco: {error}",
+  "Seconds to wait for Windows ReTrim before returning.": "Tempo di attesa per Windows ReTrim, in secondi.",
+  "Windows ReTrim progress: {percent}%": "Avanzamento di Windows ReTrim: {percent}%",
+  "Windows ReTrim is still running. Rerun `winpodx install compact-disk` to check.": "Windows ReTrim è ancora in esecuzione. Esegui di nuovo `winpodx install compact-disk` per controllarne lo stato.",
+  "Windows ReTrim ended without saving a result.": "Windows ReTrim è terminato senza salvare un risultato."
 }

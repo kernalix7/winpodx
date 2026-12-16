@@ -39,11 +39,12 @@ import re
 import shutil
 import time
 from base64 import b64encode
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from uuid import uuid4
 
 from winpodx.core.config import Config
@@ -364,8 +365,46 @@ def _disk_maintenance_path(cfg: Config) -> Path:
     return runtime_dir() / f"disk-maintenance-{key}.lock"
 
 
+def _trim_state_path(cfg: Config) -> Path:
+    return _disk_maintenance_path(cfg).with_suffix(".json")
+
+
+@dataclass
+class _TrimJob:
+    job_id: str
+    result_id: str
+    started_at: int
+    status: dict | None = None
+
+
+def _read_trim_job(cfg: Config) -> _TrimJob | None:
+    try:
+        payload = json.loads(_trim_state_path(cfg).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    job = _TrimJob(**payload)
+    if (
+        not re.fullmatch("[0-9a-f]{32}", job.job_id)
+        or not re.fullmatch("[0-9a-f]{32}", job.result_id)
+        or type(job.started_at) is not int
+    ):
+        raise ValueError("invalid trim job")
+    return job
+
+
+def _save_trim_job(cfg: Config, job: _TrimJob) -> None:
+    path = _trim_state_path(cfg)
+    temp = NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False)
+    try:
+        with temp:
+            json.dump(vars(job), temp)
+        os.replace(temp.name, path)
+    finally:
+        Path(temp.name).unlink(missing_ok=True)
+
+
 def disk_maintenance_active(cfg: Config) -> bool:
-    """Check the lease, not the pathname: a crash can leave an unlocked file."""
+    """Check the host lock and reconcile detached Windows work before idle actions."""
     global _warned_maintenance_probe
 
     try:
@@ -380,11 +419,29 @@ def disk_maintenance_active(cfg: Config) -> bool:
         if not _warned_maintenance_probe:
             _warned_maintenance_probe = True
             log.warning("Could not check disk maintenance lease: %s", exc)
-    return False
+
+    from winpodx.core.windows_exec import WindowsExecError
+
+    try:
+        job = _read_trim_job(cfg)
+        if job is None or job.status is not None:
+            return False
+        with disk_maintenance_lock(cfg, rejoin=True) as acquired:
+            if not acquired:
+                return True
+            job = _read_trim_job(cfg)
+            if job is None:
+                return False
+            _poll_trim_job(cfg, job)
+            return job.status is None
+    except (OSError, ValueError, TypeError, WindowsExecError) as exc:
+        # A failed probe isn't proof that Windows is done. Fail closed.
+        log.debug("Could not reconcile the disk compaction lease: %s", exc)
+        return True
 
 
 @contextmanager
-def disk_maintenance_lock(cfg: Config) -> Iterator[bool]:
+def disk_maintenance_lock(cfg: Config, *, rejoin: bool = False) -> Iterator[bool]:
     """Exclude compaction and idle actions for this pod without waiting."""
     path = _disk_maintenance_path(cfg)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -404,7 +461,8 @@ def disk_maintenance_lock(cfg: Config) -> Iterator[bool]:
             except FileNotFoundError:
                 continue
             try:
-                yield True
+                job = None if rejoin else _read_trim_job(cfg)
+                yield job is None or job.status is not None
             finally:
                 path.unlink(missing_ok=True)
             return
@@ -412,19 +470,15 @@ def disk_maintenance_lock(cfg: Config) -> Iterator[bool]:
             os.close(fd)
 
 
-def compact_guest_disk(cfg: Config, *, timeout: int = 900) -> None:
-    """Reissue discards for unused space on C: without changing disk capacity."""
-    from winpodx.core.i18n import tr
-    from winpodx.core.transport.policy import agent_only
-    from winpodx.core.windows_exec import WindowsExecError, run_via_transport
+_TRIM_START_GRACE_SECONDS = 65  # cover the launch RPC even if its reply was lost
+COMPACT_DISK_TIMEOUT = 900
 
-    if cfg.pod.backend not in ("docker", "podman"):
-        raise DiskError(tr("Disk compaction requires a managed Podman or Docker guest."))
 
+def _trim_start_script(job: _TrimJob) -> str:
     # dockur passes discard=unmap to QEMU. Let Windows report the unused
     # ranges instead of editing the image, and let the guest operation outlive
     # the agent's per-request timeout. Only a terminal status is published.
-    status_path = f"$path = Join-Path $env:LOCALAPPDATA 'winpodx-trim-{uuid4().hex}.json'"
+    status_path = _trim_result_path(job)
     worker = (
         status_path
         + r"""
@@ -440,7 +494,7 @@ $tmp = "$path.tmp"
 """
     )
     encoded = b64encode(worker.encode("utf-16-le")).decode("ascii")
-    start = rf"""
+    return rf"""
 $cutoff = [DateTime]::UtcNow.AddDays(-1)
 Get-ChildItem -LiteralPath $env:LOCALAPPDATA -Filter 'winpodx-trim-*.json*' `
     -File -ErrorAction SilentlyContinue |
@@ -454,7 +508,11 @@ Get-ChildItem -LiteralPath $env:LOCALAPPDATA -Filter 'winpodx-trim-*.json*' `
 try {{
     $start = New-Object Diagnostics.ProcessStartInfo
     $start.FileName = Join-Path $PSHOME 'powershell.exe'
-    $start.Arguments = '-NoProfile -NonInteractive -EncodedCommand {encoded}'
+    # The trailing job marker identifies this worker independently of its PID
+    # or the exact encoded script (which can change across WinPodX upgrades).
+    $command = '& ([ScriptBlock]::Create([Text.Encoding]::Unicode.GetString(' +
+        '[Convert]::FromBase64String(''{encoded}'')))) # winpodx-trim-job-{job.job_id}'
+    $start.Arguments = '-NoProfile -NonInteractive -Command "' + $command + '"'
     # Do not inherit the agent's output pipes; it waits for EOF on both.
     $start.UseShellExecute = $true
     $start.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
@@ -465,35 +523,123 @@ try {{
     exit 1
 }}
 """
-    read_status = (
-        status_path
-        + r"""
-if ([IO.File]::Exists($path)) {
+
+
+def _trim_result_path(job: _TrimJob) -> str:
+    return f"$path = Join-Path $env:LOCALAPPDATA 'winpodx-trim-{job.result_id}.json'"
+
+
+def _trim_status_script(job: _TrimJob) -> str:
+    return (
+        _trim_result_path(job)
+        + rf"""
+$ErrorActionPreference = 'Stop'
+$marker = ' # winpodx-trim-job-{job.job_id}"'
+$worker = Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" |
+    Where-Object {{ $_.CommandLine -and $_.CommandLine.EndsWith($marker) }}
+if ([IO.File]::Exists($path)) {{
     [Console]::Out.Write([IO.File]::ReadAllText($path))
-    Remove-Item -LiteralPath $path
-}
+    exit 0
+}}
+
+# Optimize-Volume jobs on basic disks need not be associated with a
+# Get-StorageJob -Volume query. Don't guess a percentage if several are running.
+$result = @{{ active = [bool]$worker }}
+$jobs = @(Get-StorageJob |
+    Where-Object {{ $_.Name -eq 'Optimize Volume' -and
+        $_.JobState -notin @('Completed', 'Exception', 'Killed', 'Terminated') }})
+if ($jobs.Count -gt 0) {{
+    # Storage may continue even if the detached PowerShell worker exits.
+    $result.active = $true
+}}
+if ($jobs.Count -eq 1) {{
+    $result.percent = $jobs[0].PercentComplete
+}}
+[Console]::Out.Write(($result | ConvertTo-Json -Compress))
 """
     )
+
+
+def _run_trim_script(cfg: Config, script: str, description: str) -> str:
+    from winpodx.core.transport.policy import agent_only
+    from winpodx.core.windows_exec import WindowsExecError, run_via_transport
+
+    with agent_only():
+        result = run_via_transport(cfg, script, description=description)
+    if not result.ok:
+        raise WindowsExecError(result.stderr.strip() or f"exit {result.rc}")
+    return result.stdout
+
+
+def _poll_trim_job(cfg: Config, job: _TrimJob) -> int | None:
+    """Update the maintenance lease under the host lock; return available progress."""
+    if job.status is not None:
+        return None
+    status = json.loads(_run_trim_script(cfg, _trim_status_script(job), "compact-disk-status"))
+    if not isinstance(status, dict):
+        raise ValueError("invalid trim status")
+    if type(status.get("ok")) is bool:
+        if not status["ok"] and not isinstance(status.get("error"), str):
+            raise ValueError("invalid trim result")
+    elif status.get("active") is True:
+        percent = status.get("percent")
+        return percent if type(percent) is int and 0 <= percent <= 100 else None
+    elif status.get("active") is False:
+        if time.time() - job.started_at < _TRIM_START_GRACE_SECONDS:
+            return None
+        status = {"lost": True}
+    else:
+        raise ValueError("invalid trim status")
+    job.status = status
+    _save_trim_job(cfg, job)
+    return None
+
+
+def compact_guest_disk(
+    cfg: Config,
+    *,
+    timeout: int = COMPACT_DISK_TIMEOUT,
+    progress: Callable[[int], None] | None = None,
+) -> bool:
+    """Start or rejoin ReTrim. Return False if the wait expired before completion."""
+    from winpodx.core.i18n import tr
+    from winpodx.core.windows_exec import WindowsExecError
+
+    if cfg.pod.backend not in ("docker", "podman"):
+        raise DiskError(tr("Disk compaction requires a managed Podman or Docker guest."))
+
     try:
-        with disk_maintenance_lock(cfg) as acquired, agent_only():
+        with disk_maintenance_lock(cfg, rejoin=True) as acquired:
             if not acquired:
                 raise DiskError(tr("Another disk maintenance or idle action is in progress."))
-            result = run_via_transport(cfg, start, description="compact-disk-start")
-            if not result.ok:
-                raise WindowsExecError(result.stderr.strip() or f"exit {result.rc}")
+            job = _read_trim_job(cfg)
+            if job is None:
+                job = _TrimJob(uuid4().hex, uuid4().hex, int(time.time()))
+                # Commit the lease before asking the guest to start: an agent
+                # timeout or interrupted CLI doesn't prove the launch failed.
+                _save_trim_job(cfg, job)
+                _run_trim_script(cfg, _trim_start_script(job), "compact-disk-start")
             deadline = time.monotonic() + timeout
-            while time.monotonic() < deadline:
-                result = run_via_transport(cfg, read_status, description="compact-disk-status")
-                if not result.ok:
-                    raise WindowsExecError(result.stderr.strip() or f"exit {result.rc}")
-                if result.stdout.strip():
-                    status = json.loads(result.stdout)
-                    if status["ok"] is True:
-                        return
+            last_percent = None
+            while True:
+                if job.status is not None:
+                    _trim_state_path(cfg).unlink()
+                    if job.status.get("ok") is True:
+                        return True
+                    if job.status.get("lost") is True:
+                        raise DiskError(tr("Windows ReTrim ended without saving a result."))
                     raise DiskError(
-                        tr("Windows ReTrim failed: {error}").format(error=status["error"])
+                        tr("Windows ReTrim failed: {error}").format(error=job.status["error"])
                     )
-                time.sleep(5)
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return False
+                percent = _poll_trim_job(cfg, job)
+                if percent is not None and percent != last_percent and progress is not None:
+                    progress(percent)
+                    last_percent = percent
+                if job.status is None:
+                    time.sleep(max(0, min(5, deadline - time.monotonic())))
     except OSError as exc:
         raise DiskError(
             tr("Could not coordinate disk maintenance: {error}").format(error=exc)
@@ -504,7 +650,6 @@ if ([IO.File]::Exists($path)) {
         ) from exc
     except (ValueError, KeyError, TypeError) as exc:
         raise DiskError(tr("Windows returned an invalid disk compaction status.")) from exc
-    raise DiskError(tr("Windows ReTrim has not finished; it may still be running in the guest."))
 
 
 def extend_guest_system_volume(cfg: Config, *, timeout: int = 120) -> bool:
