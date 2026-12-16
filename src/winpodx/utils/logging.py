@@ -7,6 +7,7 @@ import logging
 import logging.handlers
 import os
 import re
+import stat
 
 # Match repr(argv) arguments first so spaces and escaped quotes cannot leak.
 _RDP_PASSWORD_RE = re.compile(r"""(?P<quote>['"])/p:(?:\\.|(?!\1)[^\\])*\1|/p:\S+""")
@@ -25,6 +26,19 @@ class _PrivateRotatingFileHandler(logging.handlers.RotatingFileHandler):
             os.close(fd)
             raise
         return fd
+
+    def secure_existing_backups(self) -> None:
+        for index in range(1, self.backupCount + 1):
+            path = f"{self.baseFilename}.{index}"
+            try:
+                fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            except OSError:
+                continue  # No backup, a symlink, or a path we cannot open.
+            try:
+                if stat.S_ISREG(os.fstat(fd).st_mode):
+                    os.fchmod(fd, 0o600)
+            finally:
+                os.close(fd)
 
 
 def setup_logging(level: int | None = None, log_file: bool = True) -> None:
@@ -91,6 +105,11 @@ def setup_logging(level: int | None = None, log_file: bool = True) -> None:
                 backupCount=2,
                 encoding="utf-8",
             )
+            try:
+                file_handler.secure_existing_backups()
+            except OSError:
+                file_handler.close()
+                raise
             file_handler.setLevel(level)
             file_handler.setFormatter(fmt)
             file_handler.addFilter(pw_filter)

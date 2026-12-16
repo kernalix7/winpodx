@@ -168,11 +168,20 @@ def test_password_filter_redacts_traceback_argv(monkeypatch, tmp_path):
     monkeypatch.setattr("winpodx.utils.paths.config_dir", lambda: tmp_path)
     logger = logging.getLogger("winpodx")
     monkeypatch.setattr(logger, "handlers", [])
+    backup = tmp_path / "winpodx.log.1"
+    backup.touch()
+    backup.chmod(0o644)
+    target = tmp_path / "unrelated.log"
+    target.touch()
+    target.chmod(0o644)
+    (tmp_path / "winpodx.log.2").symlink_to(target)
     monkeypatch.setattr(logger, "level", logger.level)
     setup_logging()
     path = tmp_path / "winpodx.log"
     handler = next(h for h in logger.handlers if isinstance(h, logging.FileHandler))
     try:
+        assert backup.stat().st_mode & 0o777 == 0o600
+        assert target.stat().st_mode & 0o777 == 0o644
         # Exercise the same handler before and after rollover.
         for _ in range(2):
             secret = """secret 'with' "quotes" and spaces"""
