@@ -63,7 +63,7 @@ This project follows these security practices:
 - **Askpass preferred over plaintext passwords**: Interactive password prompts (askpass) are used instead of storing passwords in plaintext
 - **XDG-compliant file permissions**: Configuration files follow XDG Base Directory Specification with appropriate file permissions
 - **No secrets in code or git**: Secrets, credentials, and API keys are never committed to the repository
-- **TLS-only RDP**: SecurityLayer=2 (TLS) enforced on the RDP channel; NLA disabled only because RDP is bound to 127.0.0.1
+- **RDP transport security**: Managed guests require TLS (SecurityLayer=2). Manual connections negotiate TLS or NLA without allowing legacy RDP security.
 - **Windows build pinning**: Feature updates blocked via registry policy; security updates install normally
 - **Container-isolated RDP**: RDP port is bound to 127.0.0.1 only; not exposed to the network
 
@@ -79,6 +79,10 @@ WinPodX provisions the Windows guest itself inside a rootless Podman container
 (or, optionally, Docker / libvirt). Because the host controls the image, the
 unattended-install answer file, and the OEM post-install scripts, a freshly
 provisioned guest starts in a known-good state.
+
+WinPodX assumes a **single-user Linux host**. Other local accounts are not
+considered isolated from WinPodX services: loopback bindings prevent direct
+network access but do not prevent access by other host users.
 
 However, JSON emitted by `scripts/windows/discover_apps.ps1` is treated as
 **semi-trusted input**: it is not attacker-controlled network data, but it is
@@ -116,15 +120,20 @@ interpolated into a subprocess argument list:
 - **`_MAX_PATH_LEN`** — a cap on the length of guest-provided path strings.
 - **Host-side stdout cap (64 MiB)** — the subprocess reader bounds the total
   bytes consumed from the guest, so a misbehaving guest cannot OOM the host.
-- **PNG magic byte + `QImage.loadFromData` sanity check** — every icon must
-  begin with the PNG signature and must successfully parse through Qt's image
-  decoder before it is written under `~/.local/share/icons/hicolor/`.
+- **PNG-only icons** — guest-discovered application and document icons must
+  have the PNG signature and bounded dimensions before decoding. Validation
+  uses Qt or a standard-library PNG chunk/CRC check. Guest SVGs are rejected.
 - **`_safe_rmtree`** — refuses to delete any path outside
   `~/.local/share/winpodx/apps/`.
 - **`_is_within`** — refuses to write any path outside the WinPodX user data
   directory.
 - **List-args subprocess only** — all subprocess invocations pass an argv
   list; `shell=True` is never used on guest-derived strings.
+
+Pillow is used for reverse-open conversion of host-side Linux application
+icons, not for guest app discovery. Python 3.10 uses Pillow 12.3, the newest
+compatible release, and does not receive the security fixes in Pillow 13.0.
+Use Python 3.11 or newer to get those fixes.
 
 ### Secret flow direction
 
@@ -138,10 +147,16 @@ The discovery JSON carries **no credentials** in either direction. The
 nothing else, so a compromised guest cannot exfiltrate host secrets through
 this channel because the channel has no field that could carry them.
 
-### Guest-compromise impact (possible vs. not possible)
+### Guest-compromise impact
 
-If an attacker fully compromises the Windows guest, the bounded impact via the
-discovery channel is:
+By default, FreeRDP's `+home-drive` gives the Windows guest **read-write
+access to the entire host `$HOME`** while the RDP session is active. A compromised
+guest can read or modify files that the host user can access through that
+share. Set `pod.home_share` to a dedicated folder to narrow the share used by
+RemoteApp and desktop launches. The separate FreeRDP guest-command fallback
+still redirects the entire home directory.
+
+The app-discovery channel has a separate, more limited attack surface:
 
 **Possible:**
 
@@ -151,12 +166,9 @@ discovery channel is:
 - Broken launches for malicious AUMIDs that fail `_AUMID_RE` validation (the
   launch simply never happens).
 
-**NOT possible via the discovery channel:**
+**What the discovery validation is designed to prevent:**
 
-- Host code execution outside the PNG parser itself (which runs inside Qt's
-  or the stdlib's own image-decoding sandbox).
-- Filesystem writes outside `~/.local/share/winpodx/apps/` and
-  `~/.local/share/icons/hicolor/`.
+- Discovery asset writes outside the WinPodX data and hicolor icon directories.
 - Command injection into FreeRDP, Podman, Docker, or virsh argument lists.
 - Credential exfiltration (no credentials traverse the guest -> host
   direction).

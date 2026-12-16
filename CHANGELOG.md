@@ -11,6 +11,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ### Security
 
+- Document the single-user trust model, read-write home sharing and PNG-only guest icons.
 - Pin the AUR publisher to its v4.1.3 commit and pass release tags as environment data in publish scripts.
 - Redact FreeRDP passwords in error tracebacks and keep rotated log files private (0600).
 - Encode credentials in Windows password rotation scripts so Unicode quote characters cannot change PowerShell parsing.
