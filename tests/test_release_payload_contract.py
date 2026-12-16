@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 import xml.etree.ElementTree as ET
 import zipfile
@@ -255,37 +256,53 @@ def test_copy_from_local_copies_only_the_recipe_subdirs() -> None:
 
 
 @pytest.mark.parametrize(
-    ("tag", "version"),
+    ("tag", "arch_version", "rpm_version"),
     [
-        ("v0.13.0", "0.13.0"),
-        ("v0.13.0rc1", "0.13.0rc1"),
-        ("v0.13.0-rc1", "0.13.0rc1"),
-        ("v0.13.0-beta2", "0.13.0beta2"),
-        ("v0.3.0-RTM1", "0.3.0"),
-        ("v0.2.0.11", "0.2.0.11"),
-        ("v0.13.0 invalid", None),
-        ("v0.13.0\nextra", None),
-        ("REL-v0.13.0", None),
+        ("v0.13.0", "0.13.0", "0.13.0"),
+        ("v0.13.0rc1", "0.13.0rc1", "0.13.0~rc1"),
+        ("v0.13.0-rc1", "0.13.0rc1", "0.13.0~rc1"),
+        ("v0.13.0-beta2", "0.13.0beta2", "0.13.0~beta2"),
+        ("v0.3.0-RTM1", "0.3.0", "0.3.0"),
+        ("v0.2.0.11", "0.2.0.11", "0.2.0.11"),
+        ("v0.13.0 invalid", None, None),
+        ("v0.13.0\nextra", None, None),
+        ("REL-v0.13.0", None, None),
     ],
 )
-def test_package_version_accepts_only_release_tags(tag, version):
-    result = subprocess.run(
-        ["bash", str(ROOT / "scripts/ci/package_version.sh"), tag],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    if version is None:
-        assert result.returncode == 2
-        assert not result.stdout
-    else:
-        assert result.returncode == 0
-        assert result.stdout == version + "\n"
+def test_package_version_accepts_only_release_tags(tag, arch_version, rpm_version):
+    script = str(ROOT / "scripts/ci/package_version.sh")
+    for options, version in (([], arch_version), (["--rpm"], rpm_version)):
+        result = subprocess.run(
+            ["bash", script, *options, tag], check=False, capture_output=True, text=True
+        )
+        if version is None:
+            assert result.returncode == 2
+            assert not result.stdout
+        else:
+            assert result.returncode == 0
+            assert result.stdout == version + "\n"
+
+    if rpm_version is not None:
         service = ET.parse(ROOT / "packaging/obs/_service")
-        obs_pattern = service.findtext(".//param[@name='versionrewrite-pattern']")
-        obs_replacement = service.findtext(".//param[@name='versionrewrite-replacement']")
-        assert obs_pattern is not None and obs_replacement is not None
-        assert re.sub(obs_pattern, obs_replacement, tag) == version
+        patterns = service.findall(".//param[@name='versionrewrite-pattern']")
+        replacements = service.findall(".//param[@name='versionrewrite-replacement']")
+        obs_version = tag
+        for pattern, replacement in zip(patterns, replacements, strict=True):
+            assert pattern.text is not None and replacement.text is not None
+            obs_version = re.sub(pattern.text, replacement.text, obs_version)
+        assert obs_version == rpm_version
+
+
+def test_rpm_prerelease_sorts_before_final():
+    script = str(ROOT / "scripts/ci/package_version.sh")
+    version = subprocess.check_output(["bash", script, "--rpm", "v0.13.0-rc1"], text=True).strip()
+    # RPM's documented tilde rule applies even when RPM is not installed.
+    assert version == "0.13.0~rc1"
+    if rpm := shutil.which("rpm"):
+        result = subprocess.check_output(
+            [rpm, "--eval", f'%{{lua: print(rpm.vercmp("{version}", "0.13.0"))}}'], text=True
+        )
+        assert int(result.strip()) == -1
 
 
 # ---- dependency floors -----------------------------------------------------

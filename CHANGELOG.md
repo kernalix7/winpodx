@@ -11,10 +11,10 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ### Security
 
+- Sort RPM and OBS prereleases before their corresponding final versions while preserving Arch package version spelling.
 - Run the manual security version probe with the launch environment and report the selected client’s diagnostic command on failure.
 - Reject unsafe names and executable values in guest discovery and saved app profiles without changing window or session naming.
 - Verify manual RDP command construction with an identified client and exercise package archive tag substitution in release tests.
-- Keep RemoteApp session keys separate from window classes so apps with the same class do not reuse each other’s sessions.
 - Keep prerelease package versions distinct and use the original validated tag for AUR source archive names.
 - Keep file logging active and warn when an existing rotated backup cannot be secured.
 - Refuse manual RDP connections when the selected FreeRDP client version cannot be identified.
@@ -22,14 +22,12 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 - Cover agent proxy bypass under an active proxy configuration and verify both Python-specific Pillow requirements.
 - Validate release tags before AUR, RPM, or OBS workflows use them to derive package versions.
 - Restrict existing rotated WinPodX logs to mode 0600 on startup without following symlinks.
-- Use the same window class for launchers, session tracking, and X11 helpers; keep fallback classes distinct for different executable names.
 - Ignore cached guest SVGs when showing discovered apps and replace SVG-only caches on refresh.
 - Disable legacy RDP security on FreeRDP 2 as well as FreeRDP 3 for manual connections.
 - Document the single-user trust model, read-write home sharing and PNG-only guest icons.
 - Pin the AUR publisher to its v4.1.3 commit and pass release tags as environment data in publish scripts.
 - Redact FreeRDP passwords in error tracebacks and keep rotated log files private (0600).
 - Encode credentials in Windows password rotation scripts so Unicode quote characters cannot change PowerShell parsing.
-- Use safe fallback window-class tokens and reject guest executable paths containing control characters.
 - Connect to the guest agent directly without inherited HTTP proxies or redirects.
 - Accept only validated PNG icons from guest app discovery; ignore previously cached guest SVG icons.
 - Upgrade Pillow to 13.0 on Python 3.11+ and in the AppImage. Python 3.10 still uses Pillow 12.3, which lacks these security fixes; use Python 3.11+ for the fixes.

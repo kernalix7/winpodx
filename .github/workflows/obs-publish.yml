@@ -67,7 +67,7 @@ jobs:
           TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
         run: |
           tag="$TAG"
-          version=$(bash scripts/ci/package_version.sh "$tag")
+          version=$(bash scripts/ci/package_version.sh --rpm "$tag")
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
@@ -146,7 +146,7 @@ jobs:
             echo "skip=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          version=$(bash scripts/ci/package_version.sh "$tag")
+          version=$(bash scripts/ci/package_version.sh --rpm "$tag")
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "skip=false" >> "$GITHUB_OUTPUT"
