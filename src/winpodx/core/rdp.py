@@ -884,15 +884,14 @@ def build_rdp_command(
         cmd.append(f"/wm-class:{name_token}")
         cmd.append("+grab-keyboard")
 
-    # Managed guests only. install.bat forces SecurityLayer=2 on the guest
-    # side; matching /sec:tls on the client avoids the NLA path that would
-    # otherwise need credentials cached in CredSSP. A manual backend points at
-    # a Windows PC WinPodX did not provision: stock Windows enables NLA by
-    # default, and a forced TLS-only client is rejected. Leave /sec unset there
-    # so FreeRDP negotiates the host's policy. /sec is not in the extra_flags
-    # allowlist, so callers cannot override this either way.
+    # Managed guests force SecurityLayer=2; match their TLS-only configuration.
+    # Manual hosts may require NLA. Keep TLS/NLA negotiable there but never
+    # fall back to legacy RDP security, which bypasses TLS certificate checks.
+    # /sec is not in the extra_flags allowlist.
     if cfg.pod.backend in ("podman", "docker"):
         cmd.append("/sec:tls")
+    else:
+        cmd.append("/sec:rdp:off")
 
     if cfg.rdp.ip in ("127.0.0.1", "localhost", "::1"):
         cmd.append("/cert:ignore")

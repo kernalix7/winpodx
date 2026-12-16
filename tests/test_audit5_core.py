@@ -181,10 +181,8 @@ def test_sec_tls_applied_for_managed_backends(backend_name, monkeypatch):
     assert "/sec:tls" in cmd, f"/sec:tls missing for backend {backend_name!r}"
 
 
-def test_manual_backend_leaves_security_negotiation_to_host(monkeypatch):
-    """A stock Windows PC defaults to NLA, which a forced TLS-only client
-    (``/sec:tls``) cannot use. The manual backend must omit /sec so FreeRDP
-    negotiates, while keeping TOFU for the remote certificate (#900)."""
+def test_manual_backend_disables_only_legacy_rdp_security(monkeypatch):
+    """Let FreeRDP negotiate TLS or NLA, retaining TOFU for remote hosts."""
     from winpodx.core.rdp import build_rdp_command
 
     monkeypatch.setattr(
@@ -199,7 +197,7 @@ def test_manual_backend_leaves_security_negotiation_to_host(monkeypatch):
     cfg.pod.backend = "manual"
 
     cmd, _ = build_rdp_command(cfg)
-    assert "/sec:tls" not in cmd
+    assert [arg for arg in cmd if arg.startswith("/sec:")] == ["/sec:rdp:off"]
     assert "/cert:tofu" in cmd
     assert "/v:192.168.1.50:3389" in cmd
 

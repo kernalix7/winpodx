@@ -9,6 +9,10 @@
 
 ## [Unreleased]
 
+### Security
+
+- 수동 RDP 연결은 레거시 RDP 보안을 비활성화하되 TLS와 NLA는 계속 협상할 수 있습니다.
+
 ### Added
 
 - doctor, setup, GUI에 참고용 X11 디스플레이 진단을 추가했습니다. 전체 doctor는 로컬 연결과 인증을 검사하며, 빠른 검사는 X 클라이언트를 열지 않습니다. 브리지 설치·기동은 호스트 설정으로 유지합니다 (#911). @kernalix7 기여.

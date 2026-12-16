@@ -9,6 +9,10 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ## [Unreleased]
 
+### Security
+
+- Disable legacy RDP security for manual connections while allowing TLS and NLA negotiation.
+
 ### Added
 
 - Add advisory X11 display diagnostics to doctor, setup, and the GUI. Full doctor checks local connectivity and authentication; quick checks do not open an X client. Bridge installation and startup remain host responsibilities (#911). Thanks @kernalix7.
