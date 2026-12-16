@@ -17,6 +17,8 @@ from winpodx.core.pod.backend import PodState
 from winpodx.core.pod.disguise import DisguiseImageStaleError, validate_disguise_image
 from winpodx.core.pod.lifecycle import start_pod
 
+pytestmark = pytest.mark.usefixtures("sufficient_host_ram")
+
 
 def _max_cfg() -> Config:
     cfg = Config()

@@ -15,18 +15,16 @@ log = logging.getLogger(__name__)
 
 def start_pod(cfg: Config, *, on_warning: Callable[[str], None] | None = log.warning) -> PodStatus:
     """Start the pod and wait for RDP; log advisories unless a caller handles them."""
-    if cfg.pod.backend in ("podman", "docker"):
-        from winpodx.setup_wizard.host_state import assess_host_ram
-        from winpodx.utils.specs import detect_host_ram_gib
+    from winpodx.setup_wizard.host_state import inspect_ram_preflight
 
-        report = assess_host_ram(detect_host_ram_gib(), cfg.pod.ram_gb)
-        if not report.ready:
-            error = report.failures[0].detail
-            log.error("Refusing to start the pod: %s", error)
-            return PodStatus(state=PodState.ERROR, error=error)
-        if on_warning is not None:
-            for issue in report.warnings:
-                on_warning(issue.detail)
+    report = inspect_ram_preflight(cfg)
+    if not report.ready:
+        error = report.failures[0].detail
+        log.error("Refusing to start the pod: %s", error)
+        return PodStatus(state=PodState.ERROR, error=error)
+    if on_warning is not None:
+        for issue in report.warnings:
+            on_warning(issue.detail)
 
     # Authoritative gate: an existing compose.yaml is reused as-is, and tray /
     # GUI / maintenance call start_pod directly, so validating only at compose

@@ -14,6 +14,8 @@ from winpodx.backend.podman import PodmanBackend, is_rootless_podman
 from winpodx.core.config import Config
 from winpodx.core.pod import PodState, start_pod
 
+pytestmark = pytest.mark.usefixtures("sufficient_host_ram")
+
 
 def test_manual_backend_start_stop():
     cfg = Config()

@@ -97,6 +97,16 @@ def assess_host_ram(ram_gib: float, vm_ram_gb: int) -> PreflightReport:
     return PreflightReport(())
 
 
+def inspect_ram_preflight(cfg: Config) -> PreflightReport:
+    """Check only the local RAM policy, leaving remote guests unaffected."""
+    if cfg.pod.backend not in ("podman", "docker"):
+        return PreflightReport(())
+
+    from winpodx.utils.specs import detect_host_ram_gib
+
+    return assess_host_ram(detect_host_ram_gib(), cfg.pod.ram_gb)
+
+
 def assess_preflight(facts: PreflightFacts) -> PreflightReport:
     """Assess independent host requirements together, without changing the host."""
     issues: list[PreflightIssue] = []

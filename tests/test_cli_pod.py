@@ -20,6 +20,8 @@ from winpodx.core.dockur_progress import DockurProgress
 from winpodx.core.pod import PodState, PodStatus
 from winpodx.core.transport.base import ExecResult
 
+pytestmark = pytest.mark.usefixtures("sufficient_host_ram")
+
 
 @pytest.fixture()
 def cfg(monkeypatch: pytest.MonkeyPatch) -> Config:
@@ -422,6 +424,35 @@ def test_recreate_aborted_without_typed_confirmation(
     assert _exit_code(lambda: pod._recreate(wipe_storage=True)) == 2
     stop.assert_not_called()
     assert "Aborted" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("command", ["recreate", "reset"])
+def test_reinstall_checks_ram_floor_before_stopping_or_wiping(
+    cfg: Config,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: str,
+) -> None:
+    cfg.pod.ram_gb = 6
+    cfg.pod.initialized = True
+    stop = MagicMock()
+    wipe = MagicMock()
+    start = MagicMock()
+    monkeypatch.setattr("winpodx.utils.specs.detect_host_ram_gib", lambda: 6.9)
+    monkeypatch.setattr("winpodx.core.pod.stop_pod", stop)
+    monkeypatch.setattr("winpodx.core.pod.start_pod", start)
+    monkeypatch.setattr("winpodx.core.pod.disguise.validate_disguise_image", MagicMock())
+    monkeypatch.setattr(pod, "_wipe_pod_storage", wipe)
+
+    if command == "recreate":
+        assert _exit_code(lambda: pod._recreate(wipe_storage=True, assume_yes=True)) == 1
+    else:
+        assert _exit_code(lambda: pod._reset(assume_yes=True)) == 1
+
+    assert "6.9 GiB usable" in capsys.readouterr().err
+    stop.assert_not_called()
+    wipe.assert_not_called()
+    start.assert_not_called()
 
 
 @pytest.mark.parametrize(

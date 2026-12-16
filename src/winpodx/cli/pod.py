@@ -907,6 +907,7 @@ def _recreate(
     from winpodx.core.compose import generate_compose
     from winpodx.core.pod import PodState, start_pod, stop_pod
     from winpodx.core.pod.disguise import DisguiseImageError, validate_disguise_image
+    from winpodx.setup_wizard.host_state import inspect_ram_preflight
 
     def _report(detail: str) -> str:
         if on_progress is not None:
@@ -925,6 +926,11 @@ def _recreate(
             validate_disguise_image(cfg)
         except DisguiseImageError as e:
             print(_report(tr("Cannot recreate: {error}").format(error=e)), file=sys.stderr)
+            sys.exit(1)
+        ram = inspect_ram_preflight(cfg)
+        if not ram.ready:
+            error = ram.failures[0].detail
+            print(_report(tr("Cannot recreate: {error}").format(error=error)), file=sys.stderr)
             sys.exit(1)
 
     if wipe_storage:

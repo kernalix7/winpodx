@@ -3,9 +3,13 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from winpodx.core.config import Config
 from winpodx.core.pod.backend import PodState
 from winpodx.core.pod.lifecycle import start_pod, stop_pod
+
+pytestmark = pytest.mark.usefixtures("sufficient_host_ram")
 
 
 def test_start_pod_warns_in_log_when_ram_headroom_is_low(monkeypatch, caplog) -> None:
