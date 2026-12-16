@@ -42,11 +42,7 @@ jobs:
           TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
         run: |
           tag="$TAG"
-          # AUR pkgver disallows '-' (reserved for the pkgrel delimiter),
-          # so strip the RTM gate suffix before stamping PKGBUILD. Tag
-          # name itself is preserved for the source URL.
-          version="${tag#v}"
-          version="${version%%-RTM*}"
+          version=$(bash scripts/ci/package_version.sh "$tag")
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 

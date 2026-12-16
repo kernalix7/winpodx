@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
 import zipfile
 from pathlib import Path
 
@@ -250,6 +251,27 @@ def test_copy_from_local_copies_only_the_recipe_subdirs() -> None:
 
 
 # ---- dependency floors -----------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("tag", "version"),
+    [("v0.13.0", "0.13.0"), ("v0.13.0rc1", "0.13.0rc1"), ("v0.13.0-rc1", "0.13.0"),
+     ("v0.3.0-RTM1", "0.3.0"), ("v0.2.0.11", "0.2.0.11"),
+     ("v0.13.0 invalid", None), ("v0.13.0\nextra", None), ("REL-v0.13.0", None)],
+)
+def test_package_version_accepts_only_release_tags(tag, version):
+    result = subprocess.run(
+        ["bash", str(ROOT / "scripts/ci/package_version.sh"), tag],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if version is None:
+        assert result.returncode == 2
+        assert not result.stdout
+    else:
+        assert result.returncode == 0
+        assert result.stdout == version + "\n"
 
 
 def _find_requirement(raw: list[str], name: str) -> Requirement:

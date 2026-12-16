@@ -63,14 +63,7 @@ jobs:
           TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
         run: |
           tag="$TAG"
-          # Strip the RTM gate suffix when computing the package version —
-          # RPM's Version: field forbids '-' (it's the Version/Release
-          # delimiter), so 'v0.3.0-RTM1' would land as the illegal
-          # 'Version: 0.3.0-RTM1'. The tag itself is preserved for the
-          # release upload + asset naming; only the on-disk Version is
-          # stripped to a plain '0.3.0'.
-          version="${tag#v}"
-          version="${version%%-RTM*}"
+          version=$(bash scripts/ci/package_version.sh "$tag")
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 

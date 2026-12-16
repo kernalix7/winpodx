@@ -11,6 +11,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ### Security
 
+- Validate release tags before AUR, RPM, or OBS workflows use them to derive package versions.
 - Restrict existing rotated WinPodX logs to mode 0600 on startup without following symlinks.
 - Use the same window class for launchers, session tracking, and X11 helpers; keep fallback classes distinct for different executable names.
 - Ignore cached guest SVGs when showing discovered apps and replace SVG-only caches on refresh.
