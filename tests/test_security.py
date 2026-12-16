@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import base64
 import logging
 from pathlib import Path
 
@@ -562,7 +563,7 @@ class TestPowerShellEscape:
     windows_exec.run_in_windows. Tests now mock the new entry point and
     inspect the payload string instead of subprocess argv."""
 
-    def test_username_single_quote_escaped(self, monkeypatch):
+    def test_username_single_quote_encoded(self, monkeypatch):
         from winpodx.core.config import Config
         from winpodx.core.windows_exec import WindowsExecResult
 
@@ -581,9 +582,11 @@ class TestPowerShellEscape:
         from winpodx.core.provisioner import _change_windows_password
 
         assert _change_windows_password(cfg, "newpass123") is True
-        assert "admin''; whoami; ''" in captured["payload"]
+        encoded = base64.b64encode(cfg.rdp.user.encode()).decode("ascii")
+        assert f"FromBase64String('{encoded}')" in captured["payload"]
+        assert cfg.rdp.user not in captured["payload"]
 
-    def test_normal_username_unchanged(self, monkeypatch):
+    def test_normal_credentials_encoded(self, monkeypatch):
         from winpodx.core.config import Config
         from winpodx.core.windows_exec import WindowsExecResult
 
@@ -602,7 +605,10 @@ class TestPowerShellEscape:
         from winpodx.core.provisioner import _change_windows_password
 
         assert _change_windows_password(cfg, "testpass") is True
-        assert "net user 'User' 'testpass'" in captured["payload"]
+        assert "net user" in captured["payload"]
+        for value in ("User", "testpass"):
+            encoded = base64.b64encode(value.encode()).decode("ascii")
+            assert f"FromBase64String('{encoded}')" in captured["payload"]
 
 
 class TestPasswordTimestamp:

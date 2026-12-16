@@ -11,6 +11,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ### Security
 
+- Encode credentials in Windows password rotation scripts so Unicode quote characters cannot change PowerShell parsing.
 - Use safe fallback window-class tokens and reject guest executable paths containing control characters.
 - Connect to the guest agent directly without inherited HTTP proxies or redirects.
 - Accept only validated PNG icons from guest app discovery; ignore previously cached guest SVG icons.

@@ -8,6 +8,7 @@ Covers ``_change_windows_password`` after rule #6 was superseded
 
 from __future__ import annotations
 
+import base64
 import logging
 import re
 from unittest.mock import MagicMock, patch
@@ -286,6 +287,30 @@ def _agent_transport(monkeypatch) -> MagicMock:
 def _submitted_payload(transport: MagicMock) -> str:
     args, _ = transport.exec.call_args
     return args[0]
+
+
+@pytest.mark.parametrize(
+    ("operation", "sentinel"),
+    [
+        ("_change_windows_password", "password set"),
+        ("_verify_windows_password", "password accepted"),
+    ],
+)
+def test_rotation_payload_encodes_unicode_quotes(_rotate_cfg, monkeypatch, operation, sentinel):
+    from winpodx.core import rotation
+    from winpodx.core.transport.base import ExecResult
+
+    transport = _agent_transport(monkeypatch)
+    transport.exec.return_value = ExecResult(rc=0, stdout=sentinel, stderr="")
+    user = "Us’er"
+    password = "päss‘’‚‛'”“"
+    _rotate_cfg.rdp.user = user
+
+    assert getattr(rotation, operation)(_rotate_cfg, password)
+    payload = _submitted_payload(transport)
+    assert payload.isascii()
+    encoded = re.findall(r"FromBase64String\('([^']+)'\)", payload)
+    assert [base64.b64decode(arg).decode("utf-8") for arg in encoded] == [user, password]
 
 
 def _success_sentinel(payload: str) -> str:
