@@ -11,5 +11,5 @@ fi
 version=${1#v}
 # Drop the historical gate marker, not the prerelease suffix. makepkg and
 # RPM disallow hyphens in package versions, so -rc1 becomes rc1.
-version={version%-RTM*}
-printf '%s\n' "{version/-/}"
+version=${version%-RTM*}
+printf '%s\n' "${version/-/}"

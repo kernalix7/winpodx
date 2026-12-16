@@ -25,7 +25,7 @@ sha="${sha%% *}"
 
 tar -xOf "$archive" "winpodx-${version}/packaging/aur/PKGBUILD" \
     | sed -e "s|^pkgver=__PKGVER__$|pkgver=${version}|" \
-    -e "s|^_source_tag=__SOURCE_TAG__$|_source_tag={tag}|" \
+    -e "s|^_source_tag=__SOURCE_TAG__$|_source_tag=${tag}|" \
     -e "s|^sha256sums=('__SHA256__')$|sha256sums=('${sha}')|" \
     -e "s|^arch=('any')$|arch=('x86_64')|" > "$stage/PKGBUILD"
 tar -xOf "$archive" "winpodx-${version}/packaging/aur/winpodx.install" \

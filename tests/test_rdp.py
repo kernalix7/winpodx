@@ -373,6 +373,12 @@ def _decode_file_wrapper(cmd: list[str], *, major: int) -> tuple[str, str, str]:
 # build_rdp_command tests
 
 
+@pytest.fixture
+def known_freerdp_version(monkeypatch):
+    monkeypatch.setattr("winpodx.core.rdp._probe_freerdp_version", lambda _client: (3, 33, 1))
+
+
+@pytest.mark.usefixtures("known_freerdp_version")
 class TestBuildRdpCommand:
     @pytest.fixture()
     def cfg(self):
@@ -1802,6 +1808,7 @@ def test_redact_cmd_for_log_masks_password():
 # #660: cfg.pod.keyboard -> FreeRDP /kbd:layout propagation
 
 
+@pytest.mark.usefixtures("known_freerdp_version")
 class TestKeyboardLayoutPropagation:
     def test_auto_kbd_flag_default_en_us_is_none(self):
         c = Config()

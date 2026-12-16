@@ -29,17 +29,17 @@ makedepends=(
   'python-hatchling'
   'python-wheel'
 )
-source=("$pkgname-$pkgver.tar.gz::https://github.com/kernalix7/winpodx/archive/{_source_tag}.tar.gz")
+source=("$pkgname-$pkgver.tar.gz::https://github.com/kernalix7/winpodx/archive/${_source_tag}.tar.gz")
 sha256sums=('__SHA256__')
 install=winpodx.install
 
 build() {
-  cd "$pkgname-{_source_tag#v}"
+  cd "$pkgname-${_source_tag#v}"
   python -m build --wheel --no-isolation
 }
 
 package() {
-  cd "$pkgname-{_source_tag#v}"
+  cd "$pkgname-${_source_tag#v}"
   python -m installer --destdir="$pkgdir" dist/*.whl
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   install -Dm644 THIRD_PARTY_LICENSES.md "$pkgdir/usr/share/licenses/$pkgname/THIRD_PARTY_LICENSES.md"

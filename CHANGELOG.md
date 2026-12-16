@@ -11,6 +11,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ### Security
 
+- Verify manual RDP command construction with an identified client and exercise package archive tag substitution in release tests.
 - Keep RemoteApp session keys separate from window classes so apps with the same class do not reuse each other’s sessions.
 - Keep prerelease package versions distinct and use the original validated tag for AUR source archive names.
 - Keep file logging active and warn when an existing rotated backup cannot be secured.

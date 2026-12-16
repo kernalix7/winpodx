@@ -1916,7 +1916,9 @@ def launch_app(
     is_remoteapp = bool(launch_uri or app_executable)
     # Class hints describe window matching, not identity. Multiple executables
     # can have the same hint and still need independent process locks.
-    app_name = resolve_wm_class(app_executable, launch_uri=launch_uri) if is_remoteapp else "desktop"
+    app_name = (
+        resolve_wm_class(app_executable, launch_uri=launch_uri) if is_remoteapp else "desktop"
+    )
 
     existing = _find_existing_session(app_name)
     if existing is not None:

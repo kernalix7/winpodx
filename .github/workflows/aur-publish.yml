@@ -82,7 +82,7 @@ jobs:
           # also rewritten — otherwise the published PKGBUILD ships with
           # the stamped values inlined into the explanatory text.
           sed -e "s|^pkgver=__PKGVER__$|pkgver=${version}|" \
-              -e "s|^_source_tag=__SOURCE_TAG__$|_source_tag={tag}|" \
+              -e "s|^_source_tag=__SOURCE_TAG__$|_source_tag=${tag}|" \
               -e "s|^sha256sums=('__SHA256__')$|sha256sums=('${sha}')|" \
               packaging/aur/PKGBUILD > PKGBUILD.rendered
           mv PKGBUILD.rendered packaging/aur/PKGBUILD

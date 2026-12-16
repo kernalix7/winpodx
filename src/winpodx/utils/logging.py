@@ -10,6 +10,8 @@ import os
 import re
 import stat
 
+log = logging.getLogger(__name__)
+
 # Match repr(argv) arguments first so spaces and escaped quotes cannot leak.
 _RDP_PASSWORD_RE = re.compile(r"""(?P<quote>['"])/p:(?:\\.|(?!\1)[^\\])*\1|/p:\S+""")
 
@@ -35,13 +37,13 @@ class _PrivateRotatingFileHandler(logging.handlers.RotatingFileHandler):
                 fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
             except OSError as exc:
                 if exc.errno not in (errno.ENOENT, errno.ELOOP):
-                    logging.getLogger(__name__).warning("Could not secure log backup %s: %s", path, exc)
+                    log.warning("Could not secure log backup %s: %s", path, exc)
                 continue
             try:
                 if stat.S_ISREG(os.fstat(fd).st_mode):
                     os.fchmod(fd, 0o600)
             except OSError as exc:
-                logging.getLogger(__name__).warning("Could not secure log backup %s: %s", path, exc)
+                log.warning("Could not secure log backup %s: %s", path, exc)
             finally:
                 os.close(fd)
 
