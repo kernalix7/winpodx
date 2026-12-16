@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
+# See LICENSE in this recipe directory.
 # Build a host-native client from pinned upstream sources. Never install system-wide.
 set -euo pipefail
 recipe=$(cd "$(dirname "$0")" && pwd)
@@ -59,6 +60,29 @@ for p in "${patches[@]}"; do
     git -C "$src" apply "$p"
 done
 
+# Mark every changed C++ source or header without replacing its upstream notice.
+modified_files=$(git -C "$src" apply --numstat "${patches[@]}" | cut -f3 | LC_ALL=C sort -u)
+while IFS= read -r file; do
+    {
+        printf '%s\n\n' '/* Modified from upstream FreeRDP by the WinPodX managed client recipe. */'
+        cat "$src/$file"
+    } > "$work/marked-source"
+    cat "$work/marked-source" > "$src/$file"
+done <<< "$modified_files"
+
+mkdir -p "$work/client/bin"
+cat > "$work/client/NOTICE" <<EOF
+This managed WinPodX client was built locally from FreeRDP $version, modified
+with the Apache-2.0 patches in https://github.com/kernalix7/winpodx/tree/main/packaging/freerdp.
+Upstream source: https://github.com/FreeRDP/FreeRDP/tree/$version
+Upstream archive SHA-256: $source_hash
+The SDL event fix backports FreeRDP commit afaa5ee40d601be137da26370f5a8340bb5f0a07
+by Armin Novak. The RemoteApp window patches are by WinPodX contributors.
+
+Modified FreeRDP source files:
+$modified_files
+EOF
+
 cmake -S "$src" -B "$work/build" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_SKIP_RPATH=ON \
     -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DBUILD_TESTING_INTERNAL=OFF \
@@ -71,7 +95,6 @@ cmake -S "$src" -B "$work/build" -G Ninja \
 # A successful SDL build without the native Wayland glue is not sufficient.
 grep -q -- '-DWITH_SDL_WAYLAND_NATIVE' "$work/build/compile_commands.json"
 cmake --build "$work/build" --target sdl3-freerdp --parallel "${WINPODX_BUILD_JOBS:-4}"
-mkdir -p "$work/client/bin"
 install -m 755 "$work/build/client/SDL/SDL3/sdl3-freerdp" "$work/client/bin/sdl3-freerdp"
 install -m 644 "$src/LICENSE" "$work/client/LICENSE"
 printf '%s\n' "$fingerprint" > "$work/client/recipe.sha256"

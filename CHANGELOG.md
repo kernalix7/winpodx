@@ -48,6 +48,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ### Changed
 
+- Document the managed FreeRDP client’s Apache-2.0 patch provenance and mark modified sources, crediting Armin Novak for the SDL event backport. Complete the Debian notices for the USB icon and reverse-open shim.
 - Remove unused screenshots and the unreferenced Teams diagnostic from the release, and point the README stars badges at the repository.
 - Prefer SDL3 FreeRDP 3.33.1+ for native Wayland RemoteApps in auto mode. SDL sends each monitor separately without `/span` or XWayland. X11, full desktop, and explicit client sources keep their existing selection. Thanks @kernalix7 for testing.
 - On Wayland, `install.sh` can install the missing SDL3 FreeRDP 3.33.1+ client from enabled distro repositories in auto mode, even when X11 FreeRDP is already present. An unavailable client does not block installation. Thanks @kernalix7 for reporting the gap.

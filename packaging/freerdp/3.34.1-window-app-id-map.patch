@@ -1,3 +1,7 @@
+SPDX-License-Identifier: Apache-2.0
+WinPodX patch by Kim DaeHyun, introduced in e0ee90e4 (#926).
+Maps RemoteApp windows to their desktop application IDs.
+
 --- a/client/SDL/SDL3/sdl_context.cpp
 +++ b/client/SDL/SDL3/sdl_context.cpp
 @@ -138,7 +138,10 @@

@@ -1,3 +1,7 @@
+SPDX-License-Identifier: Apache-2.0
+WinPodX patch by Kim DaeHyun, introduced in e0ee90e4 (#926).
+Refreshes surface ownership when RemoteApp dialog or parent state changes.
+
 --- a/client/SDL/SDL3/sdl_rail_window.cpp
 +++ b/client/SDL/SDL3/sdl_rail_window.cpp
 @@ -259,7 +259,8 @@
