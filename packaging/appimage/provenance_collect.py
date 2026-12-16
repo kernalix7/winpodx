@@ -49,6 +49,7 @@ from provenance_elf import (  # noqa: E402
 from provenance_manifest import build_provenance, write_manifests  # noqa: E402
 from provenance_pins import GLIBC_CEILING, ProvenanceError  # noqa: E402
 from provenance_pins import as_dict as pins_dict  # noqa: E402
+from provenance_qt import collect_qt_native  # noqa: E402
 from provenance_sources import collect_dpkg_provenance  # noqa: E402
 from provenance_wheels import collect_wheel_provenance  # noqa: E402
 
@@ -208,6 +209,9 @@ def cmd_merge(args: argparse.Namespace) -> None:
         {"packages": dpkg["packages"], "files": dpkg["conveyed_files"]},
         wheels,
         dpkg["elf_checks"],
+    )
+    provenance["python_runtime"]["qt_native_libraries"] = collect_qt_native(
+        Path(args.appdir), wheels
     )
     mirror = provdir / "source-mirror.json"
     if not mirror.is_file():

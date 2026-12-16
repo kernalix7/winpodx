@@ -154,18 +154,26 @@ distribution notices are taken from its pinned recipe or verified native
 source. The full distribution and native source archives accompany the binary.
 This scope does not certify every wheel-vendored native byte.
 
+The release merge checks the final PySide6/Qt and Shiboken native payload
+against the exact paths and SHA-256 digests in `qt-native-inventory.txt`.
+It rejects known GPL-only leftovers, unreviewed or changed binaries, and an
+incomplete inventory. `PROVENANCE.json` records each survivor's AppDir path,
+hash, owner, wheel package, version, license, notice and source. When bumping
+PySide6, verify the wheel hashes and review the pruned native files and
+their notices before updating the inventory.
+
 ## Local lean build (`build.sh`)
 
 ```bash
 ./packaging/appimage/build.sh
-# -> packaging/appimage/winpodx-<version>-x86_64.AppImage  (lean: host FreeRDP too)
+# -> packaging/appimage/local-only-winpodx-<version>-x86_64.AppImage
 ```
 
 Prerequisites: Python 3.11+, `pip install python-appimage build`,
 internet (pulls PySide6 + extras from PyPI). This path does **not**
 bundle FreeRDP either — it relies on the host's FreeRDP / podman,
-exactly like the wheel / `.deb` / `.rpm`. It also does not run the
-provenance pipeline (that is CI-only; the local build is a dev loop).
+exactly like the wheel / `.deb` / `.rpm`. It skips the release provenance
+and license gates: **local development only; do not redistribute**.
 
 ## Licensing
 
@@ -187,6 +195,15 @@ collected fail-closed by the provenance pipeline above:
   LGPL/GPL texts are vendored in-repo
   (`packaging/appimage/licenses/pyside6/`) because the wheels ship none,
   and copied in under `third-party/pyside6/`.
+- ICU 73.2 in the Qt wheel: verbatim [release-73-2 ICU4C license][icu-license]
+  at `third-party/icu-73.2/LICENSE`.
+- libffi 3.4.6 linked statically into the Linux cffi wheel by its
+  [upstream build][cffi-build]: verbatim [libffi license][libffi-license] at
+  `third-party/libffi-3.4.6/LICENSE`, distinct from the portable Python libffi.
+
+[icu-license]: https://github.com/unicode-org/icu/blob/release-73-2/icu4c/LICENSE
+[cffi-build]: https://github.com/python-cffi/cffi/blob/v2.1.1/.github/workflows/ci.yaml
+[libffi-license]: https://github.com/libffi/libffi/blob/v3.4.6/LICENSE
 
 LGPL source delivery: extractability of the SquashFS is **not** claimed
 to satisfy the LGPL by itself. The corresponding-source delivery index

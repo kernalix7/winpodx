@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
 # Local AppImage build helper.
 #
-# Builds an x86_64 AppImage of winpodx using python-appimage. The
-# resulting `winpodx-<version>-x86_64.AppImage` lands in this
-# directory. CI uses the same flow via .github/workflows/appimage-
-# publish.yml.
+# Builds an x86_64 AppImage for local development only. This path skips
+# release provenance and license gates; do not redistribute its output.
 #
 # Prerequisites (host):
 #   - Python 3.11+ with pip
@@ -13,7 +11,7 @@
 #   - Internet access (PySide6 + Pillow + cairosvg wheels pulled from PyPI)
 #
 # Output:
-#   - winpodx-<version>-x86_64.AppImage in packaging/appimage/
+#   - local-only-winpodx-<version>-x86_64.AppImage in packaging/appimage/
 #
 # The recipe directory describes a "lean" Thin AppImage: Python runtime +
 # winpodx wheel + PySide6 (Qt6) + reverse-open extras. System binaries
@@ -32,6 +30,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "${HERE}/../.." && pwd)"
 
 cd "${REPO_ROOT}"
+
+echo "[appimage] Local development build only -- do not redistribute; release checks are not run." >&2
 
 echo "[appimage] Building winpodx wheel + sdist into ./dist/ ..."
 python3 -m pip install --upgrade build python-appimage >/dev/null
@@ -57,18 +57,19 @@ cd "${HERE}"
 echo "[appimage] Running python-appimage build ..."
 python3 -m python_appimage build app -p 3.11 recipe/
 
-echo "[appimage] Resulting AppImage(s):"
-ls -lh winpodx-*-x86_64.AppImage 2>/dev/null || {
+APP="$(ls -t winpodx-*-x86_64.AppImage 2>/dev/null | head -n1)" || {
     echo "[appimage] No AppImage produced. Check python-appimage output above." >&2
     exit 1
 }
+mv -- "${APP}" "local-only-${APP}"
+APP="local-only-${APP}"
+echo "[appimage] Local-only output: ${APP}"
 
 # Slim the bundled Qt6 to match the CI release artefact: PySide6 wheels
 # ship the whole Qt6 stack (QtWebEngine etc.), but winpodx links only
 # QtCore/QtGui/QtWidgets/QtSvg/QtDBus. Extract -> prune -> repack. Best-
 # effort locally: if appimagetool isn't on PATH, the slimmed AppDir is left
 # in squashfs-root/ and CI still slims the release build.
-APP="$(ls -t winpodx-*-x86_64.AppImage | head -n1)"
 echo "[appimage] Slimming bundled Qt6 in ${APP} ..."
 rm -rf squashfs-root
 "./${APP}" --appimage-extract >/dev/null
@@ -90,4 +91,4 @@ fi
 
 # Restore the recipe to its committed shape so the next git status is clean.
 printf 'winpodx[gui,reverse-open]\n' > "${REQ}"
-echo "[appimage] Done."
+echo "[appimage] Done. ${APP} is local-only and must not be redistributed."
