@@ -19,8 +19,8 @@ log = logging.getLogger(__name__)
 
 # Only allow safe characters in app names (alphanumeric, dash, underscore)
 _SAFE_NAME_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
-_UNSAFE_APP_TEXT_RE = re.compile(r"[,\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]")
-_UNSAFE_EXECUTABLE_RE = re.compile(r'["<>|?*]')
+_UNSAFE_APP_TEXT_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]")
+_UNSAFE_EXECUTABLE_RE = re.compile(r'[,"<>|?*]')
 
 
 def _valid_app_label(value: object) -> bool:
@@ -28,11 +28,11 @@ def _valid_app_label(value: object) -> bool:
 
 
 def _valid_app_executable(value: object) -> bool:
-    return (
-        isinstance(value, str)
-        and _valid_app_label(value)
-        and not _UNSAFE_EXECUTABLE_RE.search(value)
-    )
+    if not isinstance(value, str) or not _valid_app_label(value):
+        return False
+    # FreeRDP also accepts a published RemoteApp alias prefixed with ||.
+    target = value.strip().removeprefix("||")
+    return bool(target.strip()) and not _UNSAFE_EXECUTABLE_RE.search(target)
 
 
 @dataclass

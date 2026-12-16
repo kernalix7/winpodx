@@ -23,9 +23,11 @@ _APP_PNG = b64decode(
         ("name", "bad\n"),
         ("name", []),
         ("full_name", "bad\nName"),
-        ("full_name", "bad,Name"),
         ("executable", 'C:\\bad"name.exe'),
         ("executable", "C:\\bad,name.exe"),
+        ("executable", "C:\\bad|name.exe"),
+        ("executable", "||bad|alias"),
+        ("executable", "||"),
         ("executable", "C:\\bad\tname.exe"),
         ("executable", []),
     ],
@@ -37,6 +39,17 @@ def test_load_app_skips_profiles_with_unsafe_fields(tmp_path, field, invalid):
     profile[field] = invalid
     (tmp_path / "app.toml").write_text(dumps(profile), encoding="utf-8")
     assert load_app(tmp_path) is None
+
+
+def test_load_app_accepts_comma_in_display_name_and_remoteapp_alias(tmp_path):
+    (tmp_path / "app.toml").write_text(
+        'name = "example"\nfull_name = "Example, Inc."\nexecutable = "||example"\n',
+        encoding="utf-8",
+    )
+    app = load_app(tmp_path)
+    assert app is not None
+    assert app.full_name == "Example, Inc."
+    assert app.executable == "||example"
 
 
 def test_load_app(tmp_path):

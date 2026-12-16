@@ -326,11 +326,20 @@ def test_entry_missing_path_rejected():
         ("path", "C:\\bad,name.exe"),
         ("path", 'C:\\bad"name.exe'),
         ("name", "Bad\nName"),
-        ("name", "Bad,Name"),
+        ("path", "C:\\bad|name.exe"),
+        ("path", "||bad|alias"),
+        ("path", "||"),
     ],
 )
 def test_entry_rejects_unsafe_application_fields(field, value):
     assert _entry_to_discovered(_valid_entry(**{field: value})) is None
+
+
+def test_entry_accepts_comma_in_display_name_and_remoteapp_alias():
+    app = _entry_to_discovered(_valid_entry(name="Example, Inc.", path="||example"))
+    assert app is not None
+    assert app.full_name == "Example, Inc."
+    assert app.executable == "||example"
 
 
 def test_entry_invalid_source_normalized_to_win32():

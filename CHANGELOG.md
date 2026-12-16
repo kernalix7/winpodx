@@ -11,6 +11,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ### Security
 
+- Allow commas in app display names and leading `||` RemoteApp aliases while rejecting embedded executable delimiters.
 - Use one selected-client version for RemoteApp command syntax, manual security flags, and the X11 client advisory.
 - Cover RemoteApp command assembly with a local display in headless regression tests.
 - Sort RPM and OBS prereleases before their corresponding final versions while preserving Arch package version spelling.
