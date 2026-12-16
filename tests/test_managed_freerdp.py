@@ -11,8 +11,17 @@ import pytest
 _RECIPE = Path(__file__).resolve().parents[1] / "packaging" / "freerdp"
 
 
-@pytest.mark.parametrize("valid", [True, False])
-def test_upgrade_reuses_only_the_compatible_patched_client(tmp_path, valid):
+@pytest.mark.parametrize("fingerprint_kind", ["current", "legacy", "legacy_changed", "unknown"])
+def test_upgrade_reuses_only_the_compatible_patched_client(tmp_path, fingerprint_kind):
+    recipe = _RECIPE
+    if fingerprint_kind == "legacy_changed":
+        recipe = tmp_path / "changed recipe"
+        shutil.copytree(_RECIPE, recipe)
+        patch = recipe / "3.34.1-sdl-3.4.22-events.patch"
+        before = patch.read_text()
+        changed = before.replace("SDL_VERSION_ATLEAST(3, 5, 0)", "SDL_VERSION_ATLEAST(3, 6, 0)")
+        assert changed != before
+        patch.write_text(changed)
     previous = tmp_path / "previous venv" / "share/winpodx/freerdp"
     target = tmp_path / "staged venv" / "share/winpodx/freerdp"
     binary = previous / "bin/sdl3-freerdp"
@@ -23,8 +32,8 @@ def test_upgrade_reuses_only_the_compatible_patched_client(tmp_path, valid):
         "printf 'FreeRDP version 3.34.1\\nWITH_CLIENT_SDL3=ON WITH_WAYLAND=ON\\n'\n"
     )
     binary.chmod(0o755)
-    sources = [_RECIPE / "build.sh"] + [
-        _RECIPE / f"3.34.1-{patch}.patch"
+    sources = [recipe / "build.sh"] + [
+        recipe / f"3.34.1-{patch}.patch"
         for patch in (
             "sdl-3.4.22-events",
             "window-style-promotion",
@@ -35,18 +44,33 @@ def test_upgrade_reuses_only_the_compatible_patched_client(tmp_path, valid):
     ]
     hashes = "".join(hashlib.sha256(p.read_bytes()).hexdigest() + "\n" for p in sources)
     digest = hashlib.sha256(hashes.encode()).hexdigest()
-    (previous / "recipe.sha256").write_text((digest if valid else "old-recipe") + "\n")
+    legacy = "a0b7de5a7682e6c1216bfdaa73f89765fc0214d822ac9752f73a5b59fdaea37c"
+    previous_digest = {
+        "current": digest,
+        "legacy": legacy,
+        "legacy_changed": legacy,
+        "unknown": "old-recipe",
+    }[fingerprint_kind]
+    (previous / "recipe.sha256").write_text(previous_digest + "\n")
+    shutil.copyfile(recipe / "LICENSE", previous / "LICENSE")
     result = subprocess.run(
-        ["bash", str(_RECIPE / "build.sh"), str(target), str(previous), "--reuse-only"],
+        ["bash", str(recipe / "build.sh"), str(target), str(previous), "--reuse-only"],
         capture_output=True,
         text=True,
         timeout=10,
     )
+    valid = fingerprint_kind in {"current", "legacy"}
     assert (result.returncode == 0) == valid, result.stderr
-    assert previous.is_dir()
+    assert (previous / "recipe.sha256").read_text() == previous_digest + "\n"
+    assert not (previous / "NOTICE").exists()
     if valid:
         assert (target / "bin/sdl3-freerdp").read_bytes() == binary.read_bytes()
         assert (target / "recipe.sha256").read_text() == digest + "\n"
+        assert (target / "LICENSE").read_bytes() == (previous / "LICENSE").read_bytes()
+        if fingerprint_kind == "legacy":
+            notice = (target / "NOTICE").read_text()
+            assert "Armin Novak" in notice
+            assert "client/SDL/SDL3/sdl_utils.cpp" in notice
     else:
         assert not target.exists()
 
