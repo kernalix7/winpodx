@@ -118,7 +118,7 @@ def cli(argv: list[str] | None = None) -> None:
     app_sub.add_parser("sessions", help="Show active sessions")
 
     kill_p = app_sub.add_parser("kill", help="Kill an active session")
-    kill_p.add_argument("name", help="Session app name to kill")
+    kill_p.add_argument("name", help="App slug or session ID to kill")
 
     # --- pod ---
     pod_parser = sub.add_parser("pod", help="Manage Windows pod")

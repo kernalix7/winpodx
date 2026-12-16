@@ -443,10 +443,22 @@ def _show_sessions() -> None:
 
 
 def _kill_session(name: str) -> None:
-    _validate_app_name(name)
+    # Unlike app slugs, tracking IDs can contain dots or spaces.
+    if not name or any(char in name for char in "/\\\0"):
+        print(tr("Invalid app name: {name}").format(name=repr(name)), file=sys.stderr)
+        sys.exit(1)
+    from winpodx.core.app import find_app
     from winpodx.core.process import kill_session
 
-    if kill_session(name):
-        print(tr("Killed session: {name}").format(name=name))
-    else:
-        print(tr("No active session found: {name}").format(name=name))
+    killed = kill_session(name)
+    if not killed and name != "desktop" and _SAFE_NAME_RE.fullmatch(name):
+        if app := find_app(name):
+            from winpodx.core.rdp import app_session_name
+
+            session_name = app_session_name(app.executable, app.launch_uri, app.wm_class_hint)
+            killed = session_name != name and kill_session(session_name)
+
+    if not killed:
+        print(tr("No active session found: {name}").format(name=name), file=sys.stderr)
+        sys.exit(1)
+    print(tr("Killed session: {name}").format(name=name))
