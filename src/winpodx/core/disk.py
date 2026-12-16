@@ -43,7 +43,7 @@ import subprocess
 import time
 from base64 import b64encode
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
@@ -393,8 +393,12 @@ class _TrimJob:
         return max(0, int(time.time()) - self.started_at)
 
     @property
+    def protection_remaining(self) -> float:
+        return self.started_at + COMPACT_DISK_MAX_TIMEOUT - time.time()
+
+    @property
     def blocks_idle(self) -> bool:
-        return self.status is None and time.time() < self.started_at + COMPACT_DISK_MAX_TIMEOUT
+        return self.status is None and self.protection_remaining > 0
 
 
 @dataclass(frozen=True)
@@ -814,6 +818,47 @@ def _consume_trim_result(
     raise DiskError(tr("Windows ReTrim failed: {error}").format(error=status["error"]))
 
 
+def _check_trim_status(cfg: Config, client: AgentClient, job: _TrimJob, deadline: float) -> None:
+    container = _inspect_trim_container(cfg, timeout=min(5, deadline - time.monotonic()))
+    if (
+        container is None
+        or container.generation != job.generation
+        or (container.stopped and job.status is None)
+    ):
+        job.status = {"unknown": True}
+    elif job.status is None and container.state != "paused":
+        _poll_trim_job(client, job, deadline, fence_queued=job.elapsed >= _TRIM_CLAIM_WINDOW)
+
+
+def _check_expired_trim(
+    cfg: Config,
+    client: AgentClient,
+    job: _TrimJob,
+    deadline: float,
+    progress: Callable[[int], None] | None,
+    cached: Callable[[int], None] | None,
+) -> bool:
+    """Make one status check without blocking idle actions on the expired lease."""
+    from winpodx.core.i18n import tr
+
+    was_cached = job.status is not None
+    try:
+        _check_trim_status(cfg, client, job, min(deadline, time.monotonic() + 5))
+    except AgentTimeoutError:
+        if was_cached:
+            raise
+    if job.status is None:
+        if progress is not None:
+            progress(job.elapsed)
+        return False
+    # Serialize result consumption, but don't hold a lock during guest I/O.
+    with disk_maintenance_lock(cfg, rejoin=True) as acquired:
+        current = _read_trim_job(cfg) if acquired else None
+        if current is None or current.job_id != job.job_id:
+            raise DiskError(tr("Another disk maintenance or idle action is in progress."))
+        return _consume_trim_result(cfg, job, cached if was_cached else None)
+
+
 def compact_guest_disk(
     cfg: Config,
     *,
@@ -836,10 +881,20 @@ def compact_guest_disk(
     deadline = time.monotonic() + timeout
     client = AgentClient(cfg)
     try:
-        with disk_maintenance_lock(cfg, rejoin=True) as acquired:
-            if not acquired:
-                raise DiskError(tr("Another disk maintenance or idle action is in progress."))
+        with ExitStack() as locks:
             job = _read_trim_job(cfg)
+            if job is None or job.protection_remaining > 0:
+                acquired = locks.enter_context(disk_maintenance_lock(cfg, rejoin=True))
+                if not acquired:
+                    raise DiskError(tr("Another disk maintenance or idle action is in progress."))
+                job = _read_trim_job(cfg)
+            if job is not None:
+                now = time.monotonic()
+                remaining = job.protection_remaining
+                if remaining <= 0:
+                    locks.close()
+                    return _check_expired_trim(cfg, client, job, deadline, progress, cached)
+                deadline = min(deadline, now + remaining)
             try:
                 container = _inspect_trim_until(cfg, deadline)
             except AgentTimeoutError:
@@ -873,6 +928,7 @@ def compact_guest_disk(
                         )
                     )
                 job = _TrimJob(job_id, uuid4().hex, int(time.time()), prepared.generation)
+                deadline = min(deadline, time.monotonic() + job.protection_remaining)
                 _save_trim_job(cfg, job)
                 try:
                     _run_trim_script(client, _trim_start_script(job, boot_id), deadline)
@@ -896,17 +952,7 @@ def compact_guest_disk(
                     progress(elapsed)
                     next_progress = elapsed + 30
                 try:
-                    container = _inspect_trim_container(cfg, timeout=min(5, remaining))
-                    if (
-                        container is None
-                        or container.generation != job.generation
-                        or container.stopped
-                    ):
-                        job.status = {"unknown": True}
-                    elif container.state != "paused":
-                        _poll_trim_job(
-                            client, job, deadline, fence_queued=elapsed >= _TRIM_CLAIM_WINDOW
-                        )
+                    _check_trim_status(cfg, client, job, deadline)
                 except AgentTimeoutError:
                     pass
                 if job.status is not None:

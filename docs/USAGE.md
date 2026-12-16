@@ -210,8 +210,10 @@ or stopped. If the container was removed or restarted, the previous outcome
 is unknown.
 
 WinPodX blocks unattended pause, stop, and disk auto-grow for at most six
-hours while a trim is pending. Stopping the pod yourself releases that
-protection when WinPodX next checks the container.
+hours from the original launch. Rejoining does not extend that protection;
+after it expires, the command checks status once without blocking idle
+actions. Stopping the pod yourself releases protection when WinPodX next
+checks the container.
 
 ## Qt6 GUI tour
 

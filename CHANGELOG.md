@@ -77,6 +77,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 - Preserve disk compaction status across logins, reject results from a replaced guest, and prevent a retired launch request from starting a late trim.
 - Release unfinished disk compaction leases on confirmed pod stop or replacement, and show the timestamp of a saved result without waking the same guest.
 - Resolve Compose-generated pod names for disk compaction, prevent pending launches from crossing a Windows boot, and enforce the six-hour wait limit.
+- Keep the disk compaction maintenance deadline tied to the original launch, and check expired jobs without blocking unattended actions.
 
 ## [0.12.1] - 2026-10-12
 

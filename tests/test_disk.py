@@ -740,6 +740,54 @@ def test_idle_lease_has_hard_ceiling_without_losing_rejoin_ticket(monkeypatch) -
     assert D._read_trim_job(cfg) == job
 
 
+def test_rejoin_wait_is_capped_by_original_protection_deadline(monkeypatch) -> None:
+    now = 0.0
+    wall_start = int(D.time.time())
+
+    def advance(seconds):
+        nonlocal now
+        now += seconds
+
+    monkeypatch.setattr(D.time, "time", lambda: wall_start + now)
+    monkeypatch.setattr(D.time, "monotonic", lambda: now)
+    monkeypatch.setattr(D.time, "sleep", advance)
+    cfg = Config()
+    job = _pending_trim(age=D.COMPACT_DISK_MAX_TIMEOUT - 3)
+    D._save_trim_job(cfg, job)
+    calls = _stub_trim_exec(monkeypatch, {"active": True}, elapsed=advance, rpc_seconds=1)
+    assert not D.compact_guest_disk(cfg, timeout=7200)
+    assert now == 3
+    assert [call[-1] for call in calls] == [3]
+    assert D._read_trim_job(cfg) == job
+    with D.disk_maintenance_lock(cfg) as acquired:
+        assert acquired
+
+
+@pytest.mark.parametrize("response", [{"active": True}, {"result": {"ok": True}}])
+def test_expired_rejoin_checks_once_without_holding_maintenance_lock(monkeypatch, response) -> None:
+    from winpodx.core.agent import ExecResult
+
+    cfg = Config()
+    job = _pending_trim(age=D.COMPACT_DISK_MAX_TIMEOUT + 1)
+    D._save_trim_job(cfg, job)
+    calls = []
+
+    def exec_script(_client, script, *, timeout, response_timeout):
+        calls.append(script)
+        assert 0 < response_timeout <= 5
+        assert not D.disk_maintenance_active(cfg)
+        with D.disk_maintenance_lock(cfg) as acquired:
+            assert acquired
+        return ExecResult(0, json.dumps(response), "")
+
+    monkeypatch.setattr(D, "_inspect_trim_container", lambda *_a, **_kw: _RUNNING)
+    monkeypatch.setattr(D.AgentClient, "exec", exec_script)
+    complete = "result" in response
+    assert D.compact_guest_disk(cfg, timeout=7200) is complete
+    assert len(calls) == 1
+    assert D._read_trim_job(cfg) == (None if complete else job)
+
+
 @pytest.mark.parametrize("after_window", [False, True])
 def test_monitor_is_read_only_and_cli_fences_only_after_claim_window(
     monkeypatch, after_window
