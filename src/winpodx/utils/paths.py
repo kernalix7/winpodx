@@ -56,6 +56,12 @@ def data_dir() -> Path:
     return Path(base) / APP_NAME
 
 
+def state_dir() -> Path:
+    """Persistent, non-portable state between runs."""
+    base = os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state")
+    return Path(base) / APP_NAME
+
+
 def runtime_dir() -> Path:
     """Runtime dir for PID files and sockets."""
     base = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")

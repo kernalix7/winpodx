@@ -74,6 +74,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 - Bump the OEM bundle revision so existing 0.12.1 guests receive the updated agent watchdog and restart logic even when the host package version is unchanged (#925). Thanks @tuha263.
 - Avoid interrupting migration's runtime fixes and app discovery with an unverified agent respawn. Guest sync handles any required restart, and migration exits nonzero if a Windows-side fix fails. Thanks @tuha263 for reporting the agent lifecycle issue (#925).
 - Keep unattended disk actions blocked while Windows ReTrim runs, and let `winpodx install compact-disk` report progress and rejoin the same operation after `--timeout` instead of reporting a false failure.
+- Preserve disk compaction status across logins, reject results from a replaced guest, and prevent a retired launch request from starting a late trim.
 
 ## [0.12.1] - 2026-10-12
 

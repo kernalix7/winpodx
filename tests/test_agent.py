@@ -16,6 +16,7 @@ from winpodx.core.agent import (
     AgentAuthError,
     AgentClient,
     AgentError,
+    AgentRequestRejectedError,
     AgentTimeoutError,
     AgentUnavailableError,
     ExecResult,
@@ -282,6 +283,21 @@ class TestExec:
         assert sent["timeout_sec"] == 1
         assert captured["timeout"] == 6.0
 
+    def test_exec_honors_shorter_response_deadline(self, monkeypatch, authed_client):
+        def fake_urlopen(req, timeout=None):
+            assert timeout == 0.25
+            assert json.loads(req.data)["timeout_sec"] == 1
+            raise socket.timeout("timed out")
+
+        _patch_urlopen(monkeypatch, fake_urlopen)
+        with pytest.raises(AgentTimeoutError):
+            authed_client.exec("Write-Output ok", timeout=1, response_timeout=0.25)
+
+    def test_exec_missing_token_never_dispatches(self, monkeypatch, cfg):
+        _patch_urlopen(monkeypatch, lambda *_a, **_kw: pytest.fail("must not dispatch"))
+        with pytest.raises(AgentRequestRejectedError, match="token file missing"):
+            AgentClient(cfg).exec("Write-Output ok")
+
     def test_exec_token_rejected(self, monkeypatch, authed_client):
         def fake_urlopen(req, timeout=None):
             raise urllib_error.HTTPError(
@@ -308,7 +324,7 @@ class TestExec:
 
         _patch_urlopen(monkeypatch, fake_urlopen)
 
-        with pytest.raises(AgentUnavailableError, match="unreachable"):
+        with pytest.raises(AgentRequestRejectedError, match="unreachable"):
             authed_client.exec("Write-Output ok")
 
     def test_exec_500(self, monkeypatch, authed_client):

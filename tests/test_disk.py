@@ -505,24 +505,49 @@ def test_extend_guest_system_volume_handles_exec_error(monkeypatch) -> None:
     assert D.extend_guest_system_volume(Config()) is False
 
 
+_MACHINE = "11111111-1111-1111-1111-111111111111"
+_REPLACEMENT = "22222222-2222-2222-2222-222222222222"
+
+
+def _stub_trim_exec(monkeypatch, *replies, elapsed=lambda _seconds: None, rpc_seconds=0):
+    from winpodx.core.agent import AgentTimeoutError, ExecResult
+
+    responses = iter(replies)
+    calls = []
+
+    def exec_script(client, script, *, timeout, response_timeout):
+        assert D.disk_maintenance_active(client.cfg)
+        phase = (
+            "prepare"
+            if "'CreateNew'" in script
+            else "launch"
+            if "[Diagnostics.Process]::Start($start)" in script
+            else "status"
+        )
+        calls.append((phase, script, timeout, response_timeout))
+        elapsed(min(response_timeout, rpc_seconds))
+        if rpc_seconds > response_timeout:
+            raise AgentTimeoutError("RPC response timed out")
+        reply = next(responses)
+        if isinstance(reply, Exception):
+            raise reply
+        if isinstance(reply, int):
+            return ExecResult(reply, "", "launch rejected")
+        if isinstance(reply, dict):
+            reply = json.dumps({"machine": _MACHINE, **reply})
+        return ExecResult(0, reply, "")
+
+    monkeypatch.setattr(D.AgentClient, "exec", exec_script)
+    return calls
+
+
 @pytest.mark.parametrize("backend", ["podman", "docker"])
 def test_compact_guest_disk_retrims_only(backend, monkeypatch) -> None:
     from base64 import b64decode
 
-    from winpodx.core.transport.policy import agent_required
-    from winpodx.core.windows_exec import WindowsExecResult
-
-    reports = iter(("", '{"active": true, "percent": 15}', '{"ok": true}'))
-    scripts = []
-
-    def exec_script(cfg, script, *, description):
-        assert cfg.pod.backend == backend
-        assert agent_required()
-        assert D.disk_maintenance_active(cfg)
-        scripts.append((description, script))
-        return WindowsExecResult(rc=0, stdout=next(reports), stderr="")
-
-    monkeypatch.setattr("winpodx.core.windows_exec.run_via_transport", exec_script)
+    calls = _stub_trim_exec(
+        monkeypatch, _MACHINE, "", {"active": True, "percent": 15}, {"result": {"ok": True}}
+    )
     monkeypatch.setattr(D.time, "sleep", lambda _: None)
     cfg = Config()
     cfg.pod.backend = backend
@@ -531,26 +556,27 @@ def test_compact_guest_disk_retrims_only(backend, monkeypatch) -> None:
     assert progress == [15]
     assert not D._trim_state_path(cfg).exists()
     assert not D._disk_maintenance_path(cfg).exists()
-    assert [description for description, _ in scripts] == [
-        "compact-disk-start",
-        "compact-disk-status",
-        "compact-disk-status",
-    ]
-    start, status, _ = [script for _, script in scripts]
-    work_b64 = start.split("FromBase64String(''", 1)[1].split("''", 1)[0]
+    assert [phase for phase, *_ in calls] == ["prepare", "launch", "status", "status"]
+    prepare, start, status, _ = [script for _, script, *_ in calls]
+    worker_b64 = start.split("FromBase64String(''", 1)[1].split("''", 1)[0]
     cleanup, launch = start.split("try {", 1)
     assert "Get-ChildItem -LiteralPath $env:LOCALAPPDATA" in cleanup
     assert "AddDays(-1)" in cleanup
-    assert r"^winpodx-trim-[0-9a-f]{32}\.json(?:\.tmp)?$" in cleanup
+    assert r"^winpodx-trim-[0-9a-f]{32}\.(?:json(?:\.tmp)?|ticket)$" in cleanup
     assert "$_.LastWriteTimeUtc -lt $cutoff" in cleanup
     assert "Select-Object -First 32" in cleanup
     assert "Remove-Item -LiteralPath $_.FullName" in cleanup
     assert "[Diagnostics.Process]::Start($start)" in launch
-    work = b64decode(work_b64).decode("utf-16-le")
-    assert "Optimize-Volume -DriveLetter C -ReTrim -ErrorAction Stop" in work
-    assert work.splitlines()[0] == status.splitlines()[0]
-    assert "Get-StorageJob" in status
-    assert "PercentComplete" in status
+    worker = b64decode(worker_b64).decode("utf-16-le")
+    assert "'CreateNew', 'Write', 'None'" in prepare
+    assert worker.index("if ($lease.Length -ne 0) { exit 0 }") < worker.index("Optimize-Volume")
+    assert "Optimize-Volume -DriveLetter C -ReTrim -ErrorAction Stop" in worker
+    assert status.index("[IO.File]::ReadAllText($path)") < status.index("Get-StorageJob")
+    assert "Get-CimInstance" not in status
+    assert "Get-StorageJob -Volume $volume -ErrorAction Stop" in status
+    assert "Get-Volume -DriveLetter C" in status
+    assert "if ($reply.active)" in status
+    assert "catch { }" in status
 
 
 def test_compact_guest_disk_rejects_manual_backend() -> None:
@@ -561,111 +587,134 @@ def test_compact_guest_disk_rejects_manual_backend() -> None:
 
 
 def test_compact_guest_disk_reports_guest_failure(monkeypatch) -> None:
-    from winpodx.core.windows_exec import WindowsExecResult
-
-    results = iter(
-        (
-            WindowsExecResult(0, "", ""),
-            WindowsExecResult(0, '{"ok": false, "error": "discard unavailable"}', ""),
-        )
-    )
-    monkeypatch.setattr(
-        "winpodx.core.windows_exec.run_via_transport", lambda *_a, **_k: next(results)
+    _stub_trim_exec(
+        monkeypatch, _MACHINE, "", {"result": {"ok": False, "error": "discard unavailable"}}
     )
     with pytest.raises(DiskError, match="discard unavailable"):
         D.compact_guest_disk(Config())
     assert not D._trim_state_path(Config()).exists()
 
 
-def test_compact_guest_disk_timeout_retains_lease_and_rejoins(monkeypatch) -> None:
-    from winpodx.core.windows_exec import WindowsExecResult
-
+def test_compact_guest_disk_timeout_retains_persistent_lease_and_rejoins(
+    monkeypatch, tmp_path
+) -> None:
     now = 0.0
 
-    def sleep(seconds):
+    def advance(seconds):
         nonlocal now
         now += seconds
 
     cfg = Config()
     cfg.pod.container_name = "w" * 255
-    reports = iter(("", '{"active": true, "percent": 15}', '{"ok": true}'))
-    scripts = []
-
-    def exec_script(_cfg, script, *, description):
-        scripts.append((description, script))
-        return WindowsExecResult(0, next(reports), "")
-
-    monkeypatch.setattr("winpodx.core.windows_exec.run_via_transport", exec_script)
+    calls = _stub_trim_exec(
+        monkeypatch,
+        _MACHINE,
+        "",
+        {"result": {"ok": True}},
+        elapsed=advance,
+        rpc_seconds=0.375,
+    )
     monkeypatch.setattr(D.time, "monotonic", lambda: now)
-    monkeypatch.setattr(D.time, "sleep", sleep)
-    assert not D.compact_guest_disk(cfg, timeout=2)
-    assert now == 2  # don't sleep past a short deadline
+    monkeypatch.setattr(D.time, "sleep", advance)
+    assert not D.compact_guest_disk(cfg, timeout=1)
+    assert now == 1  # prepare and launch consumed 750 ms, leaving 250 ms for the status RPC
+    assert [call[-1] for call in calls] == [1, 0.625, 0.25]
     assert not D._disk_maintenance_path(cfg).exists()
     marker = D._trim_state_path(cfg)
     assert marker.stat().st_mode & 0o777 == 0o600
     job = D._read_trim_job(cfg)
-    assert job is not None and job.status is None
-    assert D._TRIM_START_GRACE_SECONDS > D.time.time() - job.started_at >= 0
+    assert job is not None and job.status is None and job.started_at > 0
+
+    # A new login can replace the runtime directory while the guest survives.
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "new-login"))
+    assert D._trim_state_path(cfg) == marker
     with D.disk_maintenance_lock(cfg) as acquired:
         assert not acquired
 
-    assert D.compact_guest_disk(cfg, timeout=2)
-    assert [name for name, _ in scripts] == [
-        "compact-disk-start",
-        "compact-disk-status",
-        "compact-disk-status",
-    ]
-    for _, script in scripts:
-        assert f"winpodx-trim-job-{job.job_id}" in script
-    for _, script in scripts[1:]:
+    assert D.compact_guest_disk(cfg, timeout=1)
+    assert [phase for phase, *_ in calls] == ["prepare", "launch", "status", "status"]
+    for _, script, *_ in calls:
+        assert f"winpodx-trim-{job.job_id}.ticket" in script
+    for _, script, *_ in calls[2:]:
         assert f"winpodx-trim-{job.result_id}.json" in script
     assert not marker.exists()
 
 
 def test_idle_probe_releases_detached_lease_and_preserves_result(monkeypatch) -> None:
-    from winpodx.core.windows_exec import WindowsExecError, WindowsExecResult
+    from winpodx.core.agent import AgentTimeoutError, AgentUnavailableError
 
-    reports = iter(("", '{"active": true}', None, '{"ok": true}'))
-
-    def exec_script(*_args, **_kwargs):
-        report = next(reports)
-        if report is None:
-            raise WindowsExecError("guest unavailable")
-        return WindowsExecResult(0, report, "")
-
-    monkeypatch.setattr("winpodx.core.windows_exec.run_via_transport", exec_script)
+    _stub_trim_exec(
+        monkeypatch,
+        _MACHINE,
+        AgentTimeoutError("lost launch reply"),
+        {"active": True},
+        AgentUnavailableError("guest unavailable"),
+        {"result": {"ok": True}},
+        {},
+    )
     cfg = Config()
-    assert not D.compact_guest_disk(cfg, timeout=0)
+    assert not D.compact_guest_disk(cfg)
     assert D.disk_maintenance_active(cfg)
     assert D.disk_maintenance_active(cfg)  # losing the transport cannot unlock the guest
     assert not D.disk_maintenance_active(cfg)
     with D.disk_maintenance_lock(cfg) as acquired:
         assert acquired
-    assert D.compact_guest_disk(cfg, timeout=0)  # no more guest requests needed
+    assert D.compact_guest_disk(cfg)  # cached result, after a fresh identity check
     assert not D._trim_state_path(cfg).exists()
 
 
-def test_compact_guest_disk_clears_stale_state_without_starting_another_trim(monkeypatch) -> None:
-    from winpodx.core.windows_exec import WindowsExecResult
-
-    descriptions = []
-
-    def exec_script(_cfg, _script, *, description):
-        descriptions.append(description)
-        return WindowsExecResult(0, '{"active": false}', "")
-
-    monkeypatch.setattr("winpodx.core.windows_exec.run_via_transport", exec_script)
+@pytest.mark.parametrize("cached", [None, {"ok": True}])
+def test_replacement_guest_never_consumes_old_lease(monkeypatch, cached) -> None:
     cfg = Config()
-    path = D._trim_state_path(cfg)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    start = int(D.time.time()) - D._TRIM_START_GRACE_SECONDS - 1
-    D._save_trim_job(cfg, D._TrimJob("a" * 32, "f" * 32, start))
+    D._save_trim_job(cfg, D._TrimJob("a" * 32, "f" * 32, 1, _MACHINE, cached))
+    calls = _stub_trim_exec(
+        monkeypatch,
+        {"machine": _REPLACEMENT},
+        _REPLACEMENT,
+        "",
+        {"machine": _REPLACEMENT, "result": {"ok": False, "error": "new guest failure"}},
+    )
+    with pytest.raises(DiskError, match="new guest failure"):
+        D.compact_guest_disk(cfg)
+    assert [phase for phase, *_ in calls] == ["status", "prepare", "launch", "status"]
+    assert not D._trim_state_path(cfg).exists()
 
+
+def test_idle_probe_fences_a_queued_launcher_before_releasing_lease(monkeypatch) -> None:
+    cfg = Config()
+    D._save_trim_job(cfg, D._TrimJob("a" * 32, "f" * 32, 1, _MACHINE))
+    calls = _stub_trim_exec(monkeypatch, {"result": {"lost": True}}, {})
+    assert not D.disk_maintenance_active(cfg)
+    assert "$true" in calls[0][1].split("elseif ($lease.Length -ne 0)", 1)[1]
+    assert "'Open', 'ReadWrite', 'None'" in calls[0][1]
+    assert "$lease.WriteByte(1)" in calls[0][1]
     with pytest.raises(DiskError, match="ended without saving a result"):
         D.compact_guest_disk(cfg)
-    assert descriptions == ["compact-disk-status"]
-    assert not path.exists()
-    assert not D.disk_maintenance_active(cfg)
+    assert [phase for phase, *_ in calls] == ["status", "status"]
+    assert not D._trim_state_path(cfg).exists()
+
+
+@pytest.mark.parametrize("entry", ["symlink", "fifo", "public", "foreign"])
+def test_trim_state_rejects_untrusted_entries(monkeypatch, tmp_path, entry) -> None:
+    import os
+
+    cfg = Config()
+    job = D._TrimJob("a" * 32, "f" * 32, 1, _MACHINE, {"ok": True})
+    D._save_trim_job(cfg, job)
+    marker = D._trim_state_path(cfg)
+    if entry == "symlink":
+        target = tmp_path / "valid.json"
+        marker.rename(target)
+        marker.symlink_to(target)
+    elif entry == "fifo":
+        marker.unlink()
+        os.mkfifo(marker, mode=0o600)
+    elif entry == "public":
+        marker.chmod(0o644)
+    else:
+        monkeypatch.setattr(D.os, "getuid", lambda: marker.stat().st_uid + 1)
+    with pytest.raises((OSError, ValueError)):
+        D._read_trim_job(cfg)
 
 
 def test_disk_maintenance_lock_accepts_long_container_names() -> None:
@@ -707,7 +756,8 @@ def test_disk_maintenance_probe_oserror_is_inactive_and_logs_once(monkeypatch, c
 def test_compact_guest_disk_rejects_a_second_operation(monkeypatch) -> None:
     cfg = Config()
     monkeypatch.setattr(
-        "winpodx.core.windows_exec.run_via_transport",
+        D.AgentClient,
+        "exec",
         lambda *_a, **_k: pytest.fail("concurrent maintenance must not launch a guest worker"),
     )
     with D.disk_maintenance_lock(cfg) as acquired:
@@ -716,23 +766,40 @@ def test_compact_guest_disk_rejects_a_second_operation(monkeypatch) -> None:
             D.compact_guest_disk(cfg)
 
 
-def test_compact_guest_disk_rejoins_after_lost_launch_reply(monkeypatch) -> None:
-    from winpodx.core.windows_exec import WindowsExecError, WindowsExecResult
+@pytest.mark.parametrize("stage", ["prepare", "launch", "rejected"])
+def test_compact_guest_disk_does_not_keep_lease_for_rejected_launch(monkeypatch, stage) -> None:
+    from winpodx.core.agent import AgentRequestRejectedError
 
-    def offline(_cfg, _script, *, description):
-        if description == "compact-disk-start":
-            raise WindowsExecError("offline")
-        return WindowsExecResult(0, '{"active": false}', "")
-
-    monkeypatch.setattr("winpodx.core.windows_exec.run_via_transport", offline)
+    offline = AgentRequestRejectedError("offline")
+    if stage == "prepare":
+        replies = [offline]
+    else:
+        replies = [_MACHINE, offline if stage == "launch" else D._TRIM_LAUNCH_REJECTED]
+    _stub_trim_exec(monkeypatch, *replies)
     cfg = Config()
-    with pytest.raises(DiskError, match="offline"):
+    with pytest.raises(DiskError, match="offline|launch rejected"):
         D.compact_guest_disk(cfg)
-    job = D._read_trim_job(cfg)
-    assert job is not None and job.status is None
-    assert D.disk_maintenance_active(cfg)  # launch may not yet have reached the worker
-    assert D._read_trim_job(cfg) == job
-    assert not D.compact_guest_disk(cfg, timeout=0)  # the rerun cannot launch again
+    assert D._read_trim_job(cfg) is None
+    assert not D.disk_maintenance_active(cfg)
+
+
+def test_compact_guest_disk_rejoins_same_ticket_after_lost_launch_reply(monkeypatch) -> None:
+    from winpodx.core.agent import AgentTimeoutError
+
+    calls = _stub_trim_exec(
+        monkeypatch,
+        _MACHINE,
+        AgentTimeoutError("offline"),
+        {"queued": True},
+        "",
+        {"result": {"ok": True}},
+    )
+    cfg = Config()
+    assert not D.compact_guest_disk(cfg)
+    assert D._read_trim_job(cfg) is not None
+    assert D.compact_guest_disk(cfg)
+    assert [phase for phase, *_ in calls] == ["prepare", "launch", "status", "launch", "status"]
+    assert calls[1][1] == calls[3][1]
 
 
 def test_compute_grow_target_refuses_when_host_reserve_has_no_headroom(monkeypatch) -> None:

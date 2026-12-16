@@ -34,9 +34,11 @@ from __future__ import annotations
 import fcntl
 import json
 import logging
+import math
 import os
 import re
 import shutil
+import stat
 import time
 from base64 import b64encode
 from collections.abc import Callable, Iterator
@@ -47,8 +49,15 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from uuid import uuid4
 
+from winpodx.core.agent import (
+    AgentAuthError,
+    AgentClient,
+    AgentError,
+    AgentRequestRejectedError,
+    AgentTimeoutError,
+)
 from winpodx.core.config import Config
-from winpodx.utils.paths import runtime_dir
+from winpodx.utils.paths import runtime_dir, state_dir
 
 log = logging.getLogger(__name__)
 _warned_maintenance_probe = False
@@ -366,7 +375,7 @@ def _disk_maintenance_path(cfg: Config) -> Path:
 
 
 def _trim_state_path(cfg: Config) -> Path:
-    return _disk_maintenance_path(cfg).with_suffix(".json")
+    return state_dir() / _disk_maintenance_path(cfg).with_suffix(".json").name
 
 
 @dataclass
@@ -374,18 +383,29 @@ class _TrimJob:
     job_id: str
     result_id: str
     started_at: int
+    machine: str
     status: dict | None = None
 
 
 def _read_trim_job(cfg: Config) -> _TrimJob | None:
     try:
-        payload = json.loads(_trim_state_path(cfg).read_text(encoding="utf-8"))
+        fd = os.open(_trim_state_path(cfg), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except FileNotFoundError:
         return None
+    with os.fdopen(fd, encoding="utf-8") as stream:
+        metadata = os.fstat(stream.fileno())
+        if (
+            not stat.S_ISREG(metadata.st_mode)
+            or metadata.st_uid != os.getuid()
+            or metadata.st_mode & 0o077
+        ):
+            raise ValueError("trim state must be a private regular file owned by the user")
+        payload = json.load(stream)
     job = _TrimJob(**payload)
     if (
         not re.fullmatch("[0-9a-f]{32}", job.job_id)
         or not re.fullmatch("[0-9a-f]{32}", job.result_id)
+        or not re.fullmatch(r"[0-9a-f-]{36}", job.machine)
         or type(job.started_at) is not int
     ):
         raise ValueError("invalid trim job")
@@ -394,6 +414,7 @@ def _read_trim_job(cfg: Config) -> _TrimJob | None:
 
 def _save_trim_job(cfg: Config, job: _TrimJob) -> None:
     path = _trim_state_path(cfg)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     temp = NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False)
     try:
         with temp:
@@ -420,8 +441,6 @@ def disk_maintenance_active(cfg: Config) -> bool:
             _warned_maintenance_probe = True
             log.warning("Could not check disk maintenance lease: %s", exc)
 
-    from winpodx.core.windows_exec import WindowsExecError
-
     try:
         job = _read_trim_job(cfg)
         if job is None or job.status is not None:
@@ -432,9 +451,15 @@ def disk_maintenance_active(cfg: Config) -> bool:
             job = _read_trim_job(cfg)
             if job is None:
                 return False
-            _poll_trim_job(cfg, job)
-            return job.status is None
-    except (OSError, ValueError, TypeError, WindowsExecError) as exc:
+            _, _, replaced = _poll_trim_job(
+                AgentClient(cfg), job, time.monotonic() + 10, retire_queued=True
+            )
+            if replaced:
+                _trim_state_path(cfg).unlink()
+            elif job.status is not None:
+                _save_trim_job(cfg, job)
+            return not replaced and job.status is None
+    except (OSError, KeyError, ValueError, TypeError, AgentError) as exc:
         # A failed probe isn't proof that Windows is done. Fail closed.
         log.debug("Could not reconcile the disk compaction lease: %s", exc)
         return True
@@ -470,46 +495,92 @@ def disk_maintenance_lock(cfg: Config, *, rejoin: bool = False) -> Iterator[bool
             os.close(fd)
 
 
-_TRIM_START_GRACE_SECONDS = 65  # cover the launch RPC even if its reply was lost
 COMPACT_DISK_TIMEOUT = 900
+_TRIM_LAUNCH_REJECTED = 17  # the launcher could not spawn a detached worker
+_TRIM_MACHINE = r"""
+$machine = ([guid](Get-ItemPropertyValue 'HKLM:\SOFTWARE\Microsoft\Cryptography' MachineGuid `
+    -ErrorAction Stop)).ToString()
+"""
+
+
+def _trim_ticket_path(job_id: str) -> str:
+    return f"$ticket = Join-Path $env:LOCALAPPDATA 'winpodx-trim-{job_id}.ticket'"
+
+
+def _trim_prepare_script(job_id: str) -> str:
+    # An unacknowledged prepare may leave an orphan ticket, but it cannot
+    # launch a trim: the host only submits a worker after prepare replies.
+    return (
+        _TRIM_MACHINE
+        + _trim_ticket_path(job_id)
+        + r"""
+$ErrorActionPreference = 'Stop'
+[IO.File]::Open($ticket, 'CreateNew', 'Write', 'None').Dispose()
+[Console]::Out.Write($machine)
+"""
+    )
+
+
+def _trim_result_path(job: _TrimJob) -> str:
+    return f"$path = Join-Path $env:LOCALAPPDATA 'winpodx-trim-{job.result_id}.json'"
 
 
 def _trim_start_script(job: _TrimJob) -> str:
-    # dockur passes discard=unmap to QEMU. Let Windows report the unused
-    # ranges instead of editing the image, and let the guest operation outlive
-    # the agent's per-request timeout. Only a terminal status is published.
-    status_path = _trim_result_path(job)
+    # Create a detached PowerShell worker. It may only claim an existing,
+    # empty ticket and holds it exclusively until the result is published.
     worker = (
-        status_path
+        _trim_ticket_path(job.job_id)
+        + "\n"
+        + _trim_result_path(job)
         + r"""
-try {
-    Optimize-Volume -DriveLetter C -ReTrim -ErrorAction Stop
-    $status = @{ ok = $true }
-} catch {
-    $status = @{ ok = $false; error = $_.Exception.Message }
+$ErrorActionPreference = 'Stop'
+for ($i = 0; $i -lt 4; $i++) {
+    try {
+        $lease = [IO.File]::Open($ticket, 'Open', 'ReadWrite', 'None')
+        break
+    } catch {
+        # A concurrent status probe may briefly hold the file.
+        if (($_.Exception.GetBaseException().HResult -band 0xffff) -ne 32) { exit 0 }
+        Start-Sleep -Milliseconds 50
+    }
 }
-$tmp = "$path.tmp"
-[IO.File]::WriteAllText($tmp, ($status | ConvertTo-Json -Compress))
-[IO.File]::Move($tmp, $path)
+if (-not $lease) { exit 0 }
+try {
+    if ($lease.Length -ne 0) { exit 0 }
+    $lease.WriteByte(1)
+    $lease.Flush()
+    try {
+        Optimize-Volume -DriveLetter C -ReTrim -ErrorAction Stop
+        $status = @{ ok = $true }
+    } catch {
+        $status = @{ ok = $false; error = $_.Exception.Message }
+    }
+    $tmp = "$path.tmp"
+    [IO.File]::WriteAllText($tmp, ($status | ConvertTo-Json -Compress))
+    [IO.File]::Move($tmp, $path)
+} finally {
+    $lease.Dispose()
+}
 """
     )
     encoded = b64encode(worker.encode("utf-16-le")).decode("ascii")
-    return rf"""
+    return (
+        _trim_ticket_path(job.job_id)
+        + rf"""
 $cutoff = [DateTime]::UtcNow.AddDays(-1)
-Get-ChildItem -LiteralPath $env:LOCALAPPDATA -Filter 'winpodx-trim-*.json*' `
+Get-ChildItem -LiteralPath $env:LOCALAPPDATA -Filter 'winpodx-trim-*' `
     -File -ErrorAction SilentlyContinue |
     Where-Object {{
-        $_.LastWriteTimeUtc -lt $cutoff -and
-            $_.Name -match '^winpodx-trim-[0-9a-f]{{32}}\.json(?:\.tmp)?$'
+        $_.LastWriteTimeUtc -lt $cutoff -and $_.FullName -ne $ticket -and
+            $_.Name -match '^winpodx-trim-[0-9a-f]{{32}}\.(?:json(?:\.tmp)?|ticket)$'
     }} |
     Select-Object -First 32 |
     ForEach-Object {{ Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }}
 
 try {{
+    if (-not [IO.File]::Exists($ticket)) {{ throw 'ReTrim ticket is missing' }}
     $start = New-Object Diagnostics.ProcessStartInfo
     $start.FileName = Join-Path $PSHOME 'powershell.exe'
-    # The trailing job marker identifies this worker independently of its PID
-    # or the exact encoded script (which can change across WinPodX upgrades).
     $command = '& ([ScriptBlock]::Create([Text.Encoding]::Unicode.GetString(' +
         '[Convert]::FromBase64String(''{encoded}'')))) # winpodx-trim-job-{job.job_id}'
     $start.Arguments = '-NoProfile -NonInteractive -Command "' + $command + '"'
@@ -520,79 +591,124 @@ try {{
     exit 0
 }} catch {{
     [Console]::Error.WriteLine($_.Exception.Message)
-    exit 1
+    exit {_TRIM_LAUNCH_REJECTED}
 }}
-"""
-
-
-def _trim_result_path(job: _TrimJob) -> str:
-    return f"$path = Join-Path $env:LOCALAPPDATA 'winpodx-trim-{job.result_id}.json'"
-
-
-def _trim_status_script(job: _TrimJob) -> str:
-    return (
-        _trim_result_path(job)
-        + rf"""
-$ErrorActionPreference = 'Stop'
-$marker = ' # winpodx-trim-job-{job.job_id}"'
-$worker = Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" |
-    Where-Object {{ $_.CommandLine -and $_.CommandLine.EndsWith($marker) }}
-if ([IO.File]::Exists($path)) {{
-    [Console]::Out.Write([IO.File]::ReadAllText($path))
-    exit 0
-}}
-
-# Optimize-Volume jobs on basic disks need not be associated with a
-# Get-StorageJob -Volume query. Don't guess a percentage if several are running.
-$result = @{{ active = [bool]$worker }}
-$jobs = @(Get-StorageJob |
-    Where-Object {{ $_.Name -eq 'Optimize Volume' -and
-        $_.JobState -notin @('Completed', 'Exception', 'Killed', 'Terminated') }})
-if ($jobs.Count -gt 0) {{
-    # Storage may continue even if the detached PowerShell worker exits.
-    $result.active = $true
-}}
-if ($jobs.Count -eq 1) {{
-    $result.percent = $jobs[0].PercentComplete
-}}
-[Console]::Out.Write(($result | ConvertTo-Json -Compress))
 """
     )
 
 
-def _run_trim_script(cfg: Config, script: str, description: str) -> str:
-    from winpodx.core.transport.policy import agent_only
-    from winpodx.core.windows_exec import WindowsExecError, run_via_transport
+def _trim_status_script(job: _TrimJob, *, retire_queued: bool = False) -> str:
+    return (
+        _TRIM_MACHINE
+        + _trim_ticket_path(job.job_id)
+        + "\n"
+        + _trim_result_path(job)
+        + rf"""
+$ErrorActionPreference = 'Stop'
+$reply = @{{ machine = $machine }}
+function Send-TrimStatus {{
+    [Console]::Out.Write(($reply | ConvertTo-Json -Compress -Depth 3))
+}}
+if ($machine -ne '{job.machine}') {{ Send-TrimStatus; exit 0 }}
+if ([IO.File]::Exists($path)) {{
+    $reply.result = [IO.File]::ReadAllText($path) | ConvertFrom-Json
+    Send-TrimStatus
+    exit 0
+}}
 
-    with agent_only():
-        result = run_via_transport(cfg, script, description=description)
+try {{
+    $lease = [IO.File]::Open($ticket, 'Open', 'ReadWrite', 'None')
+}} catch {{
+    $code = $_.Exception.GetBaseException().HResult -band 0xffff
+    if ($code -eq 2) {{ $reply.result = @{{ lost = $true }} }}
+    elseif ($code -eq 32) {{ $reply.active = $true }}
+    else {{ throw }}
+}}
+if ($lease) {{
+    try {{
+        # The worker may have published its result while we opened the ticket.
+        if ([IO.File]::Exists($path)) {{
+            $reply.result = [IO.File]::ReadAllText($path) | ConvertFrom-Json
+        }} elseif ($lease.Length -ne 0) {{
+            $reply.result = @{{ lost = $true }}
+        }} elseif (${str(retire_queued).lower()}) {{
+            # Burn the ticket under the same lock a late worker would need.
+            $lease.WriteByte(1)
+            $lease.Flush()
+            $reply.result = @{{ lost = $true }}
+        }} else {{
+            $reply.queued = $true
+        }}
+    }} finally {{
+        $lease.Dispose()
+    }}
+}}
+if ($reply.active) {{
+    # Basic disks may not expose a job associated with C:. Don't guess based
+    # on unrelated guest-wide Optimize Volume jobs.
+    try {{
+        $volume = Get-Volume -DriveLetter C -ErrorAction Stop
+        $jobs = @(Get-StorageJob -Volume $volume -ErrorAction Stop |
+            Where-Object {{ $_.Name -eq 'Optimize Volume' -and $_.JobState -eq 'Running' }})
+        if ($jobs.Count -eq 1) {{ $reply.percent = $jobs[0].PercentComplete }}
+    }} catch {{ }}
+}}
+Send-TrimStatus
+"""
+    )
+
+
+class _TrimLaunchRejected(AgentError):
+    """The launcher reported an error before spawning the worker."""
+
+
+class _TrimDeadlineExpired(AgentTimeoutError):
+    """The wait deadline expired before submitting this request."""
+
+
+def _run_trim_script(client: AgentClient, script: str, deadline: float) -> str:
+    remaining = min(60, deadline - time.monotonic())
+    if remaining <= 0:
+        raise _TrimDeadlineExpired("disk compaction wait expired")
+    result = client.exec(script, timeout=math.ceil(remaining), response_timeout=remaining)
+    if result.rc == _TRIM_LAUNCH_REJECTED:
+        raise _TrimLaunchRejected(result.stderr.strip() or f"exit {result.rc}")
+    if result.rc == 124:
+        raise AgentTimeoutError("agent timed out running disk compaction request")
     if not result.ok:
-        raise WindowsExecError(result.stderr.strip() or f"exit {result.rc}")
+        raise AgentError(result.stderr.strip() or f"exit {result.rc}")
     return result.stdout
 
 
-def _poll_trim_job(cfg: Config, job: _TrimJob) -> int | None:
-    """Update the maintenance lease under the host lock; return available progress."""
+def _poll_trim_job(
+    client: AgentClient, job: _TrimJob, deadline: float, *, retire_queued: bool = False
+) -> tuple[int | None, bool, bool]:
+    """Return progress, whether launch is queued, and whether the guest changed."""
+    script = _trim_status_script(job, retire_queued=retire_queued)
+    reply = json.loads(_run_trim_script(client, script, deadline))
+    machine = reply["machine"]
+    if not re.fullmatch(r"[0-9a-f-]{36}", machine):
+        raise ValueError("invalid guest identity")
+    if machine != job.machine:
+        return None, False, True
     if job.status is not None:
-        return None
-    status = json.loads(_run_trim_script(cfg, _trim_status_script(job), "compact-disk-status"))
-    if not isinstance(status, dict):
-        raise ValueError("invalid trim status")
-    if type(status.get("ok")) is bool:
-        if not status["ok"] and not isinstance(status.get("error"), str):
+        return None, False, False
+    if "result" in reply:
+        status = reply["result"]
+        if not isinstance(status, dict) or not (
+            status.get("ok") is True
+            or (status.get("ok") is False and isinstance(status.get("error"), str))
+            or status.get("lost") is True
+        ):
             raise ValueError("invalid trim result")
-    elif status.get("active") is True:
-        percent = status.get("percent")
-        return percent if type(percent) is int and 0 <= percent <= 100 else None
-    elif status.get("active") is False:
-        if time.time() - job.started_at < _TRIM_START_GRACE_SECONDS:
-            return None
-        status = {"lost": True}
-    else:
-        raise ValueError("invalid trim status")
-    job.status = status
-    _save_trim_job(cfg, job)
-    return None
+        job.status = status
+        return None, False, False
+    if reply.get("queued") is True:
+        return None, True, False
+    if reply.get("active") is True:
+        percent = reply.get("percent")
+        return percent if type(percent) is int and 0 <= percent <= 100 else None, False, False
+    raise ValueError("invalid trim status")
 
 
 def compact_guest_disk(
@@ -603,23 +719,49 @@ def compact_guest_disk(
 ) -> bool:
     """Start or rejoin ReTrim. Return False if the wait expired before completion."""
     from winpodx.core.i18n import tr
-    from winpodx.core.windows_exec import WindowsExecError
 
     if cfg.pod.backend not in ("docker", "podman"):
         raise DiskError(tr("Disk compaction requires a managed Podman or Docker guest."))
 
+    deadline = time.monotonic() + timeout
+    client = AgentClient(cfg)
+    leased = False
     try:
         with disk_maintenance_lock(cfg, rejoin=True) as acquired:
             if not acquired:
                 raise DiskError(tr("Another disk maintenance or idle action is in progress."))
             job = _read_trim_job(cfg)
+            leased = job is not None
+            percent = None
+            if job is not None:
+                percent, queued, replaced = _poll_trim_job(client, job, deadline)
+                if replaced:
+                    _trim_state_path(cfg).unlink()
+                    leased = False
+                    job = None
+                elif queued:
+                    # Resubmit only the same unused ticket, not a second trim.
+                    _run_trim_script(client, _trim_start_script(job), deadline)
             if job is None:
-                job = _TrimJob(uuid4().hex, uuid4().hex, int(time.time()))
-                # Commit the lease before asking the guest to start: an agent
-                # timeout or interrupted CLI doesn't prove the launch failed.
+                job_id = uuid4().hex
+                machine = _run_trim_script(client, _trim_prepare_script(job_id), deadline).strip()
+                if not re.fullmatch(r"[0-9a-f-]{36}", machine):
+                    raise ValueError("invalid guest identity")
+                job = _TrimJob(job_id, uuid4().hex, int(time.time()), machine)
                 _save_trim_job(cfg, job)
-                _run_trim_script(cfg, _trim_start_script(job), "compact-disk-start")
-            deadline = time.monotonic() + timeout
+                try:
+                    _run_trim_script(client, _trim_start_script(job), deadline)
+                except (
+                    AgentAuthError,
+                    AgentRequestRejectedError,
+                    _TrimLaunchRejected,
+                    _TrimDeadlineExpired,
+                ):
+                    _trim_state_path(cfg).unlink()
+                    raise
+                except AgentTimeoutError:
+                    return False
+                leased = True
             last_percent = None
             while True:
                 if job.status is not None:
@@ -631,20 +773,26 @@ def compact_guest_disk(
                     raise DiskError(
                         tr("Windows ReTrim failed: {error}").format(error=job.status["error"])
                     )
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    return False
-                percent = _poll_trim_job(cfg, job)
                 if percent is not None and percent != last_percent and progress is not None:
                     progress(percent)
                     last_percent = percent
+                percent, _, replaced = _poll_trim_job(client, job, deadline)
+                if replaced:
+                    _trim_state_path(cfg).unlink()
+                    raise DiskError(tr("Windows ReTrim ended without saving a result."))
                 if job.status is None:
                     time.sleep(max(0, min(5, deadline - time.monotonic())))
+    except AgentTimeoutError as exc:
+        if leased:
+            return False
+        raise DiskError(
+            tr("Could not run disk compaction in Windows: {error}").format(error=exc)
+        ) from exc
     except OSError as exc:
         raise DiskError(
             tr("Could not coordinate disk maintenance: {error}").format(error=exc)
         ) from exc
-    except WindowsExecError as exc:
+    except AgentError as exc:
         raise DiskError(
             tr("Could not run disk compaction in Windows: {error}").format(error=exc)
         ) from exc

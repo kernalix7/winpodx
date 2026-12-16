@@ -68,6 +68,10 @@ class AgentUnavailableError(AgentError):
     """
 
 
+class AgentRequestRejectedError(AgentUnavailableError):
+    """The guest did not accept the request for execution."""
+
+
 class AgentAuthError(AgentError):
     """Agent rejected the request with 401/403 — token mismatch or missing.
 
@@ -262,13 +266,20 @@ class AgentClient:
         except (UnicodeDecodeError, json.JSONDecodeError) as e:
             raise AgentUnavailableError(f"/health returned non-JSON body: {e}") from e
 
-    def exec(self, script: str, *, timeout: int = 60) -> ExecResult:
+    def exec(
+        self,
+        script: str,
+        *,
+        timeout: int = 60,
+        response_timeout: float | None = None,
+    ) -> ExecResult:
         """POST /exec — run ``script`` as PowerShell on the guest.
 
         ``script`` is the raw PowerShell source; this method base64-encodes
         it before sending. ``timeout`` is the guest's per-call execution
         budget in seconds; urllib waits for that server timeout plus a
         private five-second cleanup/response grace period before giving up.
+        Set ``response_timeout`` to use a shorter caller-owned wait budget.
         A client-side socket timeout becomes ``AgentTimeoutError``.
 
         Returns ``ExecResult`` even when the script's rc is non-zero —
@@ -282,14 +293,19 @@ class AgentClient:
         """
         encoded = base64.b64encode(script.encode("utf-8")).decode("ascii")
         body = json.dumps({"script": encoded, "timeout_sec": timeout}).encode("utf-8")
-        req = self._build_request(
-            "/exec",
-            method="POST",
-            body=body,
-            with_auth=True,
-            extra_headers={"Content-Type": "application/json"},
+        try:
+            req = self._build_request(
+                "/exec",
+                method="POST",
+                body=body,
+                with_auth=True,
+                extra_headers={"Content-Type": "application/json"},
+            )
+        except AgentUnavailableError as e:
+            raise AgentRequestRejectedError(str(e)) from e
+        urlopen_timeout = (
+            float(timeout) + _EXEC_RESPONSE_GRACE if response_timeout is None else response_timeout
         )
-        urlopen_timeout = float(timeout) + _EXEC_RESPONSE_GRACE
         try:
             with urllib_request.urlopen(req, timeout=urlopen_timeout) as resp:
                 status = resp.status
@@ -297,6 +313,8 @@ class AgentClient:
         except urllib_error.HTTPError as e:
             if e.code in (401, 403):
                 raise AgentAuthError(f"/exec returned {e.code}") from e
+            if 400 <= e.code < 500:
+                raise AgentRequestRejectedError(f"/exec returned HTTP {e.code}") from e
             raise AgentUnavailableError(f"/exec returned HTTP {e.code}") from e
         except socket.timeout as e:
             raise AgentTimeoutError(f"/exec timed out after {urlopen_timeout}s") from e
@@ -305,6 +323,8 @@ class AgentClient:
             # some Python versions — disambiguate before falling through.
             if isinstance(e.reason, socket.timeout):
                 raise AgentTimeoutError(f"/exec timed out after {urlopen_timeout}s") from e
+            if isinstance(e.reason, ConnectionRefusedError):
+                raise AgentRequestRejectedError(f"/exec unreachable: {e.reason}") from e
             raise AgentUnavailableError(f"/exec unreachable: {e.reason}") from e
         except OSError as e:
             raise AgentUnavailableError(f"/exec socket error: {e}") from e
