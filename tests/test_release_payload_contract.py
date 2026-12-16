@@ -57,13 +57,14 @@ SHIM_REBUILD_SOURCES = (
     f"{SHIM}/build.rs",
     f"{SHIM}/src/main.rs",
 )
-DEV_SCRIPTS = (
+CI_SCRIPTS = (
     "scripts/ci/build_arch_package.sh",
     "scripts/ci/obs_check_shipping.py",
     "scripts/ci/validate_discover_dryrun.py",
     "scripts/ci/verify_versions.py",
-    "scripts/gen_web_i18n.py",
 )
+WEB_GENERATOR = "scripts/gen_web_i18n.py"
+DEV_SCRIPTS = (*CI_SCRIPTS, WEB_GENERATOR)
 WHEEL = os.environ.get("WINPODX_PAYLOAD_WHEEL")
 SDIST = os.environ.get("WINPODX_PAYLOAD_SDIST")
 
@@ -244,7 +245,7 @@ def test_built_sdist_inventory() -> None:
         "tests/fixtures/dockur/record.json",
         ".github/workflows/appimage-publish.yml",
         ".github/workflows/arch-publish.yml",
-        *DEV_SCRIPTS,
+        *CI_SCRIPTS,
         *(rel for rel in SHIM_REBUILD_SOURCES if not rel.endswith("/Cargo.lock")),
         f"{SHIM}/bin/licenses/provenance/Cargo.lock.txt",
         *(f"packaging/qemu-disguise/{name}" for name in RECIPE_FILES),
@@ -252,6 +253,7 @@ def test_built_sdist_inventory() -> None:
     assert not (required - files)
     assert not {name for name in files if name.endswith(".log")}
     assert not {name for name in files if name.startswith(("web/", "notes/"))}
+    assert WEB_GENERATOR not in files
     assert {name for name in files if name.startswith(".github/")} == {
         ".github/workflows/appimage-publish.yml",
         ".github/workflows/arch-publish.yml",

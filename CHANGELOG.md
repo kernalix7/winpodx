@@ -65,6 +65,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 - Ship the ICU 73.2 and cffi-bundled libffi 3.4.6 notices in the AppImage, remove unused GPL-only Qt components, and gate releases on a reviewed Qt native inventory without removing Wayland client support.
 - Bind the AppImage Qt review to exact wheel archives and their installed files, and prevent local builds from picking up stale AppImages.
+- Keep the website translation generator out of the source archive alongside its website inputs.
 - Preserve compatible managed FreeRDP clients during upgrades that skip dependency installation, and add the new provenance notice without rebuilding.
 - Exclude local logs and notes from Python distribution artifacts and limit the source archive to build, documentation, and test inputs.
 - Setup accepts 8 GB hosts even when Linux reports less usable RAM due to hardware and kernel reservations, while still checking that the selected VM leaves RAM for the host (#952). Thanks @snappyhaswell.

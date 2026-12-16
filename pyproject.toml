@@ -101,6 +101,8 @@ include = [
     "/docs/",
     "/tests/",
 ]
+# This generator needs web/, which is not shipped in the sdist.
+exclude = ["/scripts/gen_web_i18n.py"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/winpodx"]
