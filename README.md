@@ -179,7 +179,7 @@ The navigation pane is 320 px wide normally and collapses to a 48 px icon rail b
 | **Sharing** | Two-way clipboard, audio, printers, `\\tsclient\home`, removable media, and USB or PCI passthrough. |
 | **Reverse-open** | Linux apps appear in the Windows **Open with** menu and receive files back on the host through a controlled listener. |
 | **Pod operation** | Podman by default, with Docker and manual RDP supported. Auto-pauses when idle, recovers a stalled guest, rotates passwords, and grows the Windows disk. |
-| **Privacy and tuning** | Optional Windows debloat, host-adaptive KVM tuning, DPI detection, an allowlist for FreeRDP flags, time sync, and optional bare-metal disguise. |
+| **Privacy and tuning** | Optional Windows debloat, host-adaptive KVM tuning, DPI detection, an allowlist for FreeRDP flags, time sync, and bare-metal disguise (default: `balanced`). |
 | **Languages** | CLI, tray, and desktop app in English, Korean, Chinese, Japanese, German, French, and Italian. |
 
 ## Documentation

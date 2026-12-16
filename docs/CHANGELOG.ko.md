@@ -48,6 +48,7 @@
 
 ### Changed
 
+- 베어메탈 호환 모드의 기본값이 `balanced`임을 명확히 하고, VM 호환성 용도를 중립적인 표현으로 설명했습니다.
 - 관리형 FreeRDP의 Apache-2.0 패치 출처와 수정 파일을 명시했습니다. SDL 이벤트 백포트는 Armin Novak의 작업입니다. Debian 저작권 문서에 USB 아이콘과 reverse-open shim의 고지를 보완했습니다.
 - 사용하지 않는 이미지와 호출되지 않는 Teams 진단 스크립트를 제거하고, 양쪽 README의 별 배지가 저장소를 가리키도록 수정했습니다.
 - 자동 모드에서 네이티브 Wayland RemoteApp은 SDL3 FreeRDP 3.33.1 이상을 우선합니다. `/span`이나 XWayland 없이 모니터 배치를 개별 전달합니다. X11, 전체 데스크톱, 명시적으로 선택한 클라이언트는 기존 동작을 유지합니다. @kernalix7 검증.
