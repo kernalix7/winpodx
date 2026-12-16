@@ -48,7 +48,8 @@ docker = [
 # discovery layer still works but ICO conversion falls back to a
 # logged warning + no file written.
 reverse-open = [
-    "Pillow>=12.3,<13.0",
+    "Pillow>=12.3,<13.0; python_version < '3.11'",
+    "Pillow>=13.0,<14.0; python_version >= '3.11'",
     "cairosvg>=2.9,<3.0",
     "pyxdg>=0.27,<1.0",
 ]
@@ -60,7 +61,8 @@ dev = [
     "pytest-cov>=5.0,<8.0",
     "ruff>=0.4,<1.0",
     "pip-audit>=2.7",
-    "Pillow>=12.3,<13.0",
+    "Pillow>=12.3,<13.0; python_version < '3.11'",
+    "Pillow>=13.0,<14.0; python_version >= '3.11'",
 ]
 all = [
     "winpodx[gui,docker,reverse-open,dev]",

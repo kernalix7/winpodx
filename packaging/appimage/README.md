@@ -102,7 +102,7 @@ The build records these input and delivery scopes
 - **Portable Python** pinned URL + SHA256; the python-build-standalone
   license inventory (LICENSE + one `LICENSE.<dep>.txt` per linked
   library) is copied by relative path, never collapsed into one file.
-- **Runtime wheels** version-constrained (`PySide6==6.12.0`, `Pillow==12.3.0`,
+- **Runtime wheels** version-constrained (`PySide6==6.12.0`, `Pillow==13.0.0`,
   `CairoSVG==2.9.1`, `pyxdg==0.28` + transitives); pip's JSON report
   records every resolved wheel URL + sha256. This report is a post-resolution
   record, not a pre-install `--require-hashes` lock. Qt split-wheel transitives

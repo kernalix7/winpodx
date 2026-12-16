@@ -11,6 +11,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ### Security
 
+- Upgrade Pillow to 13.0 on Python 3.11+ and in the AppImage. Python 3.10 still uses Pillow 12.3, which lacks these security fixes; use Python 3.11+ for the fixes.
 - Disable legacy RDP security for manual connections while allowing TLS and NLA negotiation.
 
 ### Added

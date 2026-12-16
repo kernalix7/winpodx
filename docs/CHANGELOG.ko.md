@@ -11,6 +11,7 @@
 
 ### Security
 
+- Python 3.11 이상 및 AppImage에서 Pillow를 13.0으로 갱신했습니다. Python 3.10의 Pillow 12.3에는 이 보안 수정이 없으므로 수정 사항을 적용하려면 Python 3.11 이상을 사용하세요.
 - 수동 RDP 연결은 레거시 RDP 보안을 비활성화하되 TLS와 NLA는 계속 협상할 수 있습니다.
 
 ### Added

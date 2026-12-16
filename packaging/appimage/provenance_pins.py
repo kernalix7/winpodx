@@ -118,13 +118,13 @@ PYTHON_LICENSE_INVENTORY_URL = (
 )
 
 # Runtime pip closure, pinned to the parent QA-verified resolution
-# (PySide6 6.12.0 / Pillow 12.3.0 / CairoSVG 2.9.1 + transitives).  The build
+# (PySide6 6.12.0 / Pillow 13.0.0 / CairoSVG 2.9.1 + transitives).  The build
 # installs with these exact constraints and records the resolved closure
 # (URLs + hashes) from pip's JSON report.
 WHEEL_PINS = {
     "PySide6": "6.12.0",
     "shiboken6": "6.12.0",
-    "Pillow": "12.3.0",
+    "Pillow": "13.0.0",
     "CairoSVG": "2.9.1",
     "pyxdg": "0.28",
     "cairocffi": "1.7.1",

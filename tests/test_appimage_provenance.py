@@ -137,10 +137,10 @@ def make_site_packages(tmp_path: Path) -> Path:
         "License: LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only\n",
         encoding="utf-8",
     )
-    pillow = site / "pillow-12.3.0.dist-info"
+    pillow = site / "pillow-13.0.0.dist-info"
     pillow.mkdir()
     (pillow / "METADATA").write_text(
-        "Metadata-Version: 2.4\nName: pillow\nVersion: 12.3.0\nLicense-Expression: MIT-CMU\n",
+        "Metadata-Version: 2.4\nName: pillow\nVersion: 13.0.0\nLicense-Expression: MIT-CMU\n",
         encoding="utf-8",
     )
     (pillow / "licenses").mkdir()
@@ -162,9 +162,9 @@ def toy_pip_report() -> dict:
                 },
             },
             {
-                "metadata": {"name": "pillow", "version": "12.3.0"},
+                "metadata": {"name": "pillow", "version": "13.0.0"},
                 "download_info": {
-                    "url": "https://files.pythonhosted.org/pillow-12.3.0.whl",
+                    "url": "https://files.pythonhosted.org/pillow-13.0.0.whl",
                     "archive_info": {"hash": "sha256=" + "2" * 64},
                 },
             },
@@ -522,7 +522,7 @@ def test_pins_hold_the_verified_values():
     assert pins.WHEEL_PINS == {
         "PySide6": "6.12.0",
         "shiboken6": "6.12.0",
-        "Pillow": "12.3.0",
+        "Pillow": "13.0.0",
         "CairoSVG": "2.9.1",
         "pyxdg": "0.28",
         "cairocffi": "1.7.1",
