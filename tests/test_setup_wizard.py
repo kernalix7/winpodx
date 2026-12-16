@@ -392,6 +392,26 @@ def test_preflight_reports_every_blocker_and_docker_ignores_rootless_ids() -> No
     assert all(not item.fixable for item in report.failures)
 
 
+def test_preflight_formats_translated_disk_detail(monkeypatch) -> None:
+    from winpodx.core import i18n
+    from winpodx.setup_wizard.host_state import PreflightFacts, assess_preflight
+    from winpodx.utils.deps import DepCheck
+
+    monkeypatch.setattr(i18n, "_catalog", i18n._load_catalog("ko"))
+    host = HostState(False, False, True, True, True, True, True)
+    deps = {"docker": DepCheck("docker", True), "freerdp": DepCheck("freerdp", True)}
+    facts = PreflightFacts(host, True, 16, 10.5, 64, 8, "docker", deps, True, False)
+
+    report = assess_preflight(facts)
+    (issue,) = report.failures
+    assert issue.key == "disk"
+    assert (
+        issue.detail
+        == "Windows 저장소에 72 GiB의 여유 공간을 확보하세요 (현재 10.5 GiB 사용 가능)."
+    )
+    assert report.message().startswith("호스트 사전 점검 실패:\n- 수동 조치 필요: ")
+
+
 def test_unusable_kvm_device_is_not_fixable_by_joining_the_kvm_group() -> None:
     from winpodx.setup_wizard.host_state import PreflightFacts, assess_preflight
     from winpodx.utils.deps import DepCheck
