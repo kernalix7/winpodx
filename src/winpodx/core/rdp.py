@@ -212,11 +212,17 @@ _SDL_WAYLAND_RAIL_FLOOR = (3, 33, 1)
 _SDL_CLIENT_NAMES = ("sdl3-freerdp", "sdl-freerdp3", "sdl-freerdp")
 
 
-def _probe_freerdp_version(found: tuple[str, str]) -> tuple[int, int, int] | None:
+def _freerdp_version_command(found: tuple[str, str]) -> list[str]:
     path, kind = found
-    cmd = (shlex.split(path) if kind == "flatpak" else [path]) + ["--version"]
+    return (shlex.split(path) if kind == "flatpak" else [path]) + ["--version"]
+
+
+def _probe_freerdp_version(
+    found: tuple[str, str], *, env: Mapping[str, str] | None = None
+) -> tuple[int, int, int] | None:
+    cmd = _freerdp_version_command(found)
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=5, check=False)
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=5, check=False, env=env)
     except (FileNotFoundError, OSError, subprocess.TimeoutExpired):
         return None
 
@@ -627,6 +633,7 @@ def build_rdp_command(
     scale_override: int | None = None,
     multimon_override: str | None = None,
     _client: tuple[str, str] | None = None,
+    _child_env: Mapping[str, str] | None = None,
 ) -> tuple[list[str], str]:
     """Build the FreeRDP command line for launching an app.
 
@@ -894,13 +901,13 @@ def build_rdp_command(
         # The Wayland client selector already verified the FreeRDP 3 SDL floor.
         cmd.append("/sec:rdp:off")
     else:
-        version = _probe_freerdp_version(found)
+        version = _probe_freerdp_version(found, env=_child_env)
         if version is None:
             raise RuntimeError(
                 tr(
-                    "Cannot determine the FreeRDP version. Use a supported FreeRDP 2 or 3 "
-                    "client for a secure manual connection."
-                )
+                    "Cannot determine the FreeRDP version. Check the selected client with "
+                    "{command} before making a secure manual connection."
+                ).format(command=shlex.join(_freerdp_version_command(found)))
             )
         cmd.append("/sec:rdp:off" if version[0] >= 3 else "-sec-rdp")
 
@@ -1962,19 +1969,6 @@ def launch_app(
 
     is_remoteapp = bool(launch_uri or app_executable)
     found = _select_launch_client(cfg, is_remoteapp, multimon_override)
-    cmd, password = build_rdp_command(
-        cfg,
-        app_executable=app_executable,
-        file_path=file_path,
-        launch_uri=launch_uri,
-        wm_class_hint=wm_class_hint,
-        default_args=default_args,
-        extra_args=extra_args,
-        scale_override=scale_override,
-        multimon_override=multimon_override,
-        _client=found,
-    )
-
     kind = found[1] if found else ""
     needs_x11_helpers = is_remoteapp and kind != "sdl-wayland"
     child_env = None
@@ -1996,6 +1990,20 @@ def launch_app(
                     "local bridge; it does not install or start one."
                 )
             )
+
+    cmd, password = build_rdp_command(
+        cfg,
+        app_executable=app_executable,
+        file_path=file_path,
+        launch_uri=launch_uri,
+        wm_class_hint=wm_class_hint,
+        default_args=default_args,
+        extra_args=extra_args,
+        scale_override=scale_override,
+        multimon_override=multimon_override,
+        _client=found,
+        _child_env=child_env,
+    )
 
     # #332: don't fire the RemoteApp (RAIL) connection while the guest
     # session is still at the logon / lock screen. dockur's autologon

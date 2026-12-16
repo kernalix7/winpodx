@@ -1,5 +1,5 @@
 {
-  "Cannot determine the FreeRDP version. Use a supported FreeRDP 2 or 3 client for a secure manual connection.": "FreeRDP のバージョンを確認できません。安全に手動接続するには、対応する FreeRDP 2 または 3 のクライアントを使用してください。",
+  "Cannot determine the FreeRDP version. Check the selected client with {command} before making a secure manual connection.": "FreeRDP のバージョンを確認できません。安全に手動接続する前に、選択されたクライアントを {command} で確認してください。",
   "IOMMU group {group}: other devices in this group may also need to be detached from their host drivers. Only explicitly assigned devices are added to Windows.": "IOMMU グループ {group}: 同じグループ内の他のデバイスも、ホスト側のドライバーから切り離す必要がある場合があります。Windows に追加されるのは、明示的に割り当てたデバイスだけです。",
   "Bare-metal compatibility": "ベアメタル互換モード",
   "Hide the KVM/QEMU hypervisor so GPU passthrough (Nvidia code 43) and apps that refuse to run in a VM work. Not an anti-cheat bypass.": "KVM/QEMU ハイパーバイザーを隠して、GPU パススルー（Nvidia コード43）や VM での実行を拒否するアプリを動作させます。アンチチート回避ではありません。",

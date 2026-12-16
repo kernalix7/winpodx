@@ -11,6 +11,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ### Security
 
+- Run the manual security version probe with the launch environment and report the selected client’s diagnostic command on failure.
 - Reject unsafe names and executable values in guest discovery and saved app profiles without changing window or session naming.
 - Verify manual RDP command construction with an identified client and exercise package archive tag substitution in release tests.
 - Keep RemoteApp session keys separate from window classes so apps with the same class do not reuse each other’s sessions.

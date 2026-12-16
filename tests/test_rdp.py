@@ -114,6 +114,33 @@ def test_launch_app_remoteapp_without_display_raises(monkeypatch, tmp_path):
         rdp_mod.launch_app(cfg, app_executable="notepad.exe")
 
 
+def test_manual_version_probe_uses_recovered_x11_environment(monkeypatch, tmp_path):
+    from winpodx.core import rdp
+    from winpodx.display.x11 import X11Environment
+
+    command = "/usr/bin/flatpak run --command=xfreerdp com.freerdp.FreeRDP"
+    child_env = {"DISPLAY": ":91", "XAUTHORITY": "/tmp/recovered-xauthority"}
+    calls = []
+
+    def run(argv, **kwargs):
+        calls.append((argv, kwargs["env"]))
+        return CompletedProcess(argv, 1, "", "no version available")
+
+    monkeypatch.setattr(rdp, "find_freerdp", lambda **kw: (command, "flatpak"))
+    monkeypatch.setattr(rdp, "resolve_x11_environment", lambda: X11Environment(env=child_env))
+    monkeypatch.setattr(rdp, "freerdp_major_version", lambda: 3)
+    monkeypatch.setattr(rdp, "runtime_dir", lambda: tmp_path)
+    monkeypatch.setattr(rdp.subprocess, "run", run)
+    cfg = Config()
+    cfg.pod.backend = "manual"
+    cfg.rdp.user, cfg.rdp.password = "User", "test"
+
+    with pytest.raises(RuntimeError, match="Cannot determine the FreeRDP version") as exc:
+        rdp.launch_app(cfg, app_executable="notepad.exe")
+    assert command + " --version" in str(exc.value)
+    assert calls == [(command.split() + ["--version"], child_env)]
+
+
 def test_launch_app_flatpak_remoteapp_without_display_refuses(monkeypatch, tmp_path):
     # Same display contract for the Flatpak client (#911): it forces
     # --command=xfreerdp (RAIL), so a RemoteApp launch with no display and no
@@ -374,7 +401,7 @@ def _decode_file_wrapper(cmd: list[str], *, major: int) -> tuple[str, str, str]:
 
 @pytest.fixture
 def known_freerdp_version(monkeypatch):
-    monkeypatch.setattr("winpodx.core.rdp._probe_freerdp_version", lambda _client: (3, 33, 1))
+    monkeypatch.setattr("winpodx.core.rdp._probe_freerdp_version", lambda _client, **kw: (3, 33, 1))
 
 
 @pytest.mark.usefixtures("known_freerdp_version")

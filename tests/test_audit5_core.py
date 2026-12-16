@@ -284,7 +284,7 @@ def test_manual_backend_disables_only_legacy_rdp_security(monkeypatch, version, 
         return
 
     cmd, _ = build_rdp_command(cfg)
-    probe.assert_called_once_with(("/usr/bin/xfreerdp3", "xfreerdp"))
+    probe.assert_called_once_with(("/usr/bin/xfreerdp3", "xfreerdp"), env=None)
     assert [arg for arg in cmd if arg.startswith(("/sec:", "-sec-"))] == [expected]
     assert "/cert:tofu" in cmd
     assert "/v:192.168.1.50:3389" in cmd
