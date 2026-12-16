@@ -213,7 +213,10 @@ def test_sec_tls_applied_for_managed_backends(backend_name, monkeypatch):
     assert "/sec:tls" in cmd, f"/sec:tls missing for backend {backend_name!r}"
 
 
-def test_manual_backend_disables_only_legacy_rdp_security(monkeypatch):
+@pytest.mark.parametrize(
+    ("version", "expected"), [((2, 11, 7), "-sec-rdp"), ((3, 33, 1), "/sec:rdp:off"), (None, "-sec-rdp")]
+)
+def test_manual_backend_disables_only_legacy_rdp_security(monkeypatch, version, expected):
     """Let FreeRDP negotiate TLS or NLA, retaining TOFU for remote hosts."""
     from winpodx.core.rdp import build_rdp_command
 
@@ -221,6 +224,8 @@ def test_manual_backend_disables_only_legacy_rdp_security(monkeypatch):
         "winpodx.core.rdp.find_freerdp",
         lambda *a, **k: ("/usr/bin/xfreerdp3", "xfreerdp"),
     )
+    probe = MagicMock(return_value=version)
+    monkeypatch.setattr("winpodx.core.rdp._probe_freerdp_version", probe)
     cfg = Config()
     cfg.rdp.user = "User"
     cfg.rdp.password = "p"
@@ -229,7 +234,8 @@ def test_manual_backend_disables_only_legacy_rdp_security(monkeypatch):
     cfg.pod.backend = "manual"
 
     cmd, _ = build_rdp_command(cfg)
-    assert [arg for arg in cmd if arg.startswith("/sec:")] == ["/sec:rdp:off"]
+    probe.assert_called_once_with(("/usr/bin/xfreerdp3", "xfreerdp"))
+    assert [arg for arg in cmd if arg.startswith(("/sec:", "-sec-"))] == [expected]
     assert "/cert:tofu" in cmd
     assert "/v:192.168.1.50:3389" in cmd
 
