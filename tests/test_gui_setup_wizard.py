@@ -229,8 +229,9 @@ def test_prerequisites_block_next_until_required_items_pass(
     dlg.close()
 
 
-def test_prerequisites_show_all_unfixable_preflight_failures(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("warn_only", [False, True])
+def test_prerequisites_show_unfixable_preflight_findings(
+    monkeypatch: pytest.MonkeyPatch, warn_only: bool
 ) -> None:
     from winpodx.setup_wizard.host_state import PreflightIssue, PreflightReport
 
@@ -242,13 +243,15 @@ def test_prerequisites_show_all_unfixable_preflight_failures(
     )
     monkeypatch.setattr(
         "winpodx.gui._setup_wizard_prereq.inspect_preflight",
-        lambda *args, **kwargs: PreflightReport(issues),
+        lambda *args, **kwargs: (
+            PreflightReport((), warnings=issues) if warn_only else PreflightReport(issues)
+        ),
     )
     from winpodx.gui._setup_wizard_prereq import PrerequisitesPage
 
     page = PrerequisitesPage()
     page.show()
-    assert not page.can_proceed()
+    assert page.can_proceed() is warn_only
     assert all(
         issue.detail in " ".join(label.text() for label in page.findChildren(QLabel))
         for issue in issues

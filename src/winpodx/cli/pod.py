@@ -108,6 +108,7 @@ def _start(wait: bool, timeout: int, tuning_override: str | None = None) -> None
     from winpodx.core.pod import PodState, get_backend, start_pod
     from winpodx.core.provisioner import _ensure_compose, _ensure_config
     from winpodx.desktop.notify import notify_pod_started
+    from winpodx.setup_wizard.host_state import require_preflight
 
     timeout = max(1, min(3600, timeout))
     cfg = _ensure_config()
@@ -123,6 +124,11 @@ def _start(wait: bool, timeout: int, tuning_override: str | None = None) -> None
         )
         cfg.pod.tuning_profile = tuning_override
     if cfg.pod.backend in ("podman", "docker"):
+        try:
+            require_preflight(cfg)
+        except RuntimeError as exc:
+            print(exc, file=sys.stderr)
+            raise SystemExit(1) from None
         _ensure_compose(cfg)
 
     print(tr("Starting pod (backend: {backend})...").format(backend=cfg.pod.backend))

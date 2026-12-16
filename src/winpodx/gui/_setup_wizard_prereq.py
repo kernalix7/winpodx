@@ -180,6 +180,10 @@ class PrerequisitesPage(QWidget):
         ]
         if failures:
             self._callout_host.addWidget(make_warning_callout("\n".join(failures)))
+        if self._report.warnings:
+            self._callout_host.addWidget(
+                make_warning_callout("\n".join(issue.detail for issue in self._report.warnings))
+            )
         if self._x11_note:
             self._callout_host.addWidget(make_warning_callout(self._x11_note))
         fixable = any(issue.fixable for issue in self._report.failures)

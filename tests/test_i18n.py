@@ -190,13 +190,14 @@ def test_ram_preflight_translations_preserve_measurement_precision(lang: str) ->
     assert catalog[label].strip() and catalog[label] != label
     for key in (
         "At least 8 GB of installed host RAM is required (found {ram_gib:.1f} GiB usable).",
-        "The selected VM needs {minimum_gib} GiB of usable RAM including "
-        "2 GiB for the host (found {ram_gib:.1f} GiB usable).",
+        "The selected VM leaves little RAM for Linux "
+        "({vm_ram_gb} GiB assigned, {ram_gib:.1f} GiB usable on the host). "
+        "Windows or Linux may slow down.",
     ):
         value = catalog[key]
         assert value != key
         assert _format_fields(value) == _format_fields(key)
-        assert "7.6" in value.format(ram_gib=7.625, minimum_gib=8)
+        assert "7.6" in value.format(ram_gib=7.625, vm_ram_gb=6)
 
 
 @pytest.mark.parametrize(

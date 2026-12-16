@@ -6,7 +6,7 @@
   "KVM device check failed: {error}. Check the KVM device or passthrough.": "KVM デバイスの確認に失敗しました: {error}。KVM デバイスまたはパススルー設定を確認してください。",
   "at least 8 GB installed": "搭載 RAM が 8 GB 以上",
   "At least 8 GB of installed host RAM is required (found {ram_gib:.1f} GiB usable).": "ホストには 8 GB 以上の RAM 搭載が必要です（使用可能な RAM: {ram_gib:.1f} GiB）。",
-  "The selected VM needs {minimum_gib} GiB of usable RAM including 2 GiB for the host (found {ram_gib:.1f} GiB usable).": "選択した VM を実行するには、ホスト用の 2 GiB を含めて合計 {minimum_gib} GiB の使用可能な RAM が必要です（使用可能な RAM: {ram_gib:.1f} GiB）。",
+  "The selected VM leaves little RAM for Linux ({vm_ram_gb} GiB assigned, {ram_gib:.1f} GiB usable on the host). Windows or Linux may slow down.": "選択した VM では Linux に残る RAM が少なくなります（VM への割り当て: {vm_ram_gb} GiB、ホストで使用可能: {ram_gib:.1f} GiB）。Windows または Linux の動作が遅くなる可能性があります。",
   "/dev/kvm API usable": "/dev/kvm API を利用可能",
   "The device responds to KVM API requests.": "デバイスが KVM API リクエストに応答します。",
   "Unsupported KVM API version: {version}": "サポートされていない KVM API バージョン: {version}",

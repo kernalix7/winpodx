@@ -9,6 +9,7 @@ import grp
 import os
 import pwd
 import shutil
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -22,7 +23,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True)
 class PreflightIssue:
-    """A blocking prerequisite and its actionable remedy."""
+    """A host prerequisite finding and its actionable detail."""
 
     key: str
     detail: str
@@ -32,6 +33,7 @@ class PreflightIssue:
 @dataclass(frozen=True, slots=True)
 class PreflightReport:
     failures: tuple[PreflightIssue, ...]
+    warnings: tuple[PreflightIssue, ...] = ()
 
     @property
     def ready(self) -> bool:
@@ -62,6 +64,7 @@ class PreflightFacts:
 def assess_preflight(facts: PreflightFacts) -> PreflightReport:
     """Assess independent host requirements together, without changing the host."""
     issues: list[PreflightIssue] = []
+    warnings: list[PreflightIssue] = []
 
     def add(key: str, detail: str, fixable: bool = False) -> None:
         issues.append(PreflightIssue(key, detail, fixable))
@@ -82,8 +85,7 @@ def assess_preflight(facts: PreflightFacts) -> PreflightReport:
             add("dev_kvm_readable", detail, facts.host.kvm_group_fixable)
         # Linux reports usable RAM after kernel and hardware reservations:
         # https://docs.kernel.org/filesystems/proc.html#meminfo
-        # Allow up to 1 GiB of reservations on an 8 GB host (#952), but don't
-        # count reserved RAM toward the VM allocation or the host's 2 GiB.
+        # Allow up to 1 GiB of reservations on an 8 GB host (#952).
         if facts.ram_gib < 7:
             add(
                 "ram",
@@ -93,12 +95,16 @@ def assess_preflight(facts: PreflightFacts) -> PreflightReport:
                 ).format(ram_gib=facts.ram_gib),
             )
         elif facts.ram_gib < facts.vm_ram_gb + 2:
-            add(
-                "ram",
-                tr(
-                    "The selected VM needs {minimum_gib} GiB of usable RAM including "
-                    "2 GiB for the host (found {ram_gib:.1f} GiB usable)."
-                ).format(minimum_gib=facts.vm_ram_gb + 2, ram_gib=facts.ram_gib),
+            warnings.append(
+                PreflightIssue(
+                    "ram",
+                    tr(
+                        "The selected VM leaves little RAM for Linux "
+                        "({vm_ram_gb} GiB assigned, {ram_gib:.1f} GiB usable on the host). "
+                        "Windows or Linux may slow down."
+                    ).format(vm_ram_gb=facts.vm_ram_gb, ram_gib=facts.ram_gib),
+                    False,
+                )
             )
         needed = facts.disk_required_gb + facts.iso_required_gb
         if facts.disk_free_gb < needed:
@@ -120,7 +126,7 @@ def assess_preflight(facts: PreflightFacts) -> PreflightReport:
             add("compose", f"Install a usable {facts.backend} compose provider.")
     if not facts.deps["freerdp"].found:
         add("freerdp", "Install FreeRDP 3+ before running Windows apps.")
-    return PreflightReport(tuple(issues))
+    return PreflightReport(tuple(issues), tuple(warnings))
 
 
 def _cpu_virtualization_available() -> bool:
@@ -222,7 +228,8 @@ def inspect_preflight(
         rootless,
         vm_ram_gb=cfg.pod.ram_gb,
     )
-    return PreflightReport(assess_preflight(facts).failures + tuple(extra))
+    report = assess_preflight(facts)
+    return PreflightReport(report.failures + tuple(extra), report.warnings)
 
 
 def _disk_size_gb(size: str) -> float:
@@ -237,8 +244,10 @@ def require_preflight(
     iso_path: str | None = None,
     deps: dict[str, DepCheck] | None = None,
 ) -> None:
-    """Block setup before it writes storage or starts a pod, listing all failures."""
+    """Print advisories and block setup or first boot on prerequisite failures."""
     report = inspect_preflight(cfg, storage_path=storage_path, iso_path=iso_path, deps=deps)
+    for issue in report.warnings:
+        print(tr("WARNING: {warning}").format(warning=issue.detail), file=sys.stderr)
     if not report.ready:
         raise RuntimeError(report.message())
 

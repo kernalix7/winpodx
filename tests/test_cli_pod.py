@@ -65,6 +65,19 @@ def test_handle_pod_unknown_prints_usage(capsys: pytest.CaptureFixture[str]) -> 
     assert "Usage: winpodx pod" in capsys.readouterr().out
 
 
+@pytest.fixture
+def start_preflight(monkeypatch: pytest.MonkeyPatch) -> None:
+    from winpodx.setup_wizard.host_state import PreflightIssue, PreflightReport
+
+    monkeypatch.setattr(
+        "winpodx.setup_wizard.host_state.inspect_preflight",
+        lambda *_args, **_kwargs: PreflightReport(
+            (), warnings=(PreflightIssue("ram", "Little RAM left for Linux", False),)
+        ),
+    )
+
+
+@pytest.mark.usefixtures("start_preflight")
 @pytest.mark.parametrize("state", [PodState.RUNNING, PodState.STARTING])
 def test_start_success_paths(
     cfg: Config,
@@ -87,7 +100,9 @@ def test_start_success_paths(
 
     pod._start(wait=True, timeout=99999, tuning_override="safe")
 
-    out = capsys.readouterr().out
+    captured = capsys.readouterr()
+    out = captured.out
+    assert "WARNING: Little RAM left for Linux" in captured.err
     assert "Overriding tuning_profile" in out
     assert "Pod is running" in out if state is PodState.RUNNING else "Pod is ready" in out
     ensure_compose.assert_called_once_with(cfg)
@@ -96,6 +111,7 @@ def test_start_success_paths(
         backend.wait_for_ready.assert_called_once_with(3600)
 
 
+@pytest.mark.usefixtures("start_preflight")
 def test_start_starting_without_wait_reports_next_action(
     cfg: Config, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -112,6 +128,7 @@ def test_start_starting_without_wait_reports_next_action(
     assert "start --wait" in capsys.readouterr().out
 
 
+@pytest.mark.usefixtures("start_preflight")
 @pytest.mark.parametrize(
     "status,backend_ready,expected",
     [

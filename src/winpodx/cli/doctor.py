@@ -192,16 +192,20 @@ def _collect_findings(*, quick: bool, do_fix: bool) -> list[Finding]:
 
 
 def _check_preflight() -> list[Finding]:
-    """Report the same actionable blockers shown before setup and first boot."""
+    """Report the same blockers and warnings shown before setup and first boot."""
     from winpodx.core.config import Config
     from winpodx.setup_wizard.host_state import inspect_preflight
 
     cfg = Config.load() if Config.path().exists() else Config()
     report = inspect_preflight(cfg)
-    return [
+    findings = [
         Finding("fail", f"preflight: {issue.key}", suggestion=issue.detail)
         for issue in report.failures
     ]
+    findings.extend(
+        Finding("warn", f"preflight: {issue.key}", detail=issue.detail) for issue in report.warnings
+    )
+    return findings
 
 
 # -----------------------------------------------------------------------
