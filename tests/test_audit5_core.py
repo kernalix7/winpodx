@@ -202,6 +202,41 @@ def test_password_filter_redacts_traceback_argv(monkeypatch, tmp_path):
             log_handler.close()
 
 
+def test_inaccessible_log_backup_does_not_disable_file_logging(monkeypatch, tmp_path):
+    import errno
+    import os
+
+    from winpodx.utils.logging import setup_logging
+
+    backups = [tmp_path / f"winpodx.log.{index}" for index in (1, 2)]
+    for backup in backups:
+        backup.touch()
+        backup.chmod(0o644)
+    inaccessible_inode = backups[0].stat().st_ino
+    chmod = os.fchmod
+
+    def fchmod(fd, mode):
+        if os.fstat(fd).st_ino == inaccessible_inode:
+            raise PermissionError(errno.EPERM, "foreign-owned backup")
+        chmod(fd, mode)
+
+    monkeypatch.setattr(os, "fchmod", fchmod)
+    monkeypatch.setattr("winpodx.utils.paths.config_dir", lambda: tmp_path)
+    logger = logging.getLogger("winpodx")
+    monkeypatch.setattr(logger, "handlers", [])
+    monkeypatch.setattr(logger, "level", logger.level)
+    setup_logging(level=logging.INFO)
+    try:
+        logger.info("File logging still works")
+        output = (tmp_path / "winpodx.log").read_text()
+        assert "Could not secure log backup" in output and "winpodx.log.1" in output
+        assert "File logging still works" in output
+        assert backups[1].stat().st_mode & 0o777 == 0o600
+    finally:
+        for handler in logger.handlers:
+            handler.close()
+
+
 # H6
 
 

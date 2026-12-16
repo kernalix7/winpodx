@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import errno
 import logging
 import logging.handlers
 import os
@@ -32,11 +33,15 @@ class _PrivateRotatingFileHandler(logging.handlers.RotatingFileHandler):
             path = f"{self.baseFilename}.{index}"
             try:
                 fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-            except OSError:
-                continue  # No backup, a symlink, or a path we cannot open.
+            except OSError as exc:
+                if exc.errno not in (errno.ENOENT, errno.ELOOP):
+                    logging.getLogger(__name__).warning("Could not secure log backup %s: %s", path, exc)
+                continue
             try:
                 if stat.S_ISREG(os.fstat(fd).st_mode):
                     os.fchmod(fd, 0o600)
+            except OSError as exc:
+                logging.getLogger(__name__).warning("Could not secure log backup %s: %s", path, exc)
             finally:
                 os.close(fd)
 
@@ -105,16 +110,12 @@ def setup_logging(level: int | None = None, log_file: bool = True) -> None:
                 backupCount=2,
                 encoding="utf-8",
             )
-            try:
-                file_handler.secure_existing_backups()
-            except OSError:
-                file_handler.close()
-                raise
             file_handler.setLevel(level)
             file_handler.setFormatter(fmt)
             file_handler.addFilter(pw_filter)
 
             root.addHandler(file_handler)
+            file_handler.secure_existing_backups()
         except OSError:
             pass  # Can't write log file, continue without it.
 
