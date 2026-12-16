@@ -218,10 +218,8 @@ def parse_rdp_overrides(table: object) -> dict[str, object]:
 def load_app(app_dir: Path, default_source: str = "user") -> AppInfo | None:
     """Load an app definition from a directory containing app.toml.
 
-    ``default_source`` is used when the TOML does not declare a
-    ``source`` field; ``list_available_apps`` passes the provenance of
-    the containing directory so discovered entries are flagged even if
-    the author of the TOML forgot to set the field.
+    The managed discovery directory always has discovered provenance. For
+    other directories, use ``default_source`` when the TOML has no valid source.
     """
     toml_path = app_dir / "app.toml"
     if not toml_path.exists():
@@ -241,12 +239,14 @@ def load_app(app_dir: Path, default_source: str = "user") -> AppInfo | None:
     if not executable:
         return None
 
-    source = data.get("source", default_source)
+    if app_dir.parent == discovered_apps_dir():
+        default_source = "discovered"
+    source = "discovered" if default_source == "discovered" else data.get("source", default_source)
     if source not in _VALID_APP_SOURCES:
         source = default_source
 
     icon = ""
-    extensions = ("png",) if "discovered" in (source, default_source) else ("svg", "png")
+    extensions = ("png",) if source == "discovered" else ("svg", "png")
     for ext in extensions:
         candidate = app_dir / f"icon.{ext}"
         if candidate.exists():

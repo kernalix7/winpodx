@@ -457,7 +457,7 @@ def _unchanged_on_disk(app_dir: Path, exe_hash: str) -> bool:
     toml_path = app_dir / "app.toml"
     if not toml_path.exists():
         return False
-    if not any((app_dir / f"icon.{ext}").exists() for ext in ("png", "svg")):
+    if not (app_dir / "icon.png").is_file():
         return False
     try:
         data = tomllib.loads(toml_path.read_text(encoding="utf-8"))

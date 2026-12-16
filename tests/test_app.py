@@ -253,6 +253,29 @@ def test_set_app_hidden_toggles_toml_and_desktop(monkeypatch, tmp_path):
     assert ("add", "myapp") in calls  # re-added to the Linux menu
 
 
+def test_show_discovered_app_never_reinstalls_cached_svg(monkeypatch, tmp_path):
+    from winpodx.core import app
+    from winpodx.desktop import entry, icons
+
+    discovered = tmp_path / "discovered"
+    _write_app(discovered)
+    app_dir = discovered / "myapp"
+    profile = app_dir / "app.toml"
+    profile.write_text(profile.read_text() + 'source = "win32"\n')
+    (app_dir / "icon.svg").write_text("<svg/>")
+    monkeypatch.setattr(app, "user_apps_dir", lambda: tmp_path / "user")
+    monkeypatch.setattr(app, "discovered_apps_dir", lambda: discovered)
+    monkeypatch.setattr(entry, "remove_desktop_entry", lambda _name: None)
+    monkeypatch.setattr(icons, "update_icon_cache", lambda: None)
+    installed = []
+    monkeypatch.setattr(entry, "install_desktop_entry", installed.append)
+
+    assert app.set_app_hidden("myapp", True).hidden
+    shown = app.set_app_hidden("myapp", False)
+    assert installed == [shown]
+    assert shown is not None and shown.source == "discovered" and not shown.icon_path
+
+
 def test_set_app_hidden_not_found(monkeypatch, tmp_path):
     import winpodx.core.app as app_mod
 

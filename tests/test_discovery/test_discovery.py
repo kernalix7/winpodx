@@ -656,19 +656,27 @@ def test_persist_writes_app_toml(tmp_path):
     assert 'full_name = "Example App"' in content
 
 
-def test_persist_writes_png_icon(tmp_path):
+@pytest.mark.parametrize("legacy_cache", [False, True])
+def test_persist_writes_png_icon(tmp_path, legacy_cache):
     # Valid PNG is required post-M1 (magic-only payloads are rejected).
     png = _build_png(width=1, height=1, body_extra=b"\x00" * 4)
     app = DiscoveredApp(
         name="example-app",
         full_name="Example",
         executable="C:\\example.exe",
+        exe_hash="1234",
         icon_bytes=png,
     )
+    svg = tmp_path / "example-app" / "icon.svg"
+    if legacy_cache:
+        svg.parent.mkdir()
+        (svg.parent / "app.toml").write_text('exe_hash = "1234"\n')
+        svg.write_bytes(_TINY_SVG)
     persist_discovered([app], target_dir=tmp_path, add_essentials=False)
     icon = tmp_path / "example-app" / "icon.png"
     assert icon.exists()
     assert icon.read_bytes() == png
+    assert not svg.exists()
 
 
 @pytest.mark.parametrize("svg", [_TINY_SVG, b"  \n<svg/>"])
