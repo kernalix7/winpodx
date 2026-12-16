@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import base64
+import errno
 import io
 import json
 import socket
@@ -318,14 +319,35 @@ class TestExec:
         with pytest.raises(AgentTimeoutError):
             authed_client.exec("Start-Sleep 90", timeout=5)
 
-    def test_exec_connection_refused(self, monkeypatch, authed_client):
+    @pytest.mark.parametrize("wrapped", [False, True])
+    @pytest.mark.parametrize(
+        "error",
+        [
+            ConnectionRefusedError("connection refused"),
+            socket.gaierror(socket.EAI_NONAME, "name lookup failed"),
+            OSError(errno.ENETUNREACH, "network unreachable"),
+            OSError(errno.EHOSTUNREACH, "host unreachable"),
+        ],
+    )
+    def test_exec_connection_rejection(self, monkeypatch, authed_client, error, wrapped):
         def fake_urlopen(req, timeout=None):
-            raise urllib_error.URLError(ConnectionRefusedError("connection refused"))
+            if wrapped:
+                raise urllib_error.URLError(error)
+            raise error
 
         _patch_urlopen(monkeypatch, fake_urlopen)
 
         with pytest.raises(AgentRequestRejectedError, match="unreachable"):
             authed_client.exec("Write-Output ok")
+
+    def test_exec_connection_reset_is_not_a_proven_rejection(self, monkeypatch, authed_client):
+        def fake_urlopen(req, timeout=None):
+            raise urllib_error.URLError(ConnectionResetError("response lost"))
+
+        _patch_urlopen(monkeypatch, fake_urlopen)
+        with pytest.raises(AgentUnavailableError) as exc:
+            authed_client.exec("Write-Output ok")
+        assert not isinstance(exc.value, AgentRequestRejectedError)
 
     def test_exec_500(self, monkeypatch, authed_client):
         def fake_urlopen(req, timeout=None):

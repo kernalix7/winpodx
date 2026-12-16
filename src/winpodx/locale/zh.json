@@ -1264,7 +1264,10 @@
   "Another disk maintenance or idle action is in progress.": "正在执行其他磁盘维护操作或空闲时操作。",
   "Could not coordinate disk maintenance: {error}": "无法协调磁盘维护：{error}",
   "Seconds to wait for Windows ReTrim before returning.": "等待 Windows ReTrim 完成的秒数。",
-  "Windows ReTrim progress: {percent}%": "Windows ReTrim 进度：{percent}%",
+  "Windows ReTrim elapsed: {seconds}s": "Windows ReTrim 已用时：{seconds} 秒",
+  "Using the Windows ReTrim result recorded at {date}.": "正在使用 {date} 记录的 Windows ReTrim 结果。",
+  "The previous Windows ReTrim result is unknown. Rerun to start a new trim.": "上一次 Windows ReTrim 的结果未知。请重新运行命令以启动新的操作。",
+  "Start the managed Windows guest before running ReTrim.": "请先启动受管的 Windows 虚拟机，再运行 ReTrim。",
   "Windows ReTrim is still running. Rerun `winpodx install compact-disk` to check.": "Windows ReTrim 仍在运行。请重新运行 `winpodx install compact-disk` 查看状态。",
   "Windows ReTrim ended without saving a result.": "Windows ReTrim 已结束，但未保存结果。"
 }

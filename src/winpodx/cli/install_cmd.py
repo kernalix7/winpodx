@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from datetime import datetime
 
 
 def handle_install_group(args: argparse.Namespace) -> None:
@@ -50,14 +51,19 @@ def handle_install_group(args: argparse.Namespace) -> None:
         from winpodx.core.disk import COMPACT_DISK_TIMEOUT, DiskError, compact_guest_disk
         from winpodx.core.i18n import tr
 
-        def show_progress(percent: int) -> None:
-            print(tr("Windows ReTrim progress: {percent}%").format(percent=percent), flush=True)
+        def show_progress(seconds: int) -> None:
+            print(tr("Windows ReTrim elapsed: {seconds}s").format(seconds=seconds), flush=True)
+
+        def show_cached(timestamp: int) -> None:
+            date = datetime.fromtimestamp(timestamp).astimezone().isoformat(timespec="seconds")
+            print(tr("Using the Windows ReTrim result recorded at {date}.").format(date=date))
 
         try:
             completed = compact_guest_disk(
                 Config.load(),
                 timeout=args.timeout if args.timeout is not None else COMPACT_DISK_TIMEOUT,
                 progress=show_progress,
+                cached=show_cached,
             )
         except DiskError as exc:
             print(exc, file=sys.stderr)

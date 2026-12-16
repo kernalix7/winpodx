@@ -200,13 +200,17 @@ For a bind-mounted raw image,
 compare `du -h /path/to/storage/data.img` before and after; `ls -lh` reports
 the unchanged logical size.
 
-The command reports progress when Windows exposes it. It waits up to 900
-seconds by default; use `--timeout SECONDS` to change how long it waits.
-Exit code `2` with “still running” means Windows is continuing the trim, not
-that it failed. Run `winpodx install compact-disk` again to check the same
-operation and get its final result (exit `0` for success, `1` for an error).
-WinPodX keeps unattended pause, stop, and disk auto-grow blocked while
-Windows is still working.
+The command reports the elapsed time and waits up to 900 seconds by default;
+use `--timeout SECONDS` to change the wait. Exit code `2` means the trim may
+still be queued or running. Rerun `winpodx install compact-disk` to check the
+same operation (exit `0` for success, `1` for an error). A saved result includes
+its recording time and is available even if the same container has been paused
+or stopped. If the container was removed or restarted, the previous outcome
+is unknown.
+
+WinPodX blocks unattended pause, stop, and disk auto-grow for at most six
+hours while a trim is pending. Stopping the pod yourself releases that
+protection when WinPodX next checks the container.
 
 ## Qt6 GUI tour
 

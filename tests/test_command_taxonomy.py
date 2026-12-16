@@ -601,9 +601,12 @@ class TestInstallDispatch:
     ):
         from winpodx.cli import install_cmd as _install
 
-        def trim(_cfg, *, timeout, progress):
+        def trim(_cfg, *, timeout, progress, cached):
             assert timeout == 21
-            progress(43)
+            if complete:
+                cached(1_767_225_600)
+            else:
+                progress(43)
             return complete
 
         monkeypatch.setattr("winpodx.core.disk.compact_guest_disk", trim)
@@ -616,7 +619,8 @@ class TestInstallDispatch:
             assert exc.value.code == 2
         captured = capsys.readouterr()
         assert captured.err == ""
-        assert "43%" in captured.out
+        assert ("recorded at" in captured.out) is complete
+        assert ("elapsed: 43s" in captured.out) is not complete
         assert ("ReTrim completed" in captured.out) is complete
         assert ("still running. Rerun" in captured.out) is not complete
 

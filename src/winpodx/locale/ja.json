@@ -1059,7 +1059,10 @@
   "Another disk maintenance or idle action is in progress.": "別のディスクメンテナンスまたはアイドル時の処理が実行中です。",
   "Could not coordinate disk maintenance: {error}": "ディスクメンテナンスを調整できませんでした: {error}",
   "Seconds to wait for Windows ReTrim before returning.": "Windows ReTrim の完了を待つ秒数。",
-  "Windows ReTrim progress: {percent}%": "Windows ReTrim の進捗: {percent}%",
+  "Windows ReTrim elapsed: {seconds}s": "Windows ReTrim の経過時間: {seconds} 秒",
+  "Using the Windows ReTrim result recorded at {date}.": "{date} に記録された Windows ReTrim の結果を使用します。",
+  "The previous Windows ReTrim result is unknown. Rerun to start a new trim.": "前回の Windows ReTrim の結果は不明です。新しい処理を始めるにはコマンドを再実行してください。",
+  "Start the managed Windows guest before running ReTrim.": "ReTrim を実行する前に、管理対象の Windows ゲストを起動してください。",
   "Windows ReTrim is still running. Rerun `winpodx install compact-disk` to check.": "Windows ReTrim はまだ実行中です。状態を確認するには `winpodx install compact-disk` を再実行してください。",
   "Windows ReTrim ended without saving a result.": "Windows ReTrim は結果を保存せずに終了しました。"
 }

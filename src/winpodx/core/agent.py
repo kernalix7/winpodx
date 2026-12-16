@@ -22,6 +22,7 @@ See ``docs/design/AGENT_V2_DESIGN.md`` for the full design.
 from __future__ import annotations
 
 import base64
+import errno
 import json
 import logging
 import socket
@@ -88,6 +89,13 @@ class AgentTimeoutError(AgentError):
     listener was up and replied with headers but the work itself
     exceeded the per-request budget.
     """
+
+
+def _connection_rejected(error: object) -> bool:
+    return isinstance(error, (ConnectionRefusedError, socket.gaierror)) or (
+        isinstance(error, OSError)
+        and error.errno in {errno.ENETDOWN, errno.ENETUNREACH, errno.EHOSTDOWN, errno.EHOSTUNREACH}
+    )
 
 
 class _ReadableResponse(Protocol):
@@ -323,10 +331,12 @@ class AgentClient:
             # some Python versions — disambiguate before falling through.
             if isinstance(e.reason, socket.timeout):
                 raise AgentTimeoutError(f"/exec timed out after {urlopen_timeout}s") from e
-            if isinstance(e.reason, ConnectionRefusedError):
+            if _connection_rejected(e.reason):
                 raise AgentRequestRejectedError(f"/exec unreachable: {e.reason}") from e
             raise AgentUnavailableError(f"/exec unreachable: {e.reason}") from e
         except OSError as e:
+            if _connection_rejected(e):
+                raise AgentRequestRejectedError(f"/exec unreachable: {e}") from e
             raise AgentUnavailableError(f"/exec socket error: {e}") from e
 
         if status >= 500:

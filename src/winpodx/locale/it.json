@@ -1059,7 +1059,10 @@
   "Another disk maintenance or idle action is in progress.": "È già in corso un'altra operazione di manutenzione del disco o un'azione per inattività.",
   "Could not coordinate disk maintenance: {error}": "Impossibile coordinare la manutenzione del disco: {error}",
   "Seconds to wait for Windows ReTrim before returning.": "Tempo di attesa per Windows ReTrim, in secondi.",
-  "Windows ReTrim progress: {percent}%": "Avanzamento di Windows ReTrim: {percent}%",
+  "Windows ReTrim elapsed: {seconds}s": "Tempo trascorso per Windows ReTrim: {seconds} s",
+  "Using the Windows ReTrim result recorded at {date}.": "Viene utilizzato il risultato di Windows ReTrim registrato il {date}.",
+  "The previous Windows ReTrim result is unknown. Rerun to start a new trim.": "Il risultato dell’ultimo Windows ReTrim è sconosciuto. Esegui di nuovo il comando per avviare una nuova operazione.",
+  "Start the managed Windows guest before running ReTrim.": "Avvia il sistema Windows gestito prima di eseguire ReTrim.",
   "Windows ReTrim is still running. Rerun `winpodx install compact-disk` to check.": "Windows ReTrim è ancora in esecuzione. Esegui di nuovo `winpodx install compact-disk` per controllarne lo stato.",
   "Windows ReTrim ended without saving a result.": "Windows ReTrim è terminato senza salvare un risultato."
 }
