@@ -224,7 +224,7 @@ def test_sec_tls_applied_for_managed_backends(backend_name, monkeypatch):
 
 @pytest.mark.parametrize(
     ("version", "expected"),
-    [((2, 11, 7), "-sec-rdp"), ((3, 33, 1), "/sec:rdp:off"), (None, "-sec-rdp")],
+    [((2, 11, 7), "-sec-rdp"), ((3, 33, 1), "/sec:rdp:off"), (None, None)],
 )
 def test_manual_backend_disables_only_legacy_rdp_security(monkeypatch, version, expected):
     """Let FreeRDP negotiate TLS or NLA, retaining TOFU for remote hosts."""
@@ -242,6 +242,11 @@ def test_manual_backend_disables_only_legacy_rdp_security(monkeypatch, version, 
     cfg.rdp.ip = "192.168.1.50"
     cfg.rdp.port = 3389
     cfg.pod.backend = "manual"
+
+    if expected is None:
+        with pytest.raises(RuntimeError, match="Cannot determine the FreeRDP version"):
+            build_rdp_command(cfg)
+        return
 
     cmd, _ = build_rdp_command(cfg)
     probe.assert_called_once_with(("/usr/bin/xfreerdp3", "xfreerdp"))

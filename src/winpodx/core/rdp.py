@@ -899,8 +899,14 @@ def build_rdp_command(
         cmd.append("/sec:rdp:off")
     else:
         version = _probe_freerdp_version(found)
-        # The older switch works on both versions if detection fails.
-        cmd.append("/sec:rdp:off" if version and version[0] >= 3 else "-sec-rdp")
+        if version is None:
+            raise RuntimeError(
+                tr(
+                    "Cannot determine the FreeRDP version. Use a supported FreeRDP 2 or 3 "
+                    "client for a secure manual connection."
+                )
+            )
+        cmd.append("/sec:rdp:off" if version[0] >= 3 else "-sec-rdp")
 
     if cfg.rdp.ip in ("127.0.0.1", "localhost", "::1"):
         cmd.append("/cert:ignore")

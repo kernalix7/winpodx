@@ -1,4 +1,5 @@
 {
+  "Cannot determine the FreeRDP version. Use a supported FreeRDP 2 or 3 client for a secure manual connection.": "Die FreeRDP-Version konnte nicht ermittelt werden. Verwenden Sie für eine sichere manuelle Verbindung einen unterstützten FreeRDP-2- oder FreeRDP-3-Client.",
   "IOMMU group {group}: other devices in this group may also need to be detached from their host drivers. Only explicitly assigned devices are added to Windows.": "IOMMU-Gruppe {group}: Andere Geräte in dieser Gruppe müssen möglicherweise ebenfalls von ihren Host-Treibern getrennt werden. Nur ausdrücklich zugewiesene Geräte werden Windows hinzugefügt.",
   "Bare-metal compatibility": "Bare-Metal-Kompatibilität",
   "Hide the KVM/QEMU hypervisor so GPU passthrough (Nvidia code 43) and apps that refuse to run in a VM work. Not an anti-cheat bypass.": "Versteckt den KVM/QEMU-Hypervisor, damit GPU-Passthrough (Nvidia-Code 43) und Apps funktionieren, die in einer VM nicht laufen. Kein Anti-Cheat-Bypass.",
