@@ -774,7 +774,7 @@ def test_expired_rejoin_checks_once_without_holding_maintenance_lock(monkeypatch
 
     def exec_script(_client, script, *, timeout, response_timeout):
         calls.append(script)
-        assert 0 < response_timeout <= 5
+        assert response_timeout == D._TRIM_RPC_TIMEOUT
         assert not D.disk_maintenance_active(cfg)
         with D.disk_maintenance_lock(cfg) as acquired:
             assert acquired
@@ -785,6 +785,40 @@ def test_expired_rejoin_checks_once_without_holding_maintenance_lock(monkeypatch
     complete = "result" in response
     assert D.compact_guest_disk(cfg, timeout=7200) is complete
     assert len(calls) == 1
+    assert D._read_trim_job(cfg) == (None if complete else job)
+
+
+@pytest.mark.parametrize(("wait", "complete"), [(8, True), (6, False)])
+def test_expired_rejoin_uses_remaining_budget_for_slow_status(monkeypatch, wait, complete) -> None:
+    from winpodx.core.agent import AgentTimeoutError, ExecResult
+
+    cfg = Config()
+    job = _pending_trim(age=D.COMPACT_DISK_MAX_TIMEOUT + 1)
+    D._save_trim_job(cfg, job)
+    now = 0.0
+    budgets = []
+
+    def inspect(_cfg, *, timeout):
+        nonlocal now
+        assert timeout == 5
+        now += 1
+        return _RUNNING
+
+    def exec_script(_client, _script, *, timeout, response_timeout):
+        nonlocal now
+        budgets.append(response_timeout)
+        assert not D.disk_maintenance_active(cfg)
+        now += min(6, response_timeout)
+        if response_timeout < 6:
+            raise AgentTimeoutError("slow result")
+        return ExecResult(0, '{"result":{"ok":true}}', "")
+
+    monkeypatch.setattr(D.time, "monotonic", lambda: now)
+    monkeypatch.setattr(D, "_inspect_trim_container", inspect)
+    monkeypatch.setattr(D.AgentClient, "exec", exec_script)
+    assert D.compact_guest_disk(cfg, timeout=wait) is complete
+    assert budgets == [wait - 1]
+    assert now == min(wait, 7)
     assert D._read_trim_job(cfg) == (None if complete else job)
 
 

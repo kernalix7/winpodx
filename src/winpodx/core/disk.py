@@ -843,7 +843,7 @@ def _check_expired_trim(
 
     was_cached = job.status is not None
     try:
-        _check_trim_status(cfg, client, job, min(deadline, time.monotonic() + 5))
+        _check_trim_status(cfg, client, job, deadline)
     except AgentTimeoutError:
         if was_cached:
             raise
