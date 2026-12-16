@@ -394,7 +394,7 @@ class _TrimJob:
 
     @property
     def blocks_idle(self) -> bool:
-        return self.status is None and time.time() < self.started_at + _TRIM_IDLE_TTL
+        return self.status is None and time.time() < self.started_at + COMPACT_DISK_MAX_TIMEOUT
 
 
 @dataclass(frozen=True)
@@ -410,9 +410,10 @@ class _TrimContainer:
 def _inspect_trim_container(cfg: Config, timeout: float) -> _TrimContainer | None:
     """Return None only if the engine confirms that the container is absent."""
     from winpodx.backend._hostenv import host_env
+    from winpodx.backend.base import _container_name_candidates
 
-    if timeout <= 0:
-        raise _TrimDeadlineExpired("disk compaction wait expired")
+    deadline = time.monotonic() + timeout
+    env = host_env()
     cmd = [
         cfg.pod.backend,
         "container",
@@ -420,22 +421,27 @@ def _inspect_trim_container(cfg: Config, timeout: float) -> _TrimContainer | Non
         "--format",
         "{{.Id}}|{{json .State.StartedAt}}|{{.State.Status}}",
         "--",
-        cfg.pod.container_name,
     ]
-    try:
-        result = subprocess.run(
-            cmd, capture_output=True, text=True, timeout=timeout, env=host_env()
-        )
-    except subprocess.TimeoutExpired as exc:
-        raise AgentTimeoutError("container inspect timed out") from exc
-    if result.returncode != 0:
+    for candidate in _container_name_candidates(cfg.pod.container_name):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise _TrimDeadlineExpired("disk compaction wait expired")
+        try:
+            result = subprocess.run(
+                [*cmd, candidate], capture_output=True, text=True, timeout=remaining, env=env
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise AgentTimeoutError("container inspect timed out") from exc
+        if result.returncode == 0:
+            break
         error = result.stderr.strip()
         message = error.lower().removeprefix("error: ").removeprefix("error response from daemon: ")
-        if message.startswith(
+        if not message.startswith(
             ("no such container", "no such object", "no container with name or id")
         ):
-            return None
-        raise OSError(error or f"container inspect exited {result.returncode}")
+            raise OSError(error or f"container inspect exited {result.returncode}")
+    else:
+        return None
     try:
         container_id, started_at, status = result.stdout.strip().split("|")
     except ValueError as exc:
@@ -560,10 +566,14 @@ def disk_maintenance_lock(cfg: Config, *, rejoin: bool = False) -> Iterator[bool
 
 
 COMPACT_DISK_TIMEOUT = 900
+COMPACT_DISK_MAX_TIMEOUT = 6 * 60 * 60
 _TRIM_LAUNCH_REJECTED = 17  # the launcher could not spawn a detached worker
 _TRIM_CLAIM_WINDOW = 120
-_TRIM_IDLE_TTL = 6 * 60 * 60
 _TRIM_RPC_TIMEOUT = 60
+_TRIM_BOOT_ID = (
+    "$boot = (Get-CimInstance Win32_OperatingSystem -ErrorAction Stop)"
+    ".LastBootUpTime.ToUniversalTime().Ticks\n"
+)
 
 
 def _trim_ticket_path(job_id: str) -> str:
@@ -575,9 +585,12 @@ def _trim_prepare_script(job_id: str) -> str:
     # launch a trim: the host only submits a worker after prepare replies.
     return (
         _trim_ticket_path(job_id)
+        + "\n"
+        + _TRIM_BOOT_ID
         + r"""
 $ErrorActionPreference = 'Stop'
 [IO.File]::Open($ticket, 'CreateNew', 'Write', 'None').Dispose()
+[Console]::Out.Write($boot)
 """
     )
 
@@ -586,13 +599,16 @@ def _trim_result_path(job: _TrimJob) -> str:
     return f"$path = Join-Path $env:LOCALAPPDATA 'winpodx-trim-{job.result_id}.json'"
 
 
-def _trim_start_script(job: _TrimJob) -> str:
+def _trim_start_script(job: _TrimJob, boot_id: int) -> str:
     # Create a detached PowerShell worker. It may only claim an existing,
     # empty ticket and holds it exclusively until the result is published.
     worker = (
         _trim_ticket_path(job.job_id)
         + "\n"
         + _trim_result_path(job)
+        + "\n"
+        + _TRIM_BOOT_ID
+        + f"if ($boot -ne {boot_id}) {{ exit 0 }}\n"
         + r"""
 $ErrorActionPreference = 'Stop'
 for ($i = 0; $i -lt 4; $i++) {
@@ -731,6 +747,31 @@ def _run_trim_script(client: AgentClient, script: str, deadline: float) -> str:
     return result.stdout
 
 
+def _inspect_trim_until(cfg: Config, deadline: float) -> _TrimContainer | None:
+    while (remaining := deadline - time.monotonic()) > 0:
+        try:
+            return _inspect_trim_container(cfg, timeout=min(5, remaining))
+        except AgentTimeoutError:
+            time.sleep(max(0, min(5, deadline - time.monotonic())))
+    raise _TrimDeadlineExpired("container inspect timed out")
+
+
+def _prepare_trim(client: AgentClient, deadline: float) -> tuple[str, int]:
+    while time.monotonic() < deadline:
+        job_id = uuid4().hex
+        try:
+            boot_id = int(_run_trim_script(client, _trim_prepare_script(job_id), deadline))
+        except AgentTimeoutError:
+            # A timed-out prepare may still create its ticket, but only the
+            # ticket whose prepare was acknowledged can be used for launch.
+            time.sleep(max(0, min(5, deadline - time.monotonic())))
+        else:
+            if not 0 < boot_id < 2**63:
+                raise ValueError("invalid guest boot identity")
+            return job_id, boot_id
+    raise _TrimDeadlineExpired("preparing Windows ReTrim timed out")
+
+
 def _poll_trim_job(
     client: AgentClient, job: _TrimJob, deadline: float, *, fence_queued: bool = False
 ) -> None:
@@ -785,6 +826,12 @@ def compact_guest_disk(
 
     if cfg.pod.backend not in ("docker", "podman"):
         raise DiskError(tr("Disk compaction requires a managed Podman or Docker guest."))
+    if timeout > COMPACT_DISK_MAX_TIMEOUT:
+        raise DiskError(
+            tr("The ReTrim wait timeout cannot exceed {seconds} seconds.").format(
+                seconds=COMPACT_DISK_MAX_TIMEOUT
+            )
+        )
 
     deadline = time.monotonic() + timeout
     client = AgentClient(cfg)
@@ -794,9 +841,7 @@ def compact_guest_disk(
                 raise DiskError(tr("Another disk maintenance or idle action is in progress."))
             job = _read_trim_job(cfg)
             try:
-                container = _inspect_trim_container(
-                    cfg, timeout=min(5, deadline - time.monotonic())
-                )
+                container = _inspect_trim_until(cfg, deadline)
             except AgentTimeoutError:
                 if job is not None and job.status is None:
                     return False
@@ -813,12 +858,24 @@ def compact_guest_disk(
             else:
                 if container is None or container.stopped or container.state == "paused":
                     raise DiskError(tr("Start the managed Windows guest before running ReTrim."))
-                job = _TrimJob(uuid4().hex, uuid4().hex, int(time.time()), container.generation)
-                _run_trim_script(client, _trim_prepare_script(job.job_id), deadline)
-                job.started_at = int(time.time())
+                job_id, boot_id = _prepare_trim(client, deadline)
+                prepared = _inspect_trim_until(cfg, deadline)
+                if (
+                    prepared is None
+                    or prepared.generation != container.generation
+                    or prepared.stopped
+                    or prepared.state == "paused"
+                ):
+                    raise DiskError(
+                        tr(
+                            "The Windows guest changed before ReTrim could start. "
+                            "Rerun to try again."
+                        )
+                    )
+                job = _TrimJob(job_id, uuid4().hex, int(time.time()), prepared.generation)
                 _save_trim_job(cfg, job)
                 try:
-                    _run_trim_script(client, _trim_start_script(job), deadline)
+                    _run_trim_script(client, _trim_start_script(job, boot_id), deadline)
                 except (
                     AgentAuthError,
                     AgentRequestRejectedError,

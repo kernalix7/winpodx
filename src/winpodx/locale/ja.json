@@ -1063,6 +1063,8 @@
   "Using the Windows ReTrim result recorded at {date}.": "{date} に記録された Windows ReTrim の結果を使用します。",
   "The previous Windows ReTrim result is unknown. Rerun to start a new trim.": "前回の Windows ReTrim の結果は不明です。新しい処理を始めるにはコマンドを再実行してください。",
   "Start the managed Windows guest before running ReTrim.": "ReTrim を実行する前に、管理対象の Windows ゲストを起動してください。",
+  "The ReTrim wait timeout cannot exceed {seconds} seconds.": "ReTrim の待機時間は {seconds} 秒を超えられません。",
+  "The Windows guest changed before ReTrim could start. Rerun to try again.": "ReTrim を開始する前に Windows ゲストの状態が変わりました。コマンドを再実行してください。",
   "Windows ReTrim is still running. Rerun `winpodx install compact-disk` to check.": "Windows ReTrim はまだ実行中です。状態を確認するには `winpodx install compact-disk` を再実行してください。",
   "Windows ReTrim ended without saving a result.": "Windows ReTrim は結果を保存せずに終了しました。"
 }

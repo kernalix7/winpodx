@@ -76,6 +76,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 - Keep unattended disk actions blocked while Windows ReTrim runs, and let `winpodx install compact-disk` report progress and rejoin the same operation after `--timeout` instead of reporting a false failure.
 - Preserve disk compaction status across logins, reject results from a replaced guest, and prevent a retired launch request from starting a late trim.
 - Release unfinished disk compaction leases on confirmed pod stop or replacement, and show the timestamp of a saved result without waking the same guest.
+- Resolve Compose-generated pod names for disk compaction, prevent pending launches from crossing a Windows boot, and enforce the six-hour wait limit.
 
 ## [0.12.1] - 2026-10-12
 

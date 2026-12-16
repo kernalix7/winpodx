@@ -1123,6 +1123,8 @@
   "Using the Windows ReTrim result recorded at {date}.": "{date}에 기록된 Windows ReTrim 결과를 표시합니다.",
   "The previous Windows ReTrim result is unknown. Rerun to start a new trim.": "이전 Windows ReTrim의 결과를 확인할 수 없습니다. 새 작업을 시작하려면 명령을 다시 실행하세요.",
   "Start the managed Windows guest before running ReTrim.": "ReTrim을 실행하기 전에 관리형 Windows 게스트를 시작하세요.",
+  "The ReTrim wait timeout cannot exceed {seconds} seconds.": "ReTrim 대기 시간은 {seconds}초를 초과할 수 없습니다.",
+  "The Windows guest changed before ReTrim could start. Rerun to try again.": "ReTrim을 시작하기 전에 Windows 게스트가 변경되었습니다. 명령을 다시 실행해 주세요.",
   "Windows ReTrim is still running. Rerun `winpodx install compact-disk` to check.": "Windows ReTrim이 계속 실행 중입니다. 상태를 확인하려면 `winpodx install compact-disk`를 다시 실행하세요.",
   "Windows ReTrim ended without saving a result.": "Windows ReTrim이 결과를 저장하지 않고 종료되었습니다.",
   "Windows ReTrim completed. Virtual disk capacity is unchanged.": "Windows ReTrim을 완료했습니다. 가상 디스크 용량은 변경되지 않았습니다.",

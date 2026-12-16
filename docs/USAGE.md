@@ -201,9 +201,10 @@ compare `du -h /path/to/storage/data.img` before and after; `ls -lh` reports
 the unchanged logical size.
 
 The command reports the elapsed time and waits up to 900 seconds by default;
-use `--timeout SECONDS` to change the wait. Exit code `2` means the trim may
-still be queued or running. Rerun `winpodx install compact-disk` to check the
-same operation (exit `0` for success, `1` for an error). A saved result includes
+use `--timeout SECONDS` to change the wait, up to 21600 seconds (six hours).
+Exit code `2` means the trim may still be queued or running.
+Rerun `winpodx install compact-disk` to check the same operation (exit `0`
+for success, `1` for an error). A saved result includes
 its recording time and is available even if the same container has been paused
 or stopped. If the container was removed or restarted, the previous outcome
 is unknown.

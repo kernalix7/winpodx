@@ -80,6 +80,11 @@ def _parse_inspect_timestamp(raw: str) -> datetime.datetime | None:
     return parsed
 
 
+def _container_name_candidates(name: str) -> tuple[str, str, str]:
+    """Resolve explicit and Compose-generated names in preference order."""
+    return name, f"winpodx_{name}", f"winpodx_{name}_1"
+
+
 def _container_uptime_secs(cli: str, name: str) -> int | None:
     """Probe ``<cli> inspect`` for container uptime, in seconds, or None.
 
@@ -95,7 +100,7 @@ def _container_uptime_secs(cli: str, name: str) -> int | None:
     ``-f '{{.State.StartedAt}}'`` would emit Go's ``time.Time.String()``
     default -- saves us from having to parse the Go shape on the wire.
     """
-    candidates = [name, f"winpodx_{name}", f"winpodx_{name}_1"]
+    candidates = _container_name_candidates(name)
     raw = ""
     last_stderr = ""
     # Thin AppImage (#357 / #363 root-cause fix, 0.6.0 item A): the container
