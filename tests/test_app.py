@@ -8,11 +8,35 @@ only from `discovered_apps_dir` and `user_apps_dir`. The previous suite's
 
 from base64 import b64decode
 
+import pytest
+
 from winpodx.core.app import discovered_apps_dir, list_available_apps, load_app, user_apps_dir
 
 _APP_PNG = b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=="
 )
+
+@pytest.mark.parametrize(
+    ("field", "invalid"),
+    [
+        ("name", "bad\n"),
+        ("name", []),
+        ("full_name", "bad\nName"),
+        ("full_name", "bad,Name"),
+        ("executable", 'C:\\bad"name.exe'),
+        ("executable", "C:\\bad,name.exe"),
+        ("executable", "C:\\bad\tname.exe"),
+        ("executable", []),
+    ],
+)
+def test_load_app_skips_profiles_with_unsafe_fields(tmp_path, field, invalid):
+    from winpodx.utils.toml_writer import dumps
+
+    profile = {"name": "test", "full_name": "Test", "executable": "C:\\app.exe"}
+    profile[field] = invalid
+    (tmp_path / "app.toml").write_text(dumps(profile), encoding="utf-8")
+    assert load_app(tmp_path) is None
+
 
 
 def test_load_app(tmp_path):

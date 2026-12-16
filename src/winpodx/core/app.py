@@ -19,6 +19,20 @@ log = logging.getLogger(__name__)
 
 # Only allow safe characters in app names (alphanumeric, dash, underscore)
 _SAFE_NAME_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
+_UNSAFE_APP_TEXT_RE = re.compile(r"[,\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]")
+_UNSAFE_EXECUTABLE_RE = re.compile(r'["<>|?*]')
+
+
+def _valid_app_label(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip()) and not _UNSAFE_APP_TEXT_RE.search(value)
+
+
+def _valid_app_executable(value: object) -> bool:
+    return (
+        isinstance(value, str)
+        and _valid_app_label(value)
+        and not _UNSAFE_EXECUTABLE_RE.search(value)
+    )
 
 
 @dataclass
@@ -232,11 +246,14 @@ def load_app(app_dir: Path, default_source: str = "user") -> AppInfo | None:
 
     # Validate app name to prevent path traversal and command injection
     name = data.get("name", "")
-    if not name or len(name) > 255 or not _SAFE_NAME_RE.match(name):
+    if not isinstance(name, str) or len(name) > 255 or not _SAFE_NAME_RE.fullmatch(name):
         return None
 
     executable = data.get("executable", "")
-    if not executable:
+    if not _valid_app_executable(executable):
+        return None
+    full_name = data.get("full_name", name)
+    if not _valid_app_label(full_name):
         return None
 
     if app_dir.parent == discovered_apps_dir():
@@ -255,7 +272,7 @@ def load_app(app_dir: Path, default_source: str = "user") -> AppInfo | None:
 
     return AppInfo(
         name=name,
-        full_name=data.get("full_name", name),
+        full_name=full_name,
         executable=executable,
         icon_path=icon,
         categories=data.get("categories", []) or [],

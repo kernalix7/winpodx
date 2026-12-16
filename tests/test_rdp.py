@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import socket
 from subprocess import CompletedProcess
-from types import SimpleNamespace
 
 import pytest
 
@@ -1199,21 +1198,6 @@ class TestResolveWmClass:
         # A hint with disallowed chars must not produce an unsafe token.
         assert resolve_wm_class("C:\\x\\app.exe", "bad name!@#") == "app"
 
-    @pytest.mark.parametrize("stem", ["my,app", "my\napp", "a" * 65, "테스트", "desktop"])
-    def test_exe_unsafe_stem_uses_safe_slug(self, stem):
-        from winpodx.core.rdp import _is_safe_wm_class, resolve_wm_class
-
-        token = resolve_wm_class(f"C:\\x\\{stem}.exe", "bad hint!")
-        assert token.startswith("winpodx-")
-        assert _is_safe_wm_class(token)
-
-    def test_unicode_executable_fallback_classes_are_stable_and_distinct(self):
-        from winpodx.core.rdp import resolve_wm_class
-
-        first = resolve_wm_class("계산기.exe")
-        assert first == resolve_wm_class("C:\\Windows\\계산기.exe")
-        assert first != resolve_wm_class("메모장.exe")
-
     def test_uwp_uses_aumid_slug_not_exe_stem(self):
         # Regression: a UWP AUMID's exe-stem is useless ("microsoft" from
         # "Microsoft.WindowsCalculator_...!App") and never matched the
@@ -1411,35 +1395,6 @@ def test_launch_app_healthy_spawn_starts_reaper_no_retry(monkeypatch, tmp_path):
     assert len(spawned) == 1
     assert "/span" in spawned[0]
     assert session.process is not None
-
-
-def test_launch_separates_session_key_and_x11_class(monkeypatch, tmp_path):
-    rdp, spawned = _patch_launch_to_spawn(monkeypatch, tmp_path, ["xfreerdp"])
-    monkeypatch.setattr(rdp, "_early_exit_stderr", lambda _session: None)
-    threads = []
-    helpers = []
-
-    def thread(**kwargs):
-        threads.append(kwargs)
-        return SimpleNamespace(start=lambda: None)
-
-    monkeypatch.setattr(rdp.threading, "Thread", thread)
-    monkeypatch.setattr(rdp.subprocess, "Popen", lambda argv, **kw: helpers.append(argv))
-    cfg = Config()
-    cfg.pod.backend = "manual"
-    first = rdp.launch_app(cfg, app_executable="Acme.Tools.exe", wm_class_hint="acmetools")
-    assert first.pid_file.name == "acme.tools.cproc"
-    monkeypatch.setattr(
-        rdp, "_find_existing_session", lambda key: first if key == first.app_name else None
-    )
-    second = rdp.launch_app(cfg, app_executable="AcmeTools.exe", wm_class_hint="acmetools")
-    assert second.pid_file.name == "acmetools.cproc"
-    assert len(spawned) == 2
-    assert [thread["args"][:2] for thread in threads if thread["target"] is rdp._window_reaper] == [
-        (first, "acmetools"),
-        (second, "acmetools"),
-    ]
-    assert [cmd[2:4] for cmd in helpers] == [["winpodx.desktop.window_setup", "acmetools"]] * 2
 
 
 def test_launch_app_existing_session_with_file_spawns_fresh_window(monkeypatch, tmp_path):

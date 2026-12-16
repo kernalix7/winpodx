@@ -42,6 +42,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from winpodx.core.app import _valid_app_executable, _valid_app_label
 from winpodx.core.app import discovered_apps_dir as _app_discovered_apps_dir
 from winpodx.core.config import Config, DesktopConfig
 from winpodx.utils.paths import bundle_dir
@@ -1140,13 +1141,11 @@ def _entry_to_discovered(
     """Validate and convert one JSON entry into a ``DiscoveredApp``."""
     raw_name = entry.get("name")
     path = entry.get("path")
-    if not isinstance(raw_name, str) or not raw_name.strip():
+    if not isinstance(raw_name, str) or not _valid_app_label(raw_name):
         return None
-    if not isinstance(path, str) or not path.strip():
+    if not isinstance(path, str) or not _valid_app_executable(path):
         return None
     if len(raw_name) > _MAX_NAME_LEN or len(path) > _MAX_PATH_LEN:
-        return None
-    if re.search(r"[\x00-\x1f\x7f-\x9f]", path):
         return None
 
     source = entry.get("source", "win32")

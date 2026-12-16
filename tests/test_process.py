@@ -55,14 +55,6 @@ class TestTrackedProcess:
         proc = TrackedProcess(app_name="test", pid=os.getpid())
         assert not proc.is_alive
 
-    def test_wm_class_comes_from_launched_command(self, monkeypatch):
-        from pathlib import Path
-
-        monkeypatch.setattr(
-            Path, "read_bytes", lambda _path: b"xfreerdp3\0/wm-class:acmetools\0/v:guest\0"
-        )
-        assert TrackedProcess("acme.tools", 111).wm_class == "acmetools"
-
 
 class TestListActiveSessions:
     def test_empty_when_no_runtime_dir(self, tmp_path, monkeypatch):

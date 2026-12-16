@@ -317,9 +317,20 @@ def test_entry_missing_path_rejected():
     assert _entry_to_discovered(_valid_entry(path=None)) is None
 
 
-@pytest.mark.parametrize("path", ["C:\\bad\nname.exe", "C:\\bad\x00name.exe", "C:\\bad.exe\x85"])
-def test_entry_rejects_path_with_controls(path):
-    assert _entry_to_discovered(_valid_entry(path=path)) is None
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("path", "C:\\bad\nname.exe"),
+        ("path", "C:\\bad\x00name.exe"),
+        ("path", "C:\\bad.exe\x85"),
+        ("path", "C:\\bad,name.exe"),
+        ("path", 'C:\\bad"name.exe'),
+        ("name", "Bad\nName"),
+        ("name", "Bad,Name"),
+    ],
+)
+def test_entry_rejects_unsafe_application_fields(field, value):
+    assert _entry_to_discovered(_valid_entry(**{field: value})) is None
 
 
 def test_entry_invalid_source_normalized_to_win32():

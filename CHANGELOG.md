@@ -11,6 +11,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ### Security
 
+- Reject unsafe names and executable values in guest discovery and saved app profiles without changing window or session naming.
 - Verify manual RDP command construction with an identified client and exercise package archive tag substitution in release tests.
 - Keep RemoteApp session keys separate from window classes so apps with the same class do not reuse each other’s sessions.
 - Keep prerelease package versions distinct and use the original validated tag for AUR source archive names.

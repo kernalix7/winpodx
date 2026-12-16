@@ -109,18 +109,6 @@ class TrackedProcess:
     def is_alive(self) -> bool:
         return is_freerdp_pid(self.pid)
 
-    @property
-    def wm_class(self) -> str | None:
-        """The launched RemoteApp's window class, independent of the PID file's key."""
-        try:
-            argv = Path(f"/proc/{self.pid}/cmdline").read_bytes().split(b"\0")
-        except OSError:
-            return None
-        for arg in argv[1:]:
-            if arg.startswith(b"/wm-class:"):
-                return arg[len(b"/wm-class:") :].decode("ascii", errors="replace")
-        return None
-
 
 def list_active_sessions() -> list[TrackedProcess]:
     """List all tracked active RDP sessions."""

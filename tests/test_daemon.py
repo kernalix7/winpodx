@@ -335,8 +335,6 @@ def _reaper_env(monkeypatch, scans):
 
     from winpodx.core.process import TrackedProcess
 
-    monkeypatch.setattr(TrackedProcess, "wm_class", "office-excel")
-
     monkeypatch.setattr(daemon, "_WINDOW_REAP_POLL_SECS", 0.001)
     monkeypatch.setattr(daemon, "_WINDOW_REAP_DEBOUNCE_SECS", 0.0)
     monkeypatch.setattr(daemon.shutil, "which", lambda _n: "/usr/bin/wmctrl")
@@ -361,7 +359,7 @@ def _reaper_env(monkeypatch, scans):
 
 def test_session_window_reaper_reaps_after_window_closes(monkeypatch):
     # Window present on the first scan (arms), gone after -> reaped via kill_session.
-    stop, killed = _reaper_env(monkeypatch, [{"office-excel"}, set(), set()])
+    stop, killed = _reaper_env(monkeypatch, [{"excel"}, set(), set()])
     daemon.run_session_window_reaper(Config(), stop)
     assert killed == ["excel"]
 
