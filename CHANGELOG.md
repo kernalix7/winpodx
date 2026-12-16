@@ -11,6 +11,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ### Security
 
+- Use the same window class for launchers, session tracking, and X11 helpers; keep fallback classes distinct for different executable names.
 - Ignore cached guest SVGs when showing discovered apps and replace SVG-only caches on refresh.
 - Disable legacy RDP security on FreeRDP 2 as well as FreeRDP 3 for manual connections.
 - Document the single-user trust model, read-write home sharing and PNG-only guest icons.

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import logging
 import os
 import re
@@ -49,8 +50,8 @@ def _is_valid_aumid(value: str) -> bool:
 
 
 def _is_safe_wm_class(value: str) -> bool:
-    """Return True if ``value`` is a safe /wm-class / name: token."""
-    return _WM_CLASS_RE.fullmatch(value) is not None
+    """Return True for a safe RemoteApp token; desktop is reserved for full RDP."""
+    return value != "desktop" and _WM_CLASS_RE.fullmatch(value) is not None
 
 
 def _uwp_fallback_wm_class(aumid: str) -> str:
@@ -109,7 +110,8 @@ def resolve_wm_class(
     if _is_safe_wm_class(stem):
         return stem
     slug = re.sub(r"[^a-z0-9._-]+", "-", stem).strip("._-")
-    return f"winpodx-{slug or 'app'}"[:64]
+    digest = hashlib.sha256(stem.encode("utf-8", "surrogatepass")).hexdigest()[:12]
+    return f"winpodx-{(slug or 'app')[:43]}-{digest}"
 
 
 @dataclass
@@ -1902,23 +1904,10 @@ def launch_app(
             # App flags first so a per-launch extra_args still wins on dup ties.
             extra_args = f"{_ef} {extra_args}".strip() if extra_args else _ef
 
-    if launch_uri:
-        hint = (wm_class_hint or "").strip().lower()
-        if hint and _is_safe_wm_class(hint):
-            app_name = hint
-        else:
-            # Derive a per-app slug so two UWP apps with invalid hints
-            # don't collide on the same pid_file. If the AUMID itself
-            # is malformed, build_rdp_command will reject it shortly;
-            # for pid-file purposes just fall back to the bare bucket.
-            aumid = launch_uri.strip()
-            app_name = _uwp_fallback_wm_class(aumid) if _is_valid_aumid(aumid) else "winpodx-uwp"
-    elif app_executable:
-        from pathlib import PureWindowsPath
-
-        app_name = PureWindowsPath(app_executable).stem.lower()
-    else:
-        app_name = "desktop"
+    is_remoteapp = bool(launch_uri or app_executable)
+    app_name = (
+        resolve_wm_class(app_executable, wm_class_hint, launch_uri) if is_remoteapp else "desktop"
+    )
 
     existing = _find_existing_session(app_name)
     if existing is not None:
@@ -1953,7 +1942,6 @@ def launch_app(
         )
         # fall through to the cold RAIL spawn below.
 
-    is_remoteapp = bool(launch_uri or app_executable)
     found = _select_launch_client(cfg, is_remoteapp, multimon_override)
     cmd, password = build_rdp_command(
         cfg,
@@ -2083,7 +2071,7 @@ def launch_app(
     # Survived the settle window -- now own the lifecycle. Reaper cleans up the
     # PID file on exit; the UWP re-list pushes RAIL frames (owned by
     # ApplicationFrameHost, marked SKIP_TASKBAR/SKIP_PAGER) back onto the Linux
-    # taskbar. app_name == the /wm-class token for UWP.
+    # taskbar. Session names match the /wm-class tokens for all RemoteApps.
     threading.Thread(target=_reaper_thread, args=(session,), daemon=True).start()
     # #680: reap the session when its RAIL windows close even if xfreerdp stays
     # connected (Office keeps its process resident, so the process-reaper never

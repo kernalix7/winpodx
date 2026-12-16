@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import socket
 from subprocess import CompletedProcess
+from types import SimpleNamespace
 
 import pytest
 
@@ -1192,13 +1193,20 @@ class TestResolveWmClass:
         # A hint with disallowed chars must not produce an unsafe token.
         assert resolve_wm_class("C:\\x\\app.exe", "bad name!@#") == "app"
 
-    @pytest.mark.parametrize("stem", ["my,app", "my\napp", "a" * 65, "테스트"])
+    @pytest.mark.parametrize("stem", ["my,app", "my\napp", "a" * 65, "테스트", "desktop"])
     def test_exe_unsafe_stem_uses_safe_slug(self, stem):
         from winpodx.core.rdp import _is_safe_wm_class, resolve_wm_class
 
         token = resolve_wm_class(f"C:\\x\\{stem}.exe", "bad hint!")
         assert token.startswith("winpodx-")
         assert _is_safe_wm_class(token)
+
+    def test_unicode_executable_fallback_classes_are_stable_and_distinct(self):
+        from winpodx.core.rdp import resolve_wm_class
+
+        first = resolve_wm_class("계산기.exe")
+        assert first == resolve_wm_class("C:\\Windows\\계산기.exe")
+        assert first != resolve_wm_class("메모장.exe")
 
     def test_uwp_uses_aumid_slug_not_exe_stem(self):
         # Regression: a UWP AUMID's exe-stem is useless ("microsoft" from
@@ -1397,6 +1405,30 @@ def test_launch_app_healthy_spawn_starts_reaper_no_retry(monkeypatch, tmp_path):
     assert len(spawned) == 1
     assert "/span" in spawned[0]
     assert session.process is not None
+
+
+def test_launch_uses_resolved_class_for_session_and_x11_helpers(monkeypatch, tmp_path):
+    rdp, _ = _patch_launch_to_spawn(monkeypatch, tmp_path, ["xfreerdp"])
+    monkeypatch.setattr(rdp, "_early_exit_stderr", lambda _session: None)
+    threads = []
+    helpers = []
+
+    def thread(**kwargs):
+        threads.append(kwargs)
+        return SimpleNamespace(start=lambda: None)
+
+    monkeypatch.setattr(rdp.threading, "Thread", thread)
+    monkeypatch.setattr(rdp.subprocess, "Popen", lambda argv, **kw: helpers.append(argv))
+    cfg = Config()
+    cfg.pod.backend = "manual"
+    session = rdp.launch_app(cfg, app_executable="계산기.exe")
+    wm_class = rdp.resolve_wm_class("계산기.exe")
+    assert session.pid_file.name == f"{wm_class}.cproc"
+    assert any(
+        thread["target"] is rdp._window_reaper and thread["args"][:2] == (session, wm_class)
+        for thread in threads
+    )
+    assert helpers[0][2:4] == ["winpodx.desktop.window_setup", wm_class]
 
 
 def test_launch_app_existing_session_with_file_spawns_fresh_window(monkeypatch, tmp_path):
