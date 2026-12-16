@@ -56,21 +56,22 @@ def detect_host_specs() -> HostSpecs:
     object — better to recommend conservatively than crash the wizard.
     """
     cpu = os.cpu_count() or 1
-    ram_gb = _read_proc_meminfo_total_gb()
+    ram_gb = max(1, int(detect_host_ram_gib()))
     return HostSpecs(cpu_threads=cpu, ram_gb=ram_gb)
 
 
-def _read_proc_meminfo_total_gb() -> int:
+def detect_host_ram_gib() -> float:
+    """Return Linux's usable physical RAM (MemTotal) in GiB without rounding."""
     meminfo = Path("/proc/meminfo")
     try:
         for line in meminfo.read_text().splitlines():
             if line.startswith("MemTotal:"):
                 # `MemTotal:        8167456 kB`
                 kb = int(line.split()[1])
-                return max(1, kb // 1024 // 1024)
+                return kb / 1024**2
     except (OSError, ValueError, IndexError) as e:
         log.debug("could not read /proc/meminfo: %s", e)
-    return 4  # safe default
+    return 4.0  # safe default
 
 
 def recommend_tier(specs: HostSpecs) -> TierPreset:

@@ -183,13 +183,29 @@ def test_korean_welcome_parenthetical_starts_on_its_own_logical_line() -> None:
     assert _format_fields(value) == _format_fields(key)
 
 
+@pytest.mark.parametrize("lang", [lang for lang in i18n.SUPPORTED if lang != "en"])
+def test_ram_preflight_translations_preserve_measurement_precision(lang: str) -> None:
+    catalog = i18n._load_catalog(lang)
+    label = "at least 8 GB installed"
+    assert catalog[label].strip() and catalog[label] != label
+    for key in (
+        "At least 8 GB of installed host RAM is required (found {ram_gib:.1f} GiB usable).",
+        "The selected VM needs {minimum_gib} GiB of usable RAM including "
+        "2 GiB for the host (found {ram_gib:.1f} GiB usable).",
+    ):
+        value = catalog[key]
+        assert value != key
+        assert _format_fields(value) == _format_fields(key)
+        assert "7.6" in value.format(ram_gib=7.625, minimum_gib=8)
+
+
 @pytest.mark.parametrize(
     "key",
     [
         "CPU virtualization",
         "VT-x / AMD-V enabled",
         "Host RAM",
-        "at least 8 GiB",
+        "at least 8 GB installed",
         "Windows storage space",
         "disk and ISO space",
         "readable when selected",

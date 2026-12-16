@@ -33,6 +33,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ### Fixed
 
+- Setup accepts 8 GB hosts even when Linux reports less usable RAM due to hardware and kernel reservations, while still checking that the selected VM leaves RAM for the host (#952). Thanks @snappyhaswell.
 - Disable dockur's unused container-side Samba server so its reserved port 445 does not block forwarding to the Windows guest SMB share used by reverse-open. Host folder sharing via RDP is unchanged (#905). Thanks @whodathought.
 - Update the Nix flake's locked nixpkgs to PySide6 6.12 (6.11.0 can segfault when connecting Python GUI slots). Use explicit sandbox fonts and resolve shell fixture interpreters from PATH so package checks do not depend on `/bin/bash` or `/usr/bin/env` (#891). Thanks @dasj19.
 - Show maintenance task dialogs before scheduling the worker, preventing instant failures from closing the dialog before its modal event loop starts. Thanks @dasj19 for the Nix build report (#891).

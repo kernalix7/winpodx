@@ -48,7 +48,7 @@ class PreflightReport:
 class PreflightFacts:
     host: HostState
     cpu_virtualization: bool
-    ram_gb: int
+    ram_gib: float
     disk_free_gb: float
     disk_required_gb: float
     iso_required_gb: float
@@ -80,11 +80,25 @@ def assess_preflight(facts: PreflightFacts) -> PreflightReport:
                 else "Grant this user read/write access to /dev/kvm (kvm group or udev rules)."
             )
             add("dev_kvm_readable", detail, facts.host.kvm_group_fixable)
-        minimum_ram = max(8, facts.vm_ram_gb + 2)
-        if facts.ram_gb < minimum_ram:
+        # Linux reports usable RAM after kernel and hardware reservations:
+        # https://docs.kernel.org/filesystems/proc.html#meminfo
+        # Allow up to 1 GiB of reservations on an 8 GB host (#952), but don't
+        # count reserved RAM toward the VM allocation or the host's 2 GiB.
+        if facts.ram_gib < 7:
             add(
                 "ram",
-                f"At least {minimum_ram} GiB host RAM is required (found {facts.ram_gb} GiB).",
+                tr(
+                    "At least 8 GB of installed host RAM is required "
+                    "(found {ram_gib:.1f} GiB usable)."
+                ).format(ram_gib=facts.ram_gib),
+            )
+        elif facts.ram_gib < facts.vm_ram_gb + 2:
+            add(
+                "ram",
+                tr(
+                    "The selected VM needs {minimum_gib} GiB of usable RAM including "
+                    "2 GiB for the host (found {ram_gib:.1f} GiB usable)."
+                ).format(minimum_gib=facts.vm_ram_gb + 2, ram_gib=facts.ram_gib),
             )
         needed = facts.disk_required_gb + facts.iso_required_gb
         if facts.disk_free_gb < needed:
@@ -139,7 +153,7 @@ def inspect_preflight(
         resolve_named_volume,
     )
     from winpodx.utils.deps import check_all, check_backend_daemon, check_compose_provider
-    from winpodx.utils.specs import detect_host_specs
+    from winpodx.utils.specs import detect_host_ram_gib
 
     checks = deps if deps is not None else check_all()
     backend = cfg.pod.backend
@@ -198,7 +212,7 @@ def inspect_preflight(
     facts = PreflightFacts(
         detect_host_state(),
         _cpu_virtualization_available(),
-        detect_host_specs().ram_gb,
+        detect_host_ram_gib(),
         free_gb,
         disk_gb,
         iso_gb + download_gb,
