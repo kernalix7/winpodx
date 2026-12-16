@@ -96,12 +96,10 @@ jobs:
       - name: Resolve tag
         id: tag
         shell: bash
+        env:
+          TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
         run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            echo "tag=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
-          else
-            echo "tag=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
-          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
       - uses: actions/download-artifact@v4
         with:
@@ -131,8 +129,9 @@ jobs:
         id: wait
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.tag.outputs.tag }}
         run: |
-          tag="${{ steps.tag.outputs.tag }}"
+          tag="$TAG"
           for _ in $(seq 1 48); do
             if gh release view "$tag" --repo "${{ github.repository }}" >/dev/null 2>&1; then
               echo "Release $tag exists — attaching .debs."
@@ -149,6 +148,7 @@ jobs:
         if: steps.wait.outputs.exists == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.tag.outputs.tag }}
         run: |
-          gh release upload "${{ steps.tag.outputs.tag }}" all-debs/*.deb --clobber \
+          gh release upload "$TAG" all-debs/*.deb --clobber \
             --repo "${{ github.repository }}"

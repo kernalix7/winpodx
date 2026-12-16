@@ -59,12 +59,10 @@ jobs:
       - name: Resolve tag
         id: tag
         shell: bash
+        env:
+          TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
         run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            tag="${{ github.ref_name }}"
-          else
-            tag="${{ inputs.tag }}"
-          fi
+          tag="$TAG"
           # Strip the RTM gate suffix when computing the package version —
           # RPM's Version: field forbids '-' (it's the Version/Release
           # delimiter), so 'v0.3.0-RTM1' would land as the illegal
@@ -107,9 +105,11 @@ jobs:
 
       - name: Prepare rpmbuild tree
         shell: bash
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
         run: |
           set -e
-          version="${{ steps.tag.outputs.version }}"
+          version="$VERSION"
           mkdir -p ~/rpmbuild/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
           # git archive produces a clean tarball matching what OBS's tar_scm
           # builds from, including the @PARENT_TAG@-shaped prefix the spec's
@@ -132,10 +132,12 @@ jobs:
 
       - name: Collect RPMs
         shell: bash
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
         run: |
           set -e
           mkdir -p dist
-          version="${{ steps.tag.outputs.version }}"
+          version="$VERSION"
           # BuildArch is noarch in the spec, so everything lands in noarch/.
           for f in ~/rpmbuild/RPMS/noarch/winpodx-*.rpm; do
             [ -e "$f" ] || continue
@@ -163,12 +165,10 @@ jobs:
       - name: Resolve tag
         id: tag
         shell: bash
+        env:
+          TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
         run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            echo "tag=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
-          else
-            echo "tag=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
-          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
       - uses: actions/download-artifact@v4
         with:
@@ -198,8 +198,9 @@ jobs:
         id: wait
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.tag.outputs.tag }}
         run: |
-          tag="${{ steps.tag.outputs.tag }}"
+          tag="$TAG"
           for _ in $(seq 1 48); do
             if gh release view "$tag" --repo "${{ github.repository }}" >/dev/null 2>&1; then
               echo "Release $tag exists — attaching RPMs."
@@ -216,6 +217,7 @@ jobs:
         if: steps.wait.outputs.exists == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.tag.outputs.tag }}
         run: |
-          gh release upload "${{ steps.tag.outputs.tag }}" all-rpms/*.rpm --clobber \
+          gh release upload "$TAG" all-rpms/*.rpm --clobber \
             --repo "${{ github.repository }}"

@@ -38,12 +38,10 @@ jobs:
       - name: Resolve tag
         if: steps.check.outputs.skip == 'false'
         id: tag
+        env:
+          TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
         run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            tag="${{ github.ref_name }}"
-          else
-            tag="${{ inputs.tag }}"
-          fi
+          tag="$TAG"
           # AUR pkgver disallows '-' (reserved for the pkgrel delimiter),
           # so strip the RTM gate suffix before stamping PKGBUILD. Tag
           # name itself is preserved for the source URL.
@@ -55,10 +53,13 @@ jobs:
       - name: Render PKGBUILD (stamp version + sha256)
         if: steps.check.outputs.skip == 'false'
         id: render
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          VERSION: ${{ steps.tag.outputs.version }}
         run: |
           set -e
-          version="${{ steps.tag.outputs.version }}"
-          tag="${{ steps.tag.outputs.tag }}"
+          version="$VERSION"
+          tag="$TAG"
           url="https://github.com/${{ github.repository }}/archive/${tag}.tar.gz"
 
           # GitHub generates the archive tarball on first request; give it
@@ -100,7 +101,7 @@ jobs:
       # shape, so the pin is safe.
       - name: Publish to AUR
         if: steps.check.outputs.skip == 'false'
-        uses: KSXGitHub/github-actions-deploy-aur@v4.1.3
+        uses: KSXGitHub/github-actions-deploy-aur@da03e160361ce01bf087e790b6ffd196d7dccff7 # v4.1.3
         with:
           pkgname: winpodx
           pkgbuild: packaging/aur/PKGBUILD

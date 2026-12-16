@@ -63,12 +63,10 @@ jobs:
 
       - name: Resolve tag
         id: tag
+        env:
+          TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
         run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            tag="${{ github.ref_name }}"
-          else
-            tag="${{ inputs.tag }}"
-          fi
+          tag="$TAG"
           # OBS feeds the version into both deb and rpm specs; rpm forbids
           # '-' in Version: (Version/Release delimiter). Strip the RTM
           # gate suffix so `0.3.0-RTM1` lands as `0.3.0`.
@@ -88,8 +86,10 @@ jobs:
         # shipping repo (Tumbleweed) for a winpodx-<version>-*.rpm filename in
         # the public download index; if found, OBS has the build cached.
         id: probe
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
         run: |
-          version="${{ steps.tag.outputs.version }}"
+          version="$VERSION"
           if [ "${{ inputs.force }}" = "true" ]; then
             echo "force=true requested — bypassing Tumbleweed RPM probe and triggering runservice."
             echo "skip_runservice=false" >> "$GITHUB_OUTPUT"
@@ -109,6 +109,7 @@ jobs:
         if: steps.probe.outputs.skip_runservice == 'false'
         env:
           OBS_TOKEN: ${{ secrets.OBS_TOKEN }}
+          VERSION: ${{ steps.tag.outputs.version }}
         run: |
           if [ -z "$OBS_TOKEN" ]; then
             echo "OBS_TOKEN secret is not set" >&2
@@ -117,7 +118,7 @@ jobs:
           curl -sS -f -X POST \
             -H "Authorization: Token $OBS_TOKEN" \
             "$OBS_API/trigger/runservice?project=$OBS_PROJECT&package=$OBS_PACKAGE"
-          echo "OBS rebuild triggered for v${{ steps.tag.outputs.version }}. RPMs will be attached by the hourly 'attach' job once OBS finishes (~30-60 min)."
+          echo "OBS rebuild triggered for v$VERSION. RPMs will be attached by the hourly 'attach' job once OBS finishes (~30-60 min)."
 
   # Download OBS-built RPMs once they're published and attach them to the
   # existing GitHub Release. Runs hourly (sweeps the latest release) and on
@@ -135,9 +136,10 @@ jobs:
         id: tag
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            tag="${{ inputs.tag }}"
+            tag="$TAG"
           else
             # schedule: sweep the most recent published release.
             tag=$(gh release list --repo "${{ github.repository }}" --limit 1 \
@@ -159,8 +161,9 @@ jobs:
         if: steps.tag.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.tag.outputs.tag }}
         run: |
-          tag="${{ steps.tag.outputs.tag }}"
+          tag="$TAG"
           # release.yml owns creation — only attach to a release that exists.
           if ! gh release view "$tag" --repo "${{ github.repository }}" >/dev/null 2>&1; then
             echo "Release $tag does not exist yet (release.yml owns creation) — nothing to attach."
@@ -182,9 +185,11 @@ jobs:
       - name: Discover repos and download RPMs
         id: download
         if: steps.gate.outputs.skip == 'false'
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
         run: |
           mkdir -p dist-rpms
-          version="${{ steps.tag.outputs.version }}"
+          version="$VERSION"
 
           # Parse enabled repos from project _meta (public, no auth)
           meta=$(curl -sS -f "$OBS_PUBLIC_API/source/$OBS_PROJECT/_meta")
@@ -252,10 +257,11 @@ jobs:
         if: steps.download.outputs.have_rpms == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.tag.outputs.tag }}
         run: |
-          gh release upload "${{ steps.tag.outputs.tag }}" dist-rpms/*.rpm --clobber \
+          gh release upload "$TAG" dist-rpms/*.rpm --clobber \
             --repo "${{ github.repository }}"
-          echo "Attached OBS RPMs to ${{ steps.tag.outputs.tag }}."
+          echo "Attached OBS RPMs to $TAG."
 
       - uses: actions/upload-artifact@v4
         if: steps.download.outputs.have_rpms == 'true'
