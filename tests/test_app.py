@@ -1239,6 +1239,36 @@ def test_cli_kill_accepts_app_slug_and_raw_tracking_id(
     find_app.assert_not_called()
 
 
+def test_cli_kill_resolves_slug_too_long_to_be_a_tracking_filename(monkeypatch, tmp_path, capsys):
+    import signal
+    from unittest.mock import Mock
+
+    from winpodx.cli import app as cli
+    from winpodx.core import app as core_app
+    from winpodx.core import process
+
+    slug = "a" * 255
+    app = core_app.AppInfo(slug, "Word", r"C:\Office\WINWORD.EXE")
+    find_app = Mock(return_value=app)
+    kill_group = Mock()
+    marker = tmp_path / "winword.cproc"
+    marker.write_text("4242")
+    monkeypatch.setattr(core_app, "find_app", find_app)
+    monkeypatch.setattr(process, "runtime_dir", lambda: tmp_path)
+    monkeypatch.setattr(process, "_pid_alive", Mock(side_effect=[True, False]))
+    monkeypatch.setattr(process, "is_freerdp_pid", lambda _pid: True)
+    monkeypatch.setattr(process.os, "getpgid", lambda pid: pid)
+    monkeypatch.setattr(process.os, "killpg", kill_group)
+    monkeypatch.setattr(process.time, "sleep", Mock())
+
+    cli._kill_session(slug)
+
+    find_app.assert_called_once_with(slug)
+    kill_group.assert_called_once_with(4242, signal.SIGTERM)
+    assert not marker.exists()
+    assert f"Killed session: {slug}" in capsys.readouterr().out
+
+
 def test_cli_register_entries_installs_prunes_and_warns(monkeypatch, tmp_path, capsys):
     from types import SimpleNamespace
 

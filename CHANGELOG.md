@@ -64,6 +64,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 - Warn rather than block setup or pod startup when the selected VM leaves less than 2 GiB of usable RAM for Linux; hosts with less than 7 GiB usable are still blocked (#952). Thanks @snappyhaswell.
 - Apply only the host RAM checks when starting or restarting pods from the CLI or tray, without requiring spare disk space reserved for setup.
 - Fix `winpodx app kill` to accept app slugs as well as session IDs and return an error when no active session matches.
+- Resolve long app slugs in `winpodx app kill` even when they are too long to be session filenames.
 - Avoid reusing the document icon parser's array name for scalar icon records during uninstall.
 - Disable dockur's unused container-side Samba server so its reserved port 445 does not block forwarding to the Windows guest SMB share used by reverse-open. Host folder sharing via RDP is unchanged (#905). Thanks @whodathought.
 - Update the Nix flake's locked nixpkgs to PySide6 6.12 (6.11.0 can segfault when connecting Python GUI slots). Use explicit sandbox fonts and resolve shell fixture interpreters from PATH so package checks do not depend on `/bin/bash` or `/usr/bin/env` (#891). Thanks @dasj19.
