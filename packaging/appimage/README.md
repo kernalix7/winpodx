@@ -155,7 +155,9 @@ source. The full distribution and native source archives accompany the binary.
 This scope does not certify every wheel-vendored native byte.
 
 The release merge checks the final PySide6/Qt and Shiboken native payload
-against the exact paths and SHA-256 digests in `qt-native-inventory.txt`.
+against the exact paths and SHA-256 digests in `qt-native-inventory.txt`,
+including native files installed outside the Qt package dirs via wheel `RECORD`.
+The same inventory locks the versions and archive SHA-256 of the full wheel family.
 It rejects known GPL-only leftovers, unreviewed or changed binaries, and an
 incomplete inventory. `PROVENANCE.json` records each survivor's AppDir path,
 hash, owner, wheel package, version, license, notice and source. When bumping
@@ -166,7 +168,7 @@ their notices before updating the inventory.
 
 ```bash
 ./packaging/appimage/build.sh
-# -> packaging/appimage/local-only-winpodx-<version>-x86_64.AppImage
+# -> packaging/appimage/local-only-WinPodX-x86_64.AppImage
 ```
 
 Prerequisites: Python 3.11+, `pip install python-appimage build`,

@@ -1,4 +1,11 @@
-# PySide6 6.12.0 Linux x86_64 reviewed native payload after slim-pyside6.sh.
+# Reviewed Linux x86_64 Qt wheel archives: wheel  normalized package  version  SHA256
+wheel pyside6 6.12.0 d13ed4d0053cc20f3e4e0fdbf12790a9b7f958d7e22c0843411ecfa8c799e2a9
+wheel pyside6_addons 6.12.0 4ab38c0017f0453671a9313d3a53ca1c0e378924f54b07e596bcea94a9642391
+wheel pyside6_essentials 6.12.0 16f4b5e41daf49235ae048458243da9efe5f3d8040f9cc5aa454ce69893d3bd9
+wheel pyside6_pdf 6.12.0.140 0c94370b6b9d65fbfe54f9d6d25df0677db0cdcfd0a842a63958a3603a42007c
+wheel pyside6_webengine 6.12.0.140 c041c9921d7c91c9e51a2c027f434d05c3c59baa2c8f17b71dc8194e77791f06
+wheel shiboken6 6.12.0 3bde565bb0890044b5c7f63808adddede5abc241e9395a2bfed61919884d6240
+
 # SHA256  owning wheel (normalized)  exact site-packages-relative path
 d045cd5e031319d72168d77fab4239ddf9a2c24d7eed14ea8034311c61eac579 pyside6_essentials PySide6/Qt/lib/libQt6Concurrent.so.6
 26341368e3f2017ab9e33a3faa8806ae87fd59f2f8491f4c5aa7e8c1053b8a05 pyside6_essentials PySide6/Qt/lib/libQt6Core.so.6
