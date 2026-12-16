@@ -617,7 +617,9 @@ class TestBuildRdpCommand:
             "winpodx.core.rdp.find_freerdp",
             lambda *a, **k: ("/usr/bin/xfreerdp3", "xfreerdp"),
         )
-        monkeypatch.setattr("winpodx.core.rdp._probe_freerdp_version", lambda *_a, **_kw: (major, 0, 0))
+        monkeypatch.setattr(
+            "winpodx.core.rdp._probe_freerdp_version", lambda *_a, **_kw: (major, 0, 0)
+        )
 
         cmd, _ = build_rdp_command(cfg, app_executable="notepad.exe")
 
@@ -637,7 +639,9 @@ class TestBuildRdpCommand:
             "winpodx.core.rdp.find_freerdp",
             lambda *a, **k: ("/usr/bin/xfreerdp3", "xfreerdp"),
         )
-        monkeypatch.setattr("winpodx.core.rdp._probe_freerdp_version", lambda *_a, **_kw: (major, 0, 0))
+        monkeypatch.setattr(
+            "winpodx.core.rdp._probe_freerdp_version", lambda *_a, **_kw: (major, 0, 0)
+        )
 
         cmd, _ = build_rdp_command(cfg, launch_uri="Microsoft.WindowsCalculator_8wekyb3d8bbwe!App")
 
