@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import logging
+import subprocess
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -159,6 +160,37 @@ def test_password_filter_passes_through_clean_records():
     )
     assert pw_filter.filter(record) is True
     assert record.getMessage() == "plain message arg"
+
+
+def test_password_filter_redacts_traceback_argv(monkeypatch, tmp_path):
+    from winpodx.utils.logging import setup_logging
+
+    monkeypatch.setattr("winpodx.utils.paths.config_dir", lambda: tmp_path)
+    logger = logging.getLogger("winpodx")
+    monkeypatch.setattr(logger, "handlers", [])
+    monkeypatch.setattr(logger, "level", logger.level)
+    setup_logging()
+    path = tmp_path / "winpodx.log"
+    handler = next(h for h in logger.handlers if isinstance(h, logging.FileHandler))
+    try:
+        # Exercise the same handler before and after rollover.
+        for _ in range(2):
+            secret = """secret 'with' "quotes" and spaces"""
+            try:
+                raise subprocess.TimeoutExpired(["xfreerdp", f"/p:{secret}", "/v:localhost"], 1)
+            except subprocess.TimeoutExpired:
+                logger.exception("FreeRDP command failed")
+            output = path.read_text()
+            assert " and spaces" not in output
+            assert "TimeoutExpired" in output
+            assert "/p:***" in output
+            assert "/v:localhost" in output
+            assert path.stat().st_mode & 0o777 == 0o600
+            handler.doRollover()
+            assert (tmp_path / "winpodx.log.1").stat().st_mode & 0o777 == 0o600
+    finally:
+        for log_handler in logger.handlers:
+            log_handler.close()
 
 
 # H6

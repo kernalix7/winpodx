@@ -355,10 +355,11 @@ def run_in_windows(
                 pass
     except FileNotFoundError as e:
         raise WindowsExecError(f"FreeRDP binary vanished: {e}") from e
-    except subprocess.TimeoutExpired as e:
+    except subprocess.TimeoutExpired:
+        # TimeoutExpired includes the original argv, including /p:.
         raise WindowsExecError(
             f"FreeRDP timed out after {timeout}s waiting for the script to complete"
-        ) from e
+        ) from None
     finally:
         # Script + progress files are no longer needed; the result (if
         # any) is in the JSON.
