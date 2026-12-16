@@ -81,7 +81,7 @@ def _patch_stages(
     monkeypatch.setattr(
         provisioner,
         "apply_windows_runtime_fixes",
-        lambda cfg: (
+        lambda cfg, *, respawn_agent: (
             (calls.__setitem__("apply", calls["apply"] + 1))
             or (apply_results if apply_results is not None else {"max_sessions": "ok"})
         ),
@@ -193,6 +193,21 @@ def test_apply_fixes_always_runs_and_results_pass_through(monkeypatch):
     results = finish_provisioning(_cfg())
     assert calls["apply"] == 1
     assert results["apply_fixes"] == custom
+
+
+def test_apply_fixes_can_skip_mid_provisioning_agent_respawn(monkeypatch):
+    _patch_stages(monkeypatch)
+    calls = []
+
+    def apply(cfg, *, respawn_agent):
+        calls.append(respawn_agent)
+        return {"vbs_launchers": "ok", "guest_share": "ok"}
+
+    monkeypatch.setattr(provisioner, "apply_windows_runtime_fixes", apply)
+    results = finish_provisioning(_cfg(), respawn_agent=False)
+
+    assert calls == [False]
+    assert results["apply_fixes"]["guest_share"] == "ok"
 
 
 # --- stage 4: discovery --------------------------------------------------
@@ -732,7 +747,7 @@ def test_require_agent_exports_env_around_apply_and_discovery(monkeypatch):
 
     seen: dict[str, bool | str | None] = {}
 
-    def record_env_apply(cfg):
+    def record_env_apply(cfg, *, respawn_agent):
         seen["apply"] = agent_required()
         seen["env_apply"] = os.environ.get("WINPODX_REQUIRE_AGENT")
         with ThreadPoolExecutor(max_workers=1) as pool:
@@ -778,7 +793,7 @@ def test_require_agent_false_leaves_env_untouched(monkeypatch):
     monkeypatch.setattr(
         provisioner,
         "apply_windows_runtime_fixes",
-        lambda cfg: (
+        lambda cfg, *, respawn_agent: (
             seen.__setitem__("env", os.environ.get("WINPODX_REQUIRE_AGENT"))
             or {"max_sessions": "ok"}
         ),
@@ -809,7 +824,7 @@ def test_require_agent_discovery_unavailable_raises_provision_unavailable(monkey
         provisioner, "pod_status", lambda cfg: SimpleNamespace(state=PodState.RUNNING)
     )
     monkeypatch.setattr(
-        provisioner, "apply_windows_runtime_fixes", lambda cfg: {"max_sessions": "ok"}
+        provisioner, "apply_windows_runtime_fixes", lambda cfg, **kwargs: {"max_sessions": "ok"}
     )
     monkeypatch.setattr(provisioner, "_run_reverse_open", lambda cfg: None)
 

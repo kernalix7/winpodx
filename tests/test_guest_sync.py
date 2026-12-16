@@ -109,6 +109,18 @@ def test_maybe_autosync_runs_when_stamp_older(monkeypatch: pytest.MonkeyPatch) -
     sync.assert_called_once()
 
 
+def test_maybe_autosync_runs_for_existing_v0121_guest(monkeypatch: pytest.MonkeyPatch) -> None:
+    _agent_up(monkeypatch)
+    stamp = GuestVersion(winpodx="0.12.1", oem_bundle="32")
+    monkeypatch.setattr("winpodx.core.guest_sync.read_guest_version", lambda cfg: stamp)
+    sync = MagicMock(return_value={"agent_back": "ok", "stamp": "ok"})
+    monkeypatch.setattr("winpodx.core.guest_sync.sync_guest", sync)
+
+    cfg = _cfg()
+    assert maybe_autosync(cfg)
+    sync.assert_called_once_with(cfg)
+
+
 def test_maybe_autosync_propagates_restart_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     from winpodx.core import guest_sync
 

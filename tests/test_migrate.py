@@ -596,12 +596,34 @@ class TestApplyRuntimeFixesAgentGate:
                 "reverse_open": "skipped",
             }
 
-            _apply_runtime_fixes_to_existing_guest(non_interactive=True)
+            assert _apply_runtime_fixes_to_existing_guest(non_interactive=True) == 0
 
         out = capsys.readouterr().out
         mock_fp.assert_called_once()
+        assert mock_fp.call_args.kwargs["respawn_agent"] is False
         assert "Agent not yet up" not in out
         assert "OK: applied" in out
+
+    def test_reports_partial_runtime_apply_failure(self, tmp_path, monkeypatch, capsys):
+        self._setup_cfg(tmp_path, monkeypatch)
+        from winpodx.cli.migrate import _apply_runtime_fixes_to_existing_guest
+        from winpodx.core.pod import PodState
+
+        with (
+            patch("winpodx.core.pod.pod_status", return_value=MagicMock(state=PodState.RUNNING)),
+            patch(
+                "winpodx.core.provisioner.finish_provisioning",
+                return_value={
+                    "wait_ready": "ok",
+                    "apply_fixes": {"guest_share": "failed: agent health timed out"},
+                    "discovery": "49 apps",
+                },
+            ),
+            patch("winpodx.core.guest_sync.maybe_autosync", return_value=False),
+        ):
+            assert _apply_runtime_fixes_to_existing_guest(non_interactive=True) == 1
+
+        assert "guest_share: failed: agent health timed out" in capsys.readouterr().out
 
     def test_skip_message_points_to_apply_fixes_for_recovery(self, tmp_path, monkeypatch, capsys):
         """Skip message must tell the user how to apply the chain manually
