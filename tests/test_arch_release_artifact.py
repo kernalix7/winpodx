@@ -101,6 +101,7 @@ def test_source_checksum_and_arch_are_stamped_in_the_build_recipe(build_fixture)
     assert result.returncode == 0, result.stderr
     recipe = result.stdout
     assert "pkgver=0.11.0" in recipe
+    assert "_source_tag=v0.11.0" in recipe
     assert "arch=('x86_64')" in recipe
     source_digest = hashlib.sha256(Path(env["FAKE_SOURCE"]).read_bytes()).hexdigest()
     assert f"sha256sums=('{source_digest}')" in recipe

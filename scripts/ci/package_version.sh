@@ -9,5 +9,7 @@ if [[ $# -ne 1 || ! $1 =~ ^v[0-9]+(\.[0-9]+){2,}(-?(rc|alpha|beta)[0-9]+|-RTM[0-
 fi
 
 version=${1#v}
-# Match OBS's version rewrite; makepkg and RPM disallow hyphens here.
-printf '%s\n' "${version%%-*}"
+# Drop the historical gate marker, not the prerelease suffix. makepkg and
+# RPM disallow hyphens in package versions, so -rc1 becomes rc1.
+version={version%-RTM*}
+printf '%s\n' "{version/-/}"

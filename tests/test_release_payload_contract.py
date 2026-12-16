@@ -30,6 +30,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
@@ -258,7 +259,8 @@ def test_copy_from_local_copies_only_the_recipe_subdirs() -> None:
     [
         ("v0.13.0", "0.13.0"),
         ("v0.13.0rc1", "0.13.0rc1"),
-        ("v0.13.0-rc1", "0.13.0"),
+        ("v0.13.0-rc1", "0.13.0rc1"),
+        ("v0.13.0-beta2", "0.13.0beta2"),
         ("v0.3.0-RTM1", "0.3.0"),
         ("v0.2.0.11", "0.2.0.11"),
         ("v0.13.0 invalid", None),
@@ -279,6 +281,11 @@ def test_package_version_accepts_only_release_tags(tag, version):
     else:
         assert result.returncode == 0
         assert result.stdout == version + "\n"
+        service = ET.parse(ROOT / "packaging/obs/_service")
+        obs_pattern = service.findtext(".//param[@name='versionrewrite-pattern']")
+        obs_replacement = service.findtext(".//param[@name='versionrewrite-replacement']")
+        assert obs_pattern is not None and obs_replacement is not None
+        assert re.sub(obs_pattern, obs_replacement, tag) == version
 
 
 # ---- dependency floors -----------------------------------------------------

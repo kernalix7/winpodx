@@ -11,6 +11,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ### Security
 
+- Keep prerelease package versions distinct and use the original validated tag for AUR source archive names.
 - Keep file logging active and warn when an existing rotated backup cannot be secured.
 - Refuse manual RDP connections when the selected FreeRDP client version cannot be identified.
 - Reuse the verified SDL client version floor when selecting manual RDP security flags and exercise PNG-only discovery with valid image fixtures.
