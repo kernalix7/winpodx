@@ -1407,8 +1407,8 @@ def test_launch_app_healthy_spawn_starts_reaper_no_retry(monkeypatch, tmp_path):
     assert session.process is not None
 
 
-def test_launch_uses_resolved_class_for_session_and_x11_helpers(monkeypatch, tmp_path):
-    rdp, _ = _patch_launch_to_spawn(monkeypatch, tmp_path, ["xfreerdp"])
+def test_launch_separates_session_key_and_x11_class(monkeypatch, tmp_path):
+    rdp, spawned = _patch_launch_to_spawn(monkeypatch, tmp_path, ["xfreerdp"])
     monkeypatch.setattr(rdp, "_early_exit_stderr", lambda _session: None)
     threads = []
     helpers = []
@@ -1421,14 +1421,18 @@ def test_launch_uses_resolved_class_for_session_and_x11_helpers(monkeypatch, tmp
     monkeypatch.setattr(rdp.subprocess, "Popen", lambda argv, **kw: helpers.append(argv))
     cfg = Config()
     cfg.pod.backend = "manual"
-    session = rdp.launch_app(cfg, app_executable="계산기.exe")
-    wm_class = rdp.resolve_wm_class("계산기.exe")
-    assert session.pid_file.name == f"{wm_class}.cproc"
-    assert any(
-        thread["target"] is rdp._window_reaper and thread["args"][:2] == (session, wm_class)
-        for thread in threads
+    first = rdp.launch_app(cfg, app_executable="Acme.Tools.exe", wm_class_hint="acmetools")
+    assert first.pid_file.name == "acme.tools.cproc"
+    monkeypatch.setattr(
+        rdp, "_find_existing_session", lambda key: first if key == first.app_name else None
     )
-    assert helpers[0][2:4] == ["winpodx.desktop.window_setup", wm_class]
+    second = rdp.launch_app(cfg, app_executable="AcmeTools.exe", wm_class_hint="acmetools")
+    assert second.pid_file.name == "acmetools.cproc"
+    assert len(spawned) == 2
+    assert [thread["args"][:2] for thread in threads if thread["target"] is rdp._window_reaper] == [
+        (first, "acmetools"), (second, "acmetools")
+    ]
+    assert [cmd[2:4] for cmd in helpers] == [["winpodx.desktop.window_setup", "acmetools"]] * 2
 
 
 def test_launch_app_existing_session_with_file_spawns_fresh_window(monkeypatch, tmp_path):

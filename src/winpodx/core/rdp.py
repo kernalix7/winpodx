@@ -1914,9 +1914,9 @@ def launch_app(
             extra_args = f"{_ef} {extra_args}".strip() if extra_args else _ef
 
     is_remoteapp = bool(launch_uri or app_executable)
-    app_name = (
-        resolve_wm_class(app_executable, wm_class_hint, launch_uri) if is_remoteapp else "desktop"
-    )
+    # Class hints describe window matching, not identity. Multiple executables
+    # can have the same hint and still need independent process locks.
+    app_name = resolve_wm_class(app_executable, launch_uri=launch_uri) if is_remoteapp else "desktop"
 
     existing = _find_existing_session(app_name)
     if existing is not None:
@@ -2080,16 +2080,17 @@ def launch_app(
     # Survived the settle window -- now own the lifecycle. Reaper cleans up the
     # PID file on exit; the UWP re-list pushes RAIL frames (owned by
     # ApplicationFrameHost, marked SKIP_TASKBAR/SKIP_PAGER) back onto the Linux
-    # taskbar. Session names match the /wm-class tokens for all RemoteApps.
+    # taskbar.
     threading.Thread(target=_reaper_thread, args=(session,), daemon=True).start()
     # #680: reap the session when its RAIL windows close even if xfreerdp stays
     # connected (Office keeps its process resident, so the process-reaper never
     # fires). RemoteApp only -- a full desktop session has no RAIL.<wm_class>
     # window and must never be reaped on window-absence.
     if needs_x11_helpers:
+        wm_class = resolve_wm_class(app_executable, wm_class_hint, launch_uri)
         threading.Thread(
             target=_window_reaper,
-            args=(session, session.app_name, child_env),
+            args=(session, wm_class, child_env),
             daemon=True,
         ).start()
     # #472 / #702: post-launch window setup -- clear a UWP window's SKIP_TASKBAR
@@ -2100,7 +2101,7 @@ def launch_app(
     # The helper outlives us and does both jobs. RemoteApp only (a full desktop
     # has no RAIL.<wm_class> window to touch).
     if needs_x11_helpers:
-        setup_args = [sys.executable, "-m", "winpodx.desktop.window_setup", session.app_name]
+        setup_args = [sys.executable, "-m", "winpodx.desktop.window_setup", wm_class]
         if app_icon:
             setup_args += ["--icon", app_icon]
         if launch_uri is not None:

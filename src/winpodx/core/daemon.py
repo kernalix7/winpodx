@@ -342,8 +342,8 @@ _WINDOW_REAP_DEBOUNCE_SECS = 6.0
 
 def _rail_window_classes(wmctrl: str, env: Mapping[str, str] | None = None) -> set[str] | None:
     """Set of res_class tokens for mapped ``RAIL.<class>`` windows; ``None`` on
-    scan error. FreeRDP RAIL windows are res_name ``RAIL`` + res_class == the
-    app_name slug, so ``wmctrl -lx`` column 3 is ``RAIL.<app_name>``. ``env``
+    scan error. FreeRDP RAIL windows expose the class passed with /wm-class,
+    not the WinPodX session key. ``wmctrl -lx`` column 3 is ``RAIL.<class>``. ``env``
     (#911) is the child environment for wmctrl (the resolved X11 snapshot);
     ``None`` inherits the process environment.
     """
@@ -408,8 +408,7 @@ def run_session_window_reaper(
     gone_since: dict[str, tuple[float, int]] = {}
     while not stop_event.is_set():
         try:
-            live_pids = {s.app_name: s.pid for s in list_active_sessions()}
-            live = set(live_pids)
+            live = {s.app_name: s for s in list_active_sessions()}
             # Forget state for sessions that have ended.
             seen.intersection_update(live)
             for name in list(gone_since):
@@ -425,16 +424,17 @@ def run_session_window_reaper(
             if classes is not None:
                 now = time.monotonic()
                 for name in live:
-                    if name in classes:
+                    if live[name].wm_class in classes:
                         seen.add(name)
                         gone_since.pop(name, None)
                     elif name in seen:
-                        armed_at, armed_pid = gone_since.setdefault(name, (now, live_pids[name]))
-                        if armed_pid != live_pids[name]:
+                        pid = live[name].pid
+                        armed_at, armed_pid = gone_since.setdefault(name, (now, pid))
+                        if armed_pid != pid:
                             # A fresh session replaced the one we armed against
                             # (its window just hasn't mapped yet). Re-arm on the
                             # new PID instead of reaping the newcomer.
-                            gone_since[name] = (now, live_pids[name])
+                            gone_since[name] = (now, pid)
                             continue
                         if now - armed_at >= _WINDOW_REAP_DEBOUNCE_SECS:
                             log.info(
