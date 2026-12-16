@@ -241,16 +241,17 @@ def load_app(app_dir: Path, default_source: str = "user") -> AppInfo | None:
     if not executable:
         return None
 
+    source = data.get("source", default_source)
+    if source not in _VALID_APP_SOURCES:
+        source = default_source
+
     icon = ""
-    for ext in ("svg", "png"):
+    extensions = ("png",) if "discovered" in (source, default_source) else ("svg", "png")
+    for ext in extensions:
         candidate = app_dir / f"icon.{ext}"
         if candidate.exists():
             icon = str(candidate)
             break
-
-    source = data.get("source", default_source)
-    if source not in _VALID_APP_SOURCES:
-        source = default_source
 
     return AppInfo(
         name=name,

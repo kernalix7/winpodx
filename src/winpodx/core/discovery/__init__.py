@@ -1398,23 +1398,15 @@ def persist_discovered(
             continue
 
         if app.icon_bytes:
-            icon_ext = _sniff_icon_ext(app.icon_bytes)
-            icon_ok = True
-            if icon_ext == "png" and not _validate_png_bytes(app.icon_bytes):
-                # M1: malformed / oversized / CRC-broken PNG from a
-                # compromised guest must not abort the run. Skip this
-                # app's icon but keep the entry.
-                log.warning(
-                    "Rejecting malformed PNG icon for %s; writing entry without icon.", app.name
-                )
-                icon_ok = False
-            if icon_ext and icon_ok:
-                icon_target = app_dir / f"icon.{icon_ext}"
+            if _validate_png_bytes(app.icon_bytes):
+                icon_target = app_dir / "icon.png"
                 try:
                     icon_target.write_bytes(app.icon_bytes)
                     app.icon_path = str(icon_target.resolve())
                 except OSError as e:
                     log.warning("Could not write icon for %s: %s", app.name, e)
+            else:
+                log.warning("Rejecting non-PNG or malformed icon for %s.", app.name)
 
         written.append(toml_path)
 
@@ -1572,16 +1564,6 @@ def _render_app_toml(app: DiscoveredApp, mime_enabled: bool = True) -> str:
     if app.rdp_override:
         data["rdp"] = dict(app.rdp_override)
     return toml_dumps(data)
-
-
-def _sniff_icon_ext(data: bytes) -> str:
-    """Return ``'png'``, ``'svg'``, or ``''`` based on the icon header."""
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "png"
-    head = data[:256].lstrip().lower()
-    if head.startswith(b"<?xml") or head.startswith(b"<svg"):
-        return "svg"
-    return ""
 
 
 def _png_has_sane_header(data: bytes) -> bool:
