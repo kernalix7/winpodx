@@ -894,6 +894,9 @@ def build_rdp_command(
     # /sec is not in the extra_flags allowlist.
     if cfg.pod.backend in ("podman", "docker"):
         cmd.append("/sec:tls")
+    elif variant == "sdl-wayland":
+        # The Wayland client selector already verified the FreeRDP 3 SDL floor.
+        cmd.append("/sec:rdp:off")
     else:
         version = _probe_freerdp_version(found)
         # The older switch works on both versions if detection fails.

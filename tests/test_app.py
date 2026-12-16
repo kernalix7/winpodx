@@ -6,7 +6,13 @@ only from `discovered_apps_dir` and `user_apps_dir`. The previous suite's
 `bundled_apps_dir` tests were removed alongside that helper.
 """
 
+from base64 import b64decode
+
 from winpodx.core.app import discovered_apps_dir, list_available_apps, load_app, user_apps_dir
+
+_APP_PNG = b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=="
+)
 
 
 def test_load_app(tmp_path):
@@ -383,7 +389,7 @@ def test_user_override_inherits_discovered_icon(monkeypatch, tmp_path):
     (disc / "app.toml").write_text(
         'name = "word"\nfull_name = "Word"\nexecutable = "C:\\\\w.exe"\n', encoding="utf-8"
     )
-    (disc / "icon.svg").write_text("<svg/>", encoding="utf-8")
+    (disc / "icon.png").write_bytes(_APP_PNG)
 
     user = data_dir() / "apps" / "word"
     user.mkdir(parents=True)
@@ -394,7 +400,7 @@ def test_user_override_inherits_discovered_icon(monkeypatch, tmp_path):
     apps = list_available_apps()
     assert len(apps) == 1
     assert apps[0].full_name == "Word (edited)"  # user metadata wins
-    assert apps[0].icon_path == str(disc / "icon.svg")  # inherited the discovered icon
+    assert apps[0].icon_path == str(disc / "icon.png")  # inherited the discovered icon
 
 
 def test_user_override_keeps_its_own_icon(monkeypatch, tmp_path):
@@ -481,7 +487,7 @@ def test_reset_app_profile_restores_discovered(monkeypatch, tmp_path):
     (disc / "app.toml").write_text(
         'name = "word"\nfull_name = "Word"\nexecutable = "C:\\\\w.exe"\n', encoding="utf-8"
     )
-    (disc / "icon.svg").write_text("<svg/>", encoding="utf-8")
+    (disc / "icon.png").write_bytes(_APP_PNG)
 
     user = data_dir() / "apps" / "word"
     user.mkdir(parents=True)
@@ -493,7 +499,7 @@ def test_reset_app_profile_restores_discovered(monkeypatch, tmp_path):
     assert app is not None
     assert app.full_name == "Word"  # discovered metadata restored
     assert app.source == "discovered"
-    assert app.icon_path == str(disc / "icon.svg")  # discovered icon returns
+    assert app.icon_path == str(disc / "icon.png")  # discovered icon returns
     assert not user.exists()  # the override is gone
     assert disc.exists()  # discovered profile untouched
     assert ("add", "word") in calls  # menu re-synced
@@ -759,7 +765,7 @@ def _persist_one(root, *, exe_hash):
         full_name="Word",
         executable="C:\\w.exe",
         exe_hash=exe_hash,
-        icon_bytes=b"<svg/>",
+        icon_bytes=_APP_PNG,
     )
     d.persist_discovered([app], target_dir=root, add_essentials=False)
 
@@ -798,8 +804,7 @@ def test_persist_rewrites_unchanged_hash_if_icon_missing(tmp_path):
     root = tmp_path / "discovered"
     _persist_one(root, exe_hash=_H1)
     # Drop the icon: an icon-less entry must rewrite even on an unchanged hash.
-    for ext in ("svg", "png"):
-        (root / "word" / f"icon.{ext}").unlink(missing_ok=True)
+    (root / "word" / "icon.png").unlink()
     sentinel = root / "word" / "SENTINEL"
     sentinel.write_text("x", encoding="utf-8")
 

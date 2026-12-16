@@ -11,6 +11,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ### Security
 
+- Reuse the verified SDL client version floor when selecting manual RDP security flags and exercise PNG-only discovery with valid image fixtures.
 - Cover agent proxy bypass under an active proxy configuration and verify both Python-specific Pillow requirements.
 - Validate release tags before AUR, RPM, or OBS workflows use them to derive package versions.
 - Restrict existing rotated WinPodX logs to mode 0600 on startup without following symlinks.
