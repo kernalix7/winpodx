@@ -317,6 +317,11 @@ def test_entry_missing_path_rejected():
     assert _entry_to_discovered(_valid_entry(path=None)) is None
 
 
+@pytest.mark.parametrize("path", ["C:\\bad\nname.exe", "C:\\bad\x00name.exe", "C:\\bad.exe\x85"])
+def test_entry_rejects_path_with_controls(path):
+    assert _entry_to_discovered(_valid_entry(path=path)) is None
+
+
 def test_entry_invalid_source_normalized_to_win32():
     app = _entry_to_discovered(_valid_entry(source="app_paths"))
     assert app is not None

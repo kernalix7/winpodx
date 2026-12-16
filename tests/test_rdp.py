@@ -1192,6 +1192,14 @@ class TestResolveWmClass:
         # A hint with disallowed chars must not produce an unsafe token.
         assert resolve_wm_class("C:\\x\\app.exe", "bad name!@#") == "app"
 
+    @pytest.mark.parametrize("stem", ["my,app", "my\napp", "a" * 65, "테스트"])
+    def test_exe_unsafe_stem_uses_safe_slug(self, stem):
+        from winpodx.core.rdp import _is_safe_wm_class, resolve_wm_class
+
+        token = resolve_wm_class(f"C:\\x\\{stem}.exe", "bad hint!")
+        assert token.startswith("winpodx-")
+        assert _is_safe_wm_class(token)
+
     def test_uwp_uses_aumid_slug_not_exe_stem(self):
         # Regression: a UWP AUMID's exe-stem is useless ("microsoft" from
         # "Microsoft.WindowsCalculator_...!App") and never matched the

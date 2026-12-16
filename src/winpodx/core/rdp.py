@@ -103,11 +103,13 @@ def resolve_wm_class(
             if hint and _is_safe_wm_class(hint):
                 return hint
             return _uwp_fallback_wm_class(aumid)
+    if _is_safe_wm_class(hint):
+        return hint
     stem = PureWindowsPath(app_executable or "").stem.lower()
-    name_token = hint or stem
-    if not _is_safe_wm_class(name_token):
-        name_token = stem
-    return name_token
+    if _is_safe_wm_class(stem):
+        return stem
+    slug = re.sub(r"[^a-z0-9._-]+", "-", stem).strip("._-")
+    return f"winpodx-{slug or 'app'}"[:64]
 
 
 @dataclass

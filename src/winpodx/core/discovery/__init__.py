@@ -1146,6 +1146,8 @@ def _entry_to_discovered(
         return None
     if len(raw_name) > _MAX_NAME_LEN or len(path) > _MAX_PATH_LEN:
         return None
+    if re.search(r"[\x00-\x1f\x7f-\x9f]", path):
+        return None
 
     source = entry.get("source", "win32")
     if source not in _VALID_SOURCES:
