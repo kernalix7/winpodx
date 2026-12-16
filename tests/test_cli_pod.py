@@ -65,19 +65,43 @@ def test_handle_pod_unknown_prints_usage(capsys: pytest.CaptureFixture[str]) -> 
     assert "Usage: winpodx pod" in capsys.readouterr().out
 
 
-@pytest.fixture
-def start_preflight(monkeypatch: pytest.MonkeyPatch) -> None:
-    from winpodx.setup_wizard.host_state import PreflightIssue, PreflightReport
+@pytest.mark.parametrize("command", ["start", "restart"])
+def test_pod_start_and_restart_warn_without_checking_setup_storage(
+    cfg: Config,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: str,
+) -> None:
+    cfg.pod.ram_gb = 6
+    cfg.pod.initialized = True
+    backend = MagicMock()
+    backend.is_running.return_value = command == "start"
+    backend.wait_for_ready.return_value = True
+    storage_free = MagicMock(return_value=7)
+    monkeypatch.setattr("winpodx.setup_wizard.host_state._storage_free_gb", storage_free)
+    monkeypatch.setattr("winpodx.utils.specs.detect_host_ram_gib", lambda: 7.6)
+    monkeypatch.setattr("winpodx.core.pod.lifecycle.get_backend", lambda config: backend)
+    monkeypatch.setattr("winpodx.core.pod.lifecycle.check_host_ports", lambda config: [])
+    monkeypatch.setattr("winpodx.core.pod.disguise.validate_disguise_image", MagicMock())
+    monkeypatch.setattr("winpodx.core.provisioner._ensure_config", lambda: cfg)
+    monkeypatch.setattr("winpodx.core.provisioner._ensure_compose", MagicMock())
+    monkeypatch.setattr("winpodx.desktop.notify.notify_pod_started", MagicMock())
+    monkeypatch.setattr(pod, "_maybe_start_reverse_open_listener", MagicMock())
 
-    monkeypatch.setattr(
-        "winpodx.setup_wizard.host_state.inspect_preflight",
-        lambda *_args, **_kwargs: PreflightReport(
-            (), warnings=(PreflightIssue("ram", "Little RAM left for Linux", False),)
-        ),
-    )
+    if command == "start":
+        pod._start(wait=True, timeout=10)
+    else:
+        pod._restart()
+        backend.stop.assert_called_once_with()
+
+    captured = capsys.readouterr()
+    assert "WARNING: The selected VM leaves little RAM for Linux" in captured.err
+    assert "6 GiB assigned, 7.6 GiB usable" in captured.err
+    assert ("Pod is running" if command == "start" else "Pod restarted") in captured.out
+    backend.start.assert_called_once_with()
+    storage_free.assert_not_called()
 
 
-@pytest.mark.usefixtures("start_preflight")
 @pytest.mark.parametrize("state", [PodState.RUNNING, PodState.STARTING])
 def test_start_success_paths(
     cfg: Config,
@@ -92,7 +116,8 @@ def test_start_success_paths(
     monkeypatch.setattr("winpodx.core.provisioner._ensure_config", lambda: cfg)
     monkeypatch.setattr("winpodx.core.provisioner._ensure_compose", ensure_compose)
     monkeypatch.setattr(
-        "winpodx.core.pod.start_pod", lambda config: PodStatus(state=state, ip="10.0.0.2")
+        "winpodx.core.pod.start_pod",
+        lambda config, *, on_warning: PodStatus(state=state, ip="10.0.0.2"),
     )
     monkeypatch.setattr("winpodx.core.pod.get_backend", lambda config: backend)
     monkeypatch.setattr("winpodx.desktop.notify.notify_pod_started", notify)
@@ -100,9 +125,7 @@ def test_start_success_paths(
 
     pod._start(wait=True, timeout=99999, tuning_override="safe")
 
-    captured = capsys.readouterr()
-    out = captured.out
-    assert "WARNING: Little RAM left for Linux" in captured.err
+    out = capsys.readouterr().out
     assert "Overriding tuning_profile" in out
     assert "Pod is running" in out if state is PodState.RUNNING else "Pod is ready" in out
     ensure_compose.assert_called_once_with(cfg)
@@ -111,7 +134,6 @@ def test_start_success_paths(
         backend.wait_for_ready.assert_called_once_with(3600)
 
 
-@pytest.mark.usefixtures("start_preflight")
 def test_start_starting_without_wait_reports_next_action(
     cfg: Config, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -119,7 +141,7 @@ def test_start_starting_without_wait_reports_next_action(
     monkeypatch.setattr("winpodx.core.provisioner._ensure_compose", lambda config: None)
     monkeypatch.setattr(
         "winpodx.core.pod.start_pod",
-        lambda config: PodStatus(state=PodState.STARTING, ip="10.0.0.3"),
+        lambda config, *, on_warning: PodStatus(state=PodState.STARTING, ip="10.0.0.3"),
     )
     monkeypatch.setattr(pod, "_maybe_start_reverse_open_listener", lambda config: None)
 
@@ -128,7 +150,6 @@ def test_start_starting_without_wait_reports_next_action(
     assert "start --wait" in capsys.readouterr().out
 
 
-@pytest.mark.usefixtures("start_preflight")
 @pytest.mark.parametrize(
     "status,backend_ready,expected",
     [
@@ -148,7 +169,7 @@ def test_start_failure_paths(
     backend.wait_for_ready.return_value = backend_ready
     monkeypatch.setattr("winpodx.core.provisioner._ensure_config", lambda: cfg)
     monkeypatch.setattr("winpodx.core.provisioner._ensure_compose", lambda config: None)
-    monkeypatch.setattr("winpodx.core.pod.start_pod", lambda config: status)
+    monkeypatch.setattr("winpodx.core.pod.start_pod", lambda config, *, on_warning: status)
     monkeypatch.setattr("winpodx.core.pod.get_backend", lambda config: backend)
 
     assert _exit_code(lambda: pod._start(wait=True, timeout=10)) == 1
@@ -379,7 +400,7 @@ def test_restart_reports_result(
     monkeypatch.setattr("winpodx.core.pod.stop_pod", stop)
     monkeypatch.setattr(
         "winpodx.core.pod.start_pod",
-        lambda config: PodStatus(state, error="restart failed"),
+        lambda config, *, on_warning: PodStatus(state, error="restart failed"),
     )
 
     if exit_code is None:
@@ -423,7 +444,9 @@ def test_recreate_success_messages(
     monkeypatch.setattr("builtins.input", lambda: "WIPE")
     monkeypatch.setattr("winpodx.core.pod.stop_pod", MagicMock())
     monkeypatch.setattr("winpodx.core.compose.generate_compose", MagicMock())
-    monkeypatch.setattr("winpodx.core.pod.start_pod", lambda config: PodStatus(PodState.STARTING))
+    monkeypatch.setattr(
+        "winpodx.core.pod.start_pod", lambda config, *, on_warning: PodStatus(PodState.STARTING)
+    )
     monkeypatch.setattr(pod, "_wipe_pod_storage", wipe_storage)
 
     pod._recreate(wipe_storage=wipe, keep_iso=keep)
@@ -448,7 +471,7 @@ def test_recreate_compose_and_start_failures(
     monkeypatch.setattr("winpodx.core.compose.generate_compose", lambda config: None)
     monkeypatch.setattr(
         "winpodx.core.pod.start_pod",
-        lambda config: PodStatus(PodState.ERROR, error="boot failed"),
+        lambda config, *, on_warning: PodStatus(PodState.ERROR, error="boot failed"),
     )
     assert _exit_code(lambda: pod._recreate(wipe_storage=False)) == 1
     assert "boot failed" in capsys.readouterr().err
@@ -1691,7 +1714,7 @@ def reset_case(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         assert config.pod.container_name == "original-container"
         events.append("wipe")
 
-    def start(config: Config) -> PodStatus:
+    def start(config: Config, *, on_warning: Callable[[str], None]) -> PodStatus:
         assert config.pod.container_name == "new-container"
         events.append("start")
         return PodStatus(

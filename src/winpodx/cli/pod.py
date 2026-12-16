@@ -104,11 +104,14 @@ def handle_pod(
         sys.exit(1)
 
 
+def _print_start_warning(warning: str) -> None:
+    print(tr("WARNING: {warning}").format(warning=warning), file=sys.stderr)
+
+
 def _start(wait: bool, timeout: int, tuning_override: str | None = None) -> None:
     from winpodx.core.pod import PodState, get_backend, start_pod
     from winpodx.core.provisioner import _ensure_compose, _ensure_config
     from winpodx.desktop.notify import notify_pod_started
-    from winpodx.setup_wizard.host_state import require_preflight
 
     timeout = max(1, min(3600, timeout))
     cfg = _ensure_config()
@@ -124,15 +127,10 @@ def _start(wait: bool, timeout: int, tuning_override: str | None = None) -> None
         )
         cfg.pod.tuning_profile = tuning_override
     if cfg.pod.backend in ("podman", "docker"):
-        try:
-            require_preflight(cfg)
-        except RuntimeError as exc:
-            print(exc, file=sys.stderr)
-            raise SystemExit(1) from None
         _ensure_compose(cfg)
 
     print(tr("Starting pod (backend: {backend})...").format(backend=cfg.pod.backend))
-    status = start_pod(cfg)
+    status = start_pod(cfg, on_warning=_print_start_warning)
 
     if status.state == PodState.RUNNING:
         print(tr("Pod is running at {ip}").format(ip=status.ip))
@@ -729,7 +727,7 @@ def _restart() -> None:
     cfg = Config.load()
     print(tr("Restarting pod..."))
     stop_pod(cfg)
-    status = start_pod(cfg)
+    status = start_pod(cfg, on_warning=_print_start_warning)
 
     if status.state in (PodState.RUNNING, PodState.STARTING):
         print(tr("Pod restarted."))
@@ -983,7 +981,7 @@ def _recreate(
         sys.exit(1)
 
     print(_report(tr("Starting pod with new compose...")))
-    status = start_pod(cfg)
+    status = start_pod(cfg, on_warning=_print_start_warning)
 
     if status.state in (PodState.RUNNING, PodState.STARTING):
         if wipe_storage and keep_iso:

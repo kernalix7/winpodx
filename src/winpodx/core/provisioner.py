@@ -1408,7 +1408,8 @@ def _ensure_pod_running(cfg: Config, timeout: int = 300) -> None:
     status = pod_status(cfg)
     if status.state == PodState.STOPPED:
         log.info("Starting pod (backend: %s)", cfg.pod.backend)
-        start_pod(cfg)
+        # require_preflight already reported RAM advisories for this start.
+        start_pod(cfg, on_warning=None)
 
     log.info("Waiting for RDP at %s:%d ...", cfg.rdp.ip, cfg.rdp.port)
     deadline = time.monotonic() + timeout

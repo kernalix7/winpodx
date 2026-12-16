@@ -62,6 +62,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 - Setup accepts 8 GB hosts even when Linux reports less usable RAM due to hardware and kernel reservations, while still checking that the selected VM leaves RAM for the host (#952). Thanks @snappyhaswell.
 - Warn rather than block setup or pod startup when the selected VM leaves less than 2 GiB of usable RAM for Linux; hosts with less than 7 GiB usable are still blocked (#952). Thanks @snappyhaswell.
+- Apply only the host RAM checks when starting or restarting pods from the CLI or tray, without requiring spare disk space reserved for setup.
 - Fix `winpodx app kill` to accept app slugs as well as session IDs and return an error when no active session matches.
 - Avoid reusing the document icon parser's array name for scalar icon records during uninstall.
 - Disable dockur's unused container-side Samba server so its reserved port 445 does not block forwarding to the Windows guest SMB share used by reverse-open. Host folder sharing via RDP is unchanged (#905). Thanks @whodathought.

@@ -61,10 +61,46 @@ class PreflightFacts:
     vm_ram_gb: int = 0
 
 
+def assess_host_ram(ram_gib: float, vm_ram_gb: int) -> PreflightReport:
+    """Assess the RAM prerequisites shared by setup and pod startup."""
+    # Linux reports usable RAM after kernel and hardware reservations:
+    # https://docs.kernel.org/filesystems/proc.html#meminfo
+    # Allow up to 1 GiB of reservations on an 8 GB host (#952).
+    if ram_gib < 7:
+        return PreflightReport(
+            (
+                PreflightIssue(
+                    "ram",
+                    tr(
+                        "At least 8 GB of installed host RAM is required "
+                        "(found {ram_gib:.1f} GiB usable)."
+                    ).format(ram_gib=ram_gib),
+                    False,
+                ),
+            )
+        )
+    if ram_gib < vm_ram_gb + 2:
+        return PreflightReport(
+            (),
+            warnings=(
+                PreflightIssue(
+                    "ram",
+                    tr(
+                        "The selected VM leaves little RAM for Linux "
+                        "({vm_ram_gb} GiB assigned, {ram_gib:.1f} GiB usable on the host). "
+                        "Windows or Linux may slow down."
+                    ).format(vm_ram_gb=vm_ram_gb, ram_gib=ram_gib),
+                    False,
+                ),
+            ),
+        )
+    return PreflightReport(())
+
+
 def assess_preflight(facts: PreflightFacts) -> PreflightReport:
     """Assess independent host requirements together, without changing the host."""
     issues: list[PreflightIssue] = []
-    warnings: list[PreflightIssue] = []
+    warnings: tuple[PreflightIssue, ...] = ()
 
     def add(key: str, detail: str, fixable: bool = False) -> None:
         issues.append(PreflightIssue(key, detail, fixable))
@@ -83,29 +119,9 @@ def assess_preflight(facts: PreflightFacts) -> PreflightReport:
                 else "Grant this user read/write access to /dev/kvm (kvm group or udev rules)."
             )
             add("dev_kvm_readable", detail, facts.host.kvm_group_fixable)
-        # Linux reports usable RAM after kernel and hardware reservations:
-        # https://docs.kernel.org/filesystems/proc.html#meminfo
-        # Allow up to 1 GiB of reservations on an 8 GB host (#952).
-        if facts.ram_gib < 7:
-            add(
-                "ram",
-                tr(
-                    "At least 8 GB of installed host RAM is required "
-                    "(found {ram_gib:.1f} GiB usable)."
-                ).format(ram_gib=facts.ram_gib),
-            )
-        elif facts.ram_gib < facts.vm_ram_gb + 2:
-            warnings.append(
-                PreflightIssue(
-                    "ram",
-                    tr(
-                        "The selected VM leaves little RAM for Linux "
-                        "({vm_ram_gb} GiB assigned, {ram_gib:.1f} GiB usable on the host). "
-                        "Windows or Linux may slow down."
-                    ).format(vm_ram_gb=facts.vm_ram_gb, ram_gib=facts.ram_gib),
-                    False,
-                )
-            )
+        ram_report = assess_host_ram(facts.ram_gib, facts.vm_ram_gb)
+        issues.extend(ram_report.failures)
+        warnings = ram_report.warnings
         needed = facts.disk_required_gb + facts.iso_required_gb
         if facts.disk_free_gb < needed:
             add(
@@ -126,7 +142,7 @@ def assess_preflight(facts: PreflightFacts) -> PreflightReport:
             add("compose", f"Install a usable {facts.backend} compose provider.")
     if not facts.deps["freerdp"].found:
         add("freerdp", "Install FreeRDP 3+ before running Windows apps.")
-    return PreflightReport(tuple(issues), tuple(warnings))
+    return PreflightReport(tuple(issues), warnings)
 
 
 def _cpu_virtualization_available() -> bool:
