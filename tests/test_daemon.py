@@ -334,6 +334,7 @@ def _reaper_env(monkeypatch, scans):
     import threading
 
     from winpodx.core.process import TrackedProcess
+
     monkeypatch.setattr(TrackedProcess, "wm_class", "office-excel")
 
     monkeypatch.setattr(daemon, "_WINDOW_REAP_POLL_SECS", 0.001)

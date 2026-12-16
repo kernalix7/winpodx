@@ -1436,7 +1436,8 @@ def test_launch_separates_session_key_and_x11_class(monkeypatch, tmp_path):
     assert second.pid_file.name == "acmetools.cproc"
     assert len(spawned) == 2
     assert [thread["args"][:2] for thread in threads if thread["target"] is rdp._window_reaper] == [
-        (first, "acmetools"), (second, "acmetools")
+        (first, "acmetools"),
+        (second, "acmetools"),
     ]
     assert [cmd[2:4] for cmd in helpers] == [["winpodx.desktop.window_setup", "acmetools"]] * 2
 

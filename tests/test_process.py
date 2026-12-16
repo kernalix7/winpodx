@@ -55,7 +55,6 @@ class TestTrackedProcess:
         proc = TrackedProcess(app_name="test", pid=os.getpid())
         assert not proc.is_alive
 
-
     def test_wm_class_comes_from_launched_command(self, monkeypatch):
         from pathlib import Path
 
