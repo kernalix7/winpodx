@@ -223,7 +223,8 @@ def test_sec_tls_applied_for_managed_backends(backend_name, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("version", "expected"), [((2, 11, 7), "-sec-rdp"), ((3, 33, 1), "/sec:rdp:off"), (None, "-sec-rdp")]
+    ("version", "expected"),
+    [((2, 11, 7), "-sec-rdp"), ((3, 33, 1), "/sec:rdp:off"), (None, "-sec-rdp")],
 )
 def test_manual_backend_disables_only_legacy_rdp_security(monkeypatch, version, expected):
     """Let FreeRDP negotiate TLS or NLA, retaining TOFU for remote hosts."""

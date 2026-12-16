@@ -13,6 +13,7 @@ from urllib import error as urllib_error
 
 import pytest
 
+from winpodx.core import agent
 from winpodx.core.agent import (
     AGENT_PORT,
     AgentAuthError,
@@ -72,6 +73,7 @@ def test_client_ignores_proxy_and_refuses_redirects(monkeypatch, cfg):
 
     monkeypatch.setenv("http_proxy", "http://127.0.0.1:1")
     monkeypatch.setenv("no_proxy", "")
+    monkeypatch.setattr(agent, "_OPENER", agent._build_opener())
     with HTTPServer(("127.0.0.1", 0), Handler) as server:
         client = AgentClient(cfg, base_url=f"http://127.0.0.1:{server.server_port}", token="test")
         thread = threading.Thread(target=server.serve_forever, daemon=True)

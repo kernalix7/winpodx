@@ -15,8 +15,8 @@ wheel runtime payload:
 - ``install.sh``'s local source-copy route keeps ``THIRD_PARTY_LICENSES.md``
   and the recipe (only the recipe subdir of ``packaging/``, not every
   packaging channel);
-- dependency floors match the 0.12.0 resolution (Pillow 12.3+, CairoSVG 2.9+,
-  pytest 9.0.3+) with the Python 3.10 floor and stdlib-only core untouched;
+- dependency floors select a compatible Pillow range per Python version
+  and keep the Python 3.10 floor and stdlib-only core untouched;
 - the Nix wrapper drops the removed libvirt backend and the raw ``cp`` that
   reintroduced wheel-excluded data, relying on the wheel's shared data.
 
@@ -250,14 +250,21 @@ def test_copy_from_local_copies_only_the_recipe_subdirs() -> None:
     assert 'cp -r "$src/packaging/$item" "$WORK_DIR/packaging/"' in body
 
 
-# ---- dependency floors -----------------------------------------------------
+# ---- package versions -----------------------------------------------------
 
 
 @pytest.mark.parametrize(
     ("tag", "version"),
-    [("v0.13.0", "0.13.0"), ("v0.13.0rc1", "0.13.0rc1"), ("v0.13.0-rc1", "0.13.0"),
-     ("v0.3.0-RTM1", "0.3.0"), ("v0.2.0.11", "0.2.0.11"),
-     ("v0.13.0 invalid", None), ("v0.13.0\nextra", None), ("REL-v0.13.0", None)],
+    [
+        ("v0.13.0", "0.13.0"),
+        ("v0.13.0rc1", "0.13.0rc1"),
+        ("v0.13.0-rc1", "0.13.0"),
+        ("v0.3.0-RTM1", "0.3.0"),
+        ("v0.2.0.11", "0.2.0.11"),
+        ("v0.13.0 invalid", None),
+        ("v0.13.0\nextra", None),
+        ("REL-v0.13.0", None),
+    ],
 )
 def test_package_version_accepts_only_release_tags(tag, version):
     result = subprocess.run(
@@ -274,6 +281,9 @@ def test_package_version_accepts_only_release_tags(tag, version):
         assert result.stdout == version + "\n"
 
 
+# ---- dependency floors -----------------------------------------------------
+
+
 def _find_requirement(raw: list[str], name: str) -> Requirement:
     for entry in raw:
         req = Requirement(entry)
@@ -285,8 +295,12 @@ def _find_requirement(raw: list[str], name: str) -> Requirement:
 def test_dependency_floors_match_0_12_resolution(pyproject: dict) -> None:
     extras = pyproject["project"]["optional-dependencies"]
     for extra in ("reverse-open", "dev"):
-        pillow = _find_requirement(extras[extra], "Pillow")
-        assert pillow.specifier == SpecifierSet(">=12.3,<13"), f"{extra}: {pillow}"
+        requirements = [Requirement(entry) for entry in extras[extra]]
+        pillow = [req for req in requirements if req.name.lower() == "pillow"]
+        for python_version, spec in (("3.10", ">=12.3,<13"), ("3.11", ">=13,<14")):
+            env = {"python_version": python_version, "python_full_version": f"{python_version}.0"}
+            active = [req.specifier for req in pillow if not req.marker or req.marker.evaluate(env)]
+            assert active == [SpecifierSet(spec)], f"{extra}, Python {python_version}: {active}"
     cairosvg = _find_requirement(extras["reverse-open"], "cairosvg")
     assert cairosvg.specifier == SpecifierSet(">=2.9,<3"), f"reverse-open: {cairosvg}"
     pytest_req = _find_requirement(extras["dev"], "pytest")

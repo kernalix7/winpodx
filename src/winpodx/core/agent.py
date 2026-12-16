@@ -61,8 +61,12 @@ class _NoRedirect(urllib_request.HTTPRedirectHandler):
         return None  # Let urllib report the redirect as an HTTPError.
 
 
-# Talk directly to the configured agent; never forward its bearer credentials.
-_OPENER = urllib_request.build_opener(urllib_request.ProxyHandler({}), _NoRedirect())
+def _build_opener() -> urllib_request.OpenerDirector:
+    # Talk directly to the configured agent; never forward its bearer credentials.
+    return urllib_request.build_opener(urllib_request.ProxyHandler({}), _NoRedirect())
+
+
+_OPENER = _build_opener()
 
 
 class AgentError(RuntimeError):
