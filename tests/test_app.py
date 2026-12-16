@@ -16,6 +16,7 @@ _APP_PNG = b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=="
 )
 
+
 @pytest.mark.parametrize(
     ("field", "invalid"),
     [
@@ -36,7 +37,6 @@ def test_load_app_skips_profiles_with_unsafe_fields(tmp_path, field, invalid):
     profile[field] = invalid
     (tmp_path / "app.toml").write_text(dumps(profile), encoding="utf-8")
     assert load_app(tmp_path) is None
-
 
 
 def test_load_app(tmp_path):
