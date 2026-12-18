@@ -20,7 +20,7 @@ curl -fsSL https://raw.githubusercontent.com/kernalix7/winpodx/main/uninstall.sh
   <img src="docs/images/gui-dashboard.png" alt="WinPodX Dashboard with pod controls, resource rings and running apps" width="720">
 </a>
 
-<sub>WinPodX Dashboard. <a href="docs/images/demo.png">Composite demo</a>: the Dashboard, Windows About, Task Manager and PowerShell RemoteApps as native Linux windows next to a Linux Konsole showing system info.</sub>
+<sub>WinPodX Dashboard. <a href="docs/images/demo.png">Composite demo</a>: the Dashboard, Task Manager and Command Prompt RemoteApps as native Linux windows next to a Linux terminal showing system info (`fastfetch`).</sub>
 
 [![Beta](https://img.shields.io/badge/status-beta-orange?style=for-the-badge)](#status-beta)
 [![Latest](https://img.shields.io/github/v/release/kernalix7/winpodx?include_prereleases&style=for-the-badge&label=latest&color=2962FF)](https://github.com/kernalix7/winpodx/releases)

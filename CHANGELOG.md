@@ -15,29 +15,15 @@ Native Wayland RemoteApps, disk compaction, safer upgrades and pre-release secur
 
 ### Security
 
-- Allow commas in app display names and leading `||` RemoteApp aliases while rejecting embedded executable delimiters.
-- Use one selected-client version for RemoteApp command syntax, manual security flags, and the X11 client advisory.
-- Cover RemoteApp command assembly with a local display in headless regression tests.
-- Sort RPM and OBS prereleases before their corresponding final versions while preserving Arch package version spelling.
-- Run the manual security version probe with the launch environment and report the selected client’s diagnostic command on failure.
-- Reject unsafe names and executable values in guest discovery and saved app profiles without changing window or session naming.
-- Verify manual RDP command construction with an identified client and exercise package archive tag substitution in release tests.
-- Keep prerelease package versions distinct and use the original validated tag for AUR source archive names.
-- Keep file logging active and warn when an existing rotated backup cannot be secured.
-- Refuse manual RDP connections when the selected FreeRDP client version cannot be identified.
-- Reuse the verified SDL client version floor when selecting manual RDP security flags and exercise PNG-only discovery with valid image fixtures.
-- Cover agent proxy bypass under an active proxy configuration and verify both Python-specific Pillow requirements.
-- Validate release tags before AUR, RPM, or OBS workflows use them to derive package versions.
-- Restrict existing rotated WinPodX logs to mode 0600 on startup without following symlinks.
-- Ignore cached guest SVGs when showing discovered apps and replace SVG-only caches on refresh.
-- Disable legacy RDP security on FreeRDP 2 as well as FreeRDP 3 for manual connections, while still allowing TLS and NLA negotiation.
-- Document the single-user trust model, read-write home sharing and PNG-only guest icons.
-- Pin the AUR publisher to its v4.1.3 commit and pass release tags as environment data in publish scripts.
-- Redact FreeRDP passwords in error tracebacks and keep rotated log files private (0600).
-- Encode credentials in Windows password rotation scripts so Unicode quote characters cannot change PowerShell parsing.
-- Connect to the guest agent directly without inherited HTTP proxies or redirects.
-- Accept only validated PNG icons from guest app discovery; ignore previously cached guest SVG icons.
+- Manual-backend RDP connections now disable legacy RDP security on FreeRDP 2 and 3 while still allowing TLS and NLA, and are refused when the selected FreeRDP client version cannot be identified. The version probe runs in the launch environment and reports the selected client's diagnostic command on failure.
 - Upgrade Pillow to 13.0 on Python 3.11+ and in the AppImage. Python 3.10 still uses Pillow 12.3, which lacks these security fixes; use Python 3.11+ for the fixes.
+- Accept only validated PNG icons from guest app discovery. Previously cached guest SVG icons are ignored when showing apps and replaced on refresh.
+- Connect to the guest agent directly, without inherited HTTP proxies or redirects.
+- Reject unsafe names and executable values in guest discovery and saved app profiles, while still allowing commas in display names and leading `||` RemoteApp aliases. Window and session naming are unchanged.
+- Redact FreeRDP passwords in error tracebacks and keep rotated WinPodX logs private (0600), including existing backups at startup without following symlinks. File logging stays active, with a warning, if a backup cannot be secured.
+- Encode credentials in Windows password rotation scripts so Unicode quote characters cannot change PowerShell parsing.
+- Validate release tags before the AUR, RPM, and OBS workflows derive package versions from them, pin the AUR publisher to its v4.1.3 commit, and pass tags to publish scripts as environment data. Prerelease versions stay distinct, sort before their final release in RPM and OBS, and keep the original tag for AUR source archives.
+- Document the single-user trust model, read-write home sharing, and PNG-only guest icons in SECURITY.md.
 
 ### Added
 
@@ -51,13 +37,13 @@ Native Wayland RemoteApps, disk compaction, safer upgrades and pre-release secur
 ### Changed
 
 - Clarify that bare-metal compatibility defaults to `balanced` and describe its VM compatibility use in neutral terms.
-- Document the managed FreeRDP client’s Apache-2.0 patch provenance and mark modified sources, crediting Armin Novak for the SDL event backport. Complete the Debian notices for the USB icon and reverse-open shim.
+- Document the managed FreeRDP client’s Apache-2.0 patch provenance and mark modified sources, crediting Armin Novak for the SDL event backport. Complete the Debian notices for the USB icon and reverse-open shim. Compatible managed FreeRDP clients are preserved across upgrades that skip dependency installation, and the new provenance notice is added without rebuilding.
 - Remove unused screenshots and the unreferenced Teams diagnostic from the release, and point the README stars badges at the repository.
 - Prefer SDL3 FreeRDP 3.33.1+ for native Wayland RemoteApps in auto mode. SDL sends each monitor separately without `/span` or XWayland. X11, full desktop, and explicit client sources keep their existing selection.
 - On Wayland, `install.sh` can install the missing SDL3 FreeRDP 3.33.1+ client from enabled distro repositories in auto mode, even when X11 FreeRDP is already present. An unavailable client does not block installation.
 - Update the default x86_64 dockur/windows image to v6.06 (#888), verified with a disposable Windows guest, authenticated agent execution, and an active RDP desktop session. The ARM64 image pin and existing CPU/network compatibility controls remain unchanged pending hardware qualification. Thanks @github-actions[bot] for the update report.
 - Document the manual RDP backend's provisioning limits. On the manual backend, `winpodx guest recover-oem` still exits with an error, but its message now warns against running the managed VM's OEM installer on an existing Windows machine instead of advising to copy `/oem` into it (#431).
-- Use the redesigned Dashboard and Applications screenshots in both READMEs and the Dashboard for the website's social preview, labeling the older RemoteApp demonstration as such (#899). Thanks @realahmed7777.
+- Show the redesigned Dashboard and Applications screenshots in both READMEs and the Dashboard in the website's social preview, and refresh the README demo composite to the current Dashboard, Task Manager, and Command Prompt RemoteApps beside Linux system info (#899). Thanks @realahmed7777.
 - Clarify which Windows-on-KVM tuning settings WinPodX applies and which the tuning summary only reports, and document the supported `pod.tuning_profile` values (#526). Thanks @ismikes.
 - Document single-monitor selection per RemoteApp and the trade-offs of the X11, XWayland, and native Wayland monitor modes (#544). Thanks @srini1116 and @ismikes.
 - Document how to check whether an earlier Windows session is blocking Start or taskbar search in Full Desktop (#570). Thanks @ismikes for retesting.
@@ -65,23 +51,15 @@ Native Wayland RemoteApps, disk compaction, safer upgrades and pre-release secur
 
 ### Fixed
 
-- Ship the ICU 73.2 and cffi-bundled libffi 3.4.6 notices in the AppImage, remove unused GPL-only Qt components, and gate releases on a reviewed Qt native inventory without removing Wayland client support.
-- Bind the AppImage Qt review to exact wheel archives and their installed files, and prevent local builds from picking up stale AppImages.
-- Keep the website translation generator out of the source archive alongside its website inputs.
-- Preserve compatible managed FreeRDP clients during upgrades that skip dependency installation, and add the new provenance notice without rebuilding.
-- Exclude local logs and notes from Python distribution artifacts and limit the source archive to build, documentation, and test inputs.
-- Translate the new release messages across all six catalogs and fill Korean gaps in Apps, Devices, Terminal, and setup preflight details.
-- Clarify translated debloat preset behavior and badge labels, setup free-space requirements, and app visibility instructions.
+- Ship the ICU 73.2 and cffi-bundled libffi 3.4.6 notices in the AppImage, remove unused GPL-only Qt components, and gate releases on a reviewed Qt native inventory (exact wheel archives and their installed files) without removing Wayland client support. Local builds no longer pick up stale AppImages.
+- Exclude local logs and notes, and the website translation generator, from Python distribution artifacts; limit the source archive to build, documentation, and test inputs.
+- Translate the new release messages across all six catalogs, fill Korean gaps in Apps, Devices, Terminal, and setup preflight details, and clarify translated debloat preset behavior, badge labels, setup free-space requirements, and app visibility instructions.
 - Setup accepts 8 GB hosts even when Linux reports less usable RAM due to hardware and kernel reservations, while still checking that the selected VM leaves RAM for the host (#952). Thanks @snappyhaswell.
-- Warn rather than block setup or pod startup when the selected VM leaves less than 2 GiB of usable RAM for Linux; hosts with less than 7 GiB usable are still blocked (#952). Thanks @snappyhaswell.
-- Apply only the host RAM checks when starting or restarting pods from the CLI or tray, without requiring spare disk space reserved for setup.
-- Refuse to reinstall Windows on hosts with less than 7 GiB of usable RAM before stopping the pod or wiping its disk.
-- Fix `winpodx app kill` to accept app slugs as well as session IDs and return an error when no active session matches.
-- Resolve long app slugs in `winpodx app kill` even when they are too long to be session filenames.
+- Warn rather than block setup or pod startup when the selected VM leaves less than 2 GiB of usable RAM for Linux; hosts with less than 7 GiB usable are still blocked. Starting or restarting pods from the CLI or tray applies only the host RAM checks, without requiring spare disk space reserved for setup, and Windows reinstall is refused on hosts under 7 GiB usable before the pod is stopped or its disk wiped.
+- Fix `winpodx app kill` to accept app slugs as well as session IDs, including long slugs that are too long to be session filenames, and return an error when no active session matches.
 - Avoid reusing the document icon parser's array name for scalar icon records during uninstall.
 - Disable dockur's unused container-side Samba server so its reserved port 445 does not block forwarding to the Windows guest SMB share used by reverse-open. Host folder sharing via RDP is unchanged (#905). Thanks @whodathought.
-- Update the Nix flake's locked nixpkgs to PySide6 6.12 (6.11.0 can segfault when connecting Python GUI slots). Use explicit sandbox fonts and resolve shell fixture interpreters from PATH so package checks do not depend on `/bin/bash` or `/usr/bin/env` (#891). Thanks @dasj19.
-- Show maintenance task dialogs before scheduling the worker, preventing instant failures from closing the dialog before its modal event loop starts. Thanks @dasj19 for the Nix build report (#891).
+- Update the Nix flake's locked nixpkgs to PySide6 6.12 (6.11.0 can segfault when connecting Python GUI slots). Use explicit sandbox fonts and resolve shell fixture interpreters from PATH so package checks do not depend on `/bin/bash` or `/usr/bin/env`. Show maintenance task dialogs before scheduling the worker, so instant failures cannot close the dialog before its modal event loop starts (#891). Thanks @dasj19.
 - Prevent false host-preflight failures on Debian, Ubuntu, and Linux Mint by probing Podman's container runtime without the slow package metadata lookups in `podman info`. Use the shared eight-second reachability timeout, still blocking on a failed or timed-out runtime command (#927). Thanks @iwan1510.
 - Preserve the venv's packaged OEM bind source as well as the checkout OEM directory when setup fails or is interrupted, preventing installer rollback from deleting files required by the Windows container (#872). Thanks @h3nr1-d14z.
 - Check that `/dev/kvm` can answer KVM API requests before installing or starting a restored guest, rather than relying on device permissions alone. Thanks @GameSoul7Eugene for the preflight request (#850).
@@ -109,14 +87,8 @@ Native Wayland RemoteApps, disk compaction, safer upgrades and pre-release secur
 - Repair the guest's single-user RDP restriction when it drifts independently of the configured session cap. Previously provisioning skipped the repair if the cap already matched, and opening a second RemoteApp could disconnect the first. The repair takes effect on the next TermService restart (#876). Thanks @adinechin.
 - Omit the x86-only `VM` setting from ARM64 compose output. The base image continues to control the RNG device on both architectures (#853, #838). Thanks @kroese.
 - Keep watchdog-launched guest agents independent of short-lived scheduled tasks, and avoid the sync restart helper stopping itself. Forced sync can restart a hung agent over FreeRDP. Mark the guest current only after the requested restart completes and the replacement answers; otherwise the upgrade remains pending (#925). Thanks @tuha263.
-- Bump the OEM bundle revision so existing 0.12.1 guests receive the updated agent watchdog and restart logic even when the host package version is unchanged (#925). Thanks @tuha263.
-- Avoid interrupting migration's runtime fixes and app discovery with an unverified agent respawn. Guest sync handles any required restart, and migration exits nonzero if a Windows-side fix fails. Thanks @tuha263 for reporting the agent lifecycle issue (#925).
-- Keep unattended disk actions blocked while Windows ReTrim runs, and let `winpodx install compact-disk` report progress and rejoin the same operation after `--timeout` instead of reporting a false failure.
-- Preserve disk compaction status across logins, reject results from a replaced guest, and prevent a retired launch request from starting a late trim.
-- Release unfinished disk compaction leases on confirmed pod stop or replacement, and show the timestamp of a saved result without waking the same guest.
-- Resolve Compose-generated pod names for disk compaction, prevent pending launches from crossing a Windows boot, and enforce the six-hour wait limit.
-- Keep the disk compaction maintenance deadline tied to the original launch, and check expired jobs without blocking unattended actions.
-- Honor the requested wait when retrieving a slow Windows ReTrim result after maintenance protection expires.
+- Bump the OEM bundle revision so existing 0.12.1 guests receive the updated agent watchdog and restart logic even when the host package version is unchanged. Keep migration's runtime fixes and app discovery from being interrupted by an unverified agent respawn: guest sync handles any required restart, and migration exits nonzero if a Windows-side fix fails (#925). Thanks @tuha263.
+- Make disk compaction safe to resume: unattended disk actions stay blocked while Windows ReTrim runs, and `winpodx install compact-disk` reports progress and rejoins the same operation after `--timeout` instead of reporting a false failure. Status persists across logins, results from a replaced guest and late launches from retired requests are rejected, unfinished leases are released on confirmed pod stop or replacement, Compose-generated pod names resolve, pending launches cannot cross a Windows boot, the six-hour wait limit is enforced, the maintenance deadline stays tied to the original launch, and slow results honor the requested wait.
 
 ### Contributors
 

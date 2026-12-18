@@ -20,7 +20,7 @@ curl -fsSL https://raw.githubusercontent.com/kernalix7/winpodx/main/uninstall.sh
   <img src="images/gui-dashboard.png" alt="pod 제어, 리소스 표시 및 실행 중인 앱을 보여주는 WinPodX Dashboard" width="720">
 </a>
 
-<sub>WinPodX 대시보드. <a href="images/demo.png">합성 데모</a>: 대시보드, Windows 정보·작업 관리자·PowerShell RemoteApp이 네이티브 Linux 창으로 실행되고 옆에서 Linux Konsole이 시스템 정보를 보여 줍니다.</sub>
+<sub>WinPodX 대시보드. <a href="images/demo.png">합성 데모</a>: 대시보드, 작업 관리자, 명령 프롬프트 RemoteApp이 네이티브 Linux 창으로 실행되고 옆의 Linux 터미널에서 시스템 정보(`fastfetch`)를 보여 줍니다.</sub>
 
 [![Beta](https://img.shields.io/badge/status-beta-orange?style=for-the-badge)](#상태-베타)
 [![Latest](https://img.shields.io/github/v/release/kernalix7/winpodx?include_prereleases&style=for-the-badge&label=latest&color=2962FF)](https://github.com/kernalix7/winpodx/releases)
