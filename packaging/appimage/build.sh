@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
 # Local AppImage build helper.
 #
-# Builds an x86_64 AppImage of winpodx using python-appimage. The
-# resulting `winpodx-<version>-x86_64.AppImage` lands in this
-# directory. CI uses the same flow via .github/workflows/appimage-
-# publish.yml.
+# Builds an x86_64 AppImage for local development only. This path skips
+# release provenance and license gates; do not redistribute its output.
 #
 # Prerequisites (host):
 #   - Python 3.11+ with pip
@@ -13,7 +11,7 @@
 #   - Internet access (PySide6 + Pillow + cairosvg wheels pulled from PyPI)
 #
 # Output:
-#   - winpodx-<version>-x86_64.AppImage in packaging/appimage/
+#   - local-only-WinPodX-x86_64.AppImage in packaging/appimage/
 #
 # The recipe directory describes a "lean" Thin AppImage: Python runtime +
 # winpodx wheel + PySide6 (Qt6) + reverse-open extras. System binaries
@@ -33,6 +31,8 @@ REPO_ROOT="$(cd "${HERE}/../.." && pwd)"
 
 cd "${REPO_ROOT}"
 
+echo "[appimage] Local development build only -- do not redistribute; release checks are not run." >&2
+
 echo "[appimage] Building winpodx wheel + sdist into ./dist/ ..."
 python3 -m pip install --upgrade build python-appimage >/dev/null
 python3 -m build --outdir dist
@@ -48,27 +48,32 @@ fi
 echo "[appimage] Using wheel: ${WHEEL}"
 
 WHEEL_ABS="$(readlink -f "${WHEEL}")"
-REQ="${HERE}/recipe/requirements.txt"
+BUILD_DIR="$(mktemp -d)"
+trap 'rm -rf -- "${BUILD_DIR}"' EXIT
+cp -R "${HERE}/recipe" "${BUILD_DIR}/recipe"
+REQ="${BUILD_DIR}/recipe/requirements.txt"
 # Pin to absolute path of the freshly-built wheel + keep the extras so
 # pip pulls PySide6 + Pillow + cairosvg into the AppImage.
 printf '%s[gui,reverse-open]\n' "${WHEEL_ABS}" > "${REQ}"
 
 cd "${HERE}"
 echo "[appimage] Running python-appimage build ..."
-python3 -m python_appimage build app -p 3.11 recipe/
+(cd "${BUILD_DIR}" && python3 -m python_appimage build app -p 3.11 recipe/)
 
-echo "[appimage] Resulting AppImage(s):"
-ls -lh winpodx-*-x86_64.AppImage 2>/dev/null || {
+BUILT="${BUILD_DIR}/WinPodX-x86_64.AppImage"
+if [ ! -f "${BUILT}" ]; then
     echo "[appimage] No AppImage produced. Check python-appimage output above." >&2
     exit 1
-}
+fi
+APP="local-only-WinPodX-x86_64.AppImage"
+mv -- "${BUILT}" "${APP}"
+echo "[appimage] Local-only output: ${APP}"
 
 # Slim the bundled Qt6 to match the CI release artefact: PySide6 wheels
 # ship the whole Qt6 stack (QtWebEngine etc.), but winpodx links only
 # QtCore/QtGui/QtWidgets/QtSvg/QtDBus. Extract -> prune -> repack. Best-
 # effort locally: if appimagetool isn't on PATH, the slimmed AppDir is left
 # in squashfs-root/ and CI still slims the release build.
-APP="$(ls -t winpodx-*-x86_64.AppImage | head -n1)"
 echo "[appimage] Slimming bundled Qt6 in ${APP} ..."
 rm -rf squashfs-root
 "./${APP}" --appimage-extract >/dev/null
@@ -88,6 +93,4 @@ else
     rm -rf squashfs-root
 fi
 
-# Restore the recipe to its committed shape so the next git status is clean.
-printf 'winpodx[gui,reverse-open]\n' > "${REQ}"
-echo "[appimage] Done."
+echo "[appimage] Done. ${APP} is local-only and must not be redistributed."

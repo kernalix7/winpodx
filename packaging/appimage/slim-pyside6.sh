@@ -53,6 +53,11 @@ DROP_MODULES=(
   TextToSpeech HttpServer Coap Mqtt
   VirtualKeyboard VirtualKeyboardSettings
   ShaderTools Insight InsightTracker
+  CanvasPainter Graphs2DImpl Quick3DHelpersImpl Quick3DIblBaker QuickTimelineBlendTrees
+  Lottie LottieVectorImageGenerator LottieVectorImageHelpers VirtualKeyboardQml
+  WaylandCompositor WaylandEglCompositorHwIntegration
+  3DQuickLogic LabsStyleKit QmlFeatures QmlDesignSupport QmlNetwork WebViewQuick
+  QuickShapesDesignHelpers QuickVectorImageHelpers
 )
 
 for mod in "${DROP_MODULES[@]}"; do
@@ -65,22 +70,34 @@ done
 rm -rf "$QT/qml"            # QML modules (QtQuick/QtQml gone)
 rm -rf "$QT/resources"      # QtWebEngine .pak / icudtl resources (~100 MB)
 rm -rf "$QT/translations"   # Qt + WebEngine .qm catalogs (winpodx UI is English / own i18n)
-rm -f  "$QT/libexec/QtWebEngineProcess"
+rm -rf "$QT/libexec"        # web engine and build-time Qt tools
 
 # FFmpeg libraries are bundled solely for QtMultimedia (dropped above), so
 # they are orphaned now — nothing left in the bundle links them (~22 MB).
 rm -f  "$QT/lib"/lib{avcodec,avformat,avutil,avfilter,avdevice,swscale,swresample}.so*
+rm -f  "$QT/lib"/libQt6FFmpegStub-*.so* "$PYSIDE"/libpyside6qml.abi3.so*
+
+# Qt Quick's private labs and style libraries have no surviving QML runtime.
+rm -f  "$QT/lib"/libQt6{Labs,QuickControls2}*.so*
 
 # Plugin categories that belong only to dropped modules. KEEP: platforms,
-# platformthemes, imageformats, iconengines (SVG icons!), wayland-*,
+# platformthemes, imageformats, iconengines (SVG icons!), Wayland client plugins,
 # xcbglintegrations, egldeviceintegrations, generic, tls, styles,
 # platforminputcontexts.
 for plug in multimedia sqldrivers webview position sensors texttospeech \
             assetimporters geometryloaders renderplugins renderers sceneparsers \
             qmltooling scxmldatamodel designer virtualkeyboard canbus gamepads \
-            qmllint help; do
+            qmllint help geoservices wayland-graphics-integration-server; do
   rm -rf "$QT/plugins/$plug"
 done
+
+# Remove GPL-only plugins in otherwise retained categories, and the PDF
+# image plugin whose required QtPdf library was removed above.
+rm -f "$QT/plugins/platforminputcontexts/libqtvirtualkeyboardplugin.so" \
+      "$QT/plugins/vectorimageformats/libqlottievectorimage.so" \
+      "$QT/plugins/imageformats/libqpdf.so"
+# Qt's wheel does not ship the GBM library required by this plugin.
+rm -f "$QT/plugins/egldeviceintegrations/libqeglfs-kms-integration.so"
 
 # PySide6 / Qt developer tooling + build cruft never needed at runtime.
 rm -rf "$PYSIDE/Designer" "$PYSIDE/examples" "$PYSIDE/include" "$PYSIDE/typesystems" \

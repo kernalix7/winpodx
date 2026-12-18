@@ -14,6 +14,8 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
+import subprocess
 import sys
 import tarfile
 from pathlib import Path
@@ -31,8 +33,231 @@ import provenance_dpkg as dpkg  # noqa: E402
 import provenance_elf as elf  # noqa: E402
 import provenance_manifest as manifest  # noqa: E402
 import provenance_pins as pins  # noqa: E402
+import provenance_qt as qt  # noqa: E402
 import provenance_sources as sources  # noqa: E402
 import provenance_wheels as wheels  # noqa: E402
+
+_GPL_QT_MODULES = (
+    "CanvasPainter Graphs2DImpl Quick3DHelpersImpl Quick3DIblBaker QuickTimelineBlendTrees "
+    "Lottie LottieVectorImageGenerator LottieVectorImageHelpers VirtualKeyboardQml "
+    "WaylandCompositor WaylandEglCompositorHwIntegration"
+).split()
+_REMOVED_QT_FILES = (
+    "PySide6/QtCanvasPainter.abi3.so",
+    *(f"PySide6/Qt/lib/libQt6{name}.so.6" for name in _GPL_QT_MODULES),
+    "PySide6/Qt/plugins/platforminputcontexts/libqtvirtualkeyboardplugin.so",
+    "PySide6/Qt/plugins/vectorimageformats/libqlottievectorimage.so",
+    "PySide6/Qt/plugins/wayland-graphics-integration-server/libqt-wayland-compositor-drm-egl.so",
+    "PySide6/Qt/plugins/imageformats/libqpdf.so",
+)
+_WAYLAND_CLIENT = (
+    "PySide6/Qt/lib/libQt6WaylandClient.so.6",
+    "PySide6/Qt/plugins/platforms/libqwayland.so",
+)
+
+
+def _write_fixture(root: Path, path: str | Path, data: bytes) -> None:
+    dest = root / path
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(data)
+
+
+def test_qt_prune_removes_gpl_remnants_and_preserves_wayland_client(tmp_path):
+    for path in (*_REMOVED_QT_FILES, *_WAYLAND_CLIENT):
+        _write_fixture(tmp_path, path, b"\x7fELF")
+    subprocess.run(
+        ["bash", APPIMAGE_DIR / "slim-pyside6.sh", tmp_path / "PySide6"], check=True, timeout=30
+    )
+    assert all(not (tmp_path / path).exists() for path in _REMOVED_QT_FILES)
+    assert not (tmp_path / "PySide6/Qt/plugins/wayland-graphics-integration-server").exists()
+    assert all((tmp_path / path).is_file() for path in _WAYLAND_CLIENT)
+
+
+@pytest.fixture
+def native_qt_payload(tmp_path):
+    site = tmp_path / qt.SITE_PACKAGES
+    native_paths = (*_WAYLAND_CLIENT, "PySide6/Qt/lib/libicuuc.so.73", "shiboken6/Shiboken.abi3.so")
+    packages = {
+        "pyside6_essentials": ("PySide6_Essentials", "6.12.0", "a" * 64),
+        "shiboken6": ("shiboken6", "6.12.0", "b" * 64),
+        "pyside6_pdf": ("PySide6-Pdf", "6.12.0.140", "c" * 64),
+    }
+    rows = [
+        f"wheel {package} {version} {sha256}\n"
+        for package, (_, version, sha256) in packages.items()
+    ]
+    installed_records: dict[str, list[str]] = {package: [] for package in packages}
+    for path in native_paths:
+        data = b"\x7fELF" + path.encode()
+        _write_fixture(site, path, data)
+        package = "shiboken6" if path.startswith("shiboken6/") else "pyside6_essentials"
+        rows.append(f"{hashlib.sha256(data).hexdigest()} {package} {path}\n")
+        installed_records[package].append(f"{path},,\n")
+    for package, (_, version, _) in packages.items():
+        record = f"{package}-{version}.dist-info/RECORD"
+        rows_for_package = [*installed_records[package], f"{record},,\n"]
+        _write_fixture(site, record, "".join(rows_for_package).encode())
+    inventory = tmp_path / "inventory.txt"
+    inventory.write_text("".join(rows), encoding="utf-8")
+    _write_fixture(tmp_path, qt.NOTICE_DIR / "pyside6/LGPL-3.0-only.txt", b"LGPL-3.0")
+    icu = (APPIMAGE_DIR / "licenses/icu-73.2/LICENSE").read_bytes()
+    _write_fixture(tmp_path, qt.ICU_NOTICE, icu)
+    wheels = {
+        "qt_version": "6.12.0",
+        "wheels": [
+            {"name": name, "version": version, "sha256": sha256}
+            for name, version, sha256 in packages.values()
+        ],
+    }
+    return tmp_path, wheels, inventory
+
+
+def test_qt_native_gate_records_exact_ownership_and_source(native_qt_payload):
+    records = qt.collect_qt_native(*native_qt_payload)
+    assert len(records) == 4
+    appdir = native_qt_payload[0]
+    by_name = {Path(record["path"]).name: record for record in records}
+    assert by_name["libqwayland.so"]["owner"] == "Qt"
+    assert by_name["libqwayland.so"]["package"] == "pyside6_essentials"
+    assert by_name["Shiboken.abi3.so"]["owner"] == "shiboken6"
+    icu = by_name["libicuuc.so.73"]
+    assert icu["owner"] == "ICU"
+    assert icu["version"] == "73.2"
+    assert icu["sha256"] == hashlib.sha256((appdir / icu["path"]).read_bytes()).hexdigest()
+    assert "Unicode" in icu["license"]
+    assert icu["source"]["url"].endswith("/release-73-2/icu4c")
+    assert icu["notice"] == qt.ICU_NOTICE.as_posix()
+
+
+@pytest.mark.parametrize("change", ["version", "sha256", "missing", "extra"])
+def test_qt_native_gate_checks_complete_pip_wheel_lock(native_qt_payload, change):
+    _, report, _ = native_qt_payload
+    # PDF contributes no retained ELF, but its archive must still match.
+    pdf = report["wheels"][-1]
+    if change == "version":
+        pdf["version"] = "6.12.0.141"
+    elif change == "sha256":
+        pdf["sha256"] = "e" * 64
+    elif change == "missing":
+        report["wheels"].pop()
+    else:
+        report["wheels"].append({**pdf, "name": "PySide6-WebEngine"})
+    with pytest.raises(pins.ProvenanceError, match="Qt family wheel version/SHA256"):
+        qt.collect_qt_native(*native_qt_payload)
+
+
+@pytest.mark.parametrize("relative", ["other_package/native.so", "../../../bin/native-helper"])
+def test_qt_native_gate_checks_record_paths_outside_qt_package_dirs(native_qt_payload, relative):
+    appdir, _, inventory = native_qt_payload
+    site = appdir / qt.SITE_PACKAGES
+    record = site / "pyside6_essentials-6.12.0.dist-info/RECORD"
+    with record.open("a", encoding="utf-8") as output:
+        output.write(f"{relative},,\n")
+    data = b"\x7fELF"
+    _write_fixture(site, relative, data)
+    with pytest.raises(pins.ProvenanceError, match="unreviewed native Qt file"):
+        qt.collect_qt_native(*native_qt_payload)
+    with inventory.open("a", encoding="utf-8") as output:
+        output.write(f"{hashlib.sha256(data).hexdigest()} pyside6_essentials {relative}\n")
+    delivered = (site / relative).resolve().relative_to(appdir).as_posix()
+    assert delivered in {file["path"] for file in qt.collect_qt_native(*native_qt_payload)}
+
+
+@pytest.mark.parametrize("produces_image", [True, False])
+def test_local_builder_uses_only_fresh_python_appimage_output(tmp_path, produces_image):
+    appimage = tmp_path / "packaging/appimage"
+    recipe = appimage / "recipe/requirements.txt"
+    original = b"# Committed requirements\nwinpodx[gui,reverse-open]\n"
+    _write_fixture(appimage, "recipe/requirements.txt", original)
+    _write_fixture(appimage, "build.sh", (APPIMAGE_DIR / "build.sh").read_bytes())
+    stale = appimage / "WinPodX-x86_64.AppImage"
+    stale.write_text("stale", encoding="utf-8")
+    legacy = appimage / "winpodx-0.0.0-x86_64.AppImage"
+    legacy.write_text("legacy", encoding="utf-8")
+    fake_python = tmp_path / "bin/python3"
+    _write_fixture(
+        tmp_path,
+        "bin/python3",
+        b"""#!/bin/sh
+set -eu
+case "$2" in
+    pip) ;;
+    build) mkdir -p dist; touch dist/winpodx-0.0.0-py3-none-any.whl ;;
+    python_appimage)
+        if [ "$PRODUCES_IMAGE" = yes ]; then
+            printf '#!/bin/sh\\nmkdir squashfs-root\\n' > WinPodX-x86_64.AppImage
+            chmod +x WinPodX-x86_64.AppImage
+        fi ;;
+    *) exit 1 ;;
+esac
+""",
+    )
+    fake_python.chmod(0o755)
+    proc = subprocess.run(
+        ["bash", appimage / "build.sh"],
+        env={
+            "PATH": f"{fake_python.parent}{os.pathsep}{os.environ['PATH']}",
+            "PRODUCES_IMAGE": "yes" if produces_image else "no",
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    local = appimage / "local-only-WinPodX-x86_64.AppImage"
+    if produces_image:
+        assert proc.returncode == 0, proc.stderr
+        assert local.read_text(encoding="utf-8").startswith("#!/bin/sh\n")
+    else:
+        assert proc.returncode != 0
+        assert "No AppImage produced" in proc.stderr
+        assert not local.exists()
+    assert stale.read_text(encoding="utf-8") == "stale"
+    assert legacy.read_text(encoding="utf-8") == "legacy"
+    assert recipe.read_bytes() == original
+
+
+@pytest.mark.parametrize("path", _REMOVED_QT_FILES)
+def test_qt_native_gate_blocks_known_remnants_even_if_reviewed(native_qt_payload, path):
+    appdir, _, inventory = native_qt_payload
+    data = b"\x7fELF"
+    _write_fixture(appdir / qt.SITE_PACKAGES, path, data)
+    with inventory.open("a", encoding="utf-8") as output:
+        output.write(f"{hashlib.sha256(data).hexdigest()} pyside6_essentials {path}\n")
+    with pytest.raises(pins.ProvenanceError, match="GPL-only Qt component|orphan Qt PDF plugin"):
+        qt.collect_qt_native(*native_qt_payload)
+
+
+def test_qt_native_gate_rejects_unreviewed_native_file_without_so_suffix(native_qt_payload):
+    appdir = native_qt_payload[0]
+    _write_fixture(appdir / qt.SITE_PACKAGES, "PySide6/Qt/libexec/helper", b"\x7fELF")
+    with pytest.raises(pins.ProvenanceError, match="unreviewed native Qt file"):
+        qt.collect_qt_native(*native_qt_payload)
+
+
+def test_qt_native_gate_rejects_changed_reviewed_file(native_qt_payload):
+    appdir = native_qt_payload[0]
+    _write_fixture(appdir / qt.SITE_PACKAGES, _WAYLAND_CLIENT[0], b"\x7fELFchanged")
+    with pytest.raises(pins.ProvenanceError, match="differs from the reviewed bytes"):
+        qt.collect_qt_native(*native_qt_payload)
+
+
+def test_qt_native_gate_rejects_missing_reviewed_file(native_qt_payload):
+    appdir = native_qt_payload[0]
+    (appdir / qt.SITE_PACKAGES / _WAYLAND_CLIENT[0]).unlink()
+    with pytest.raises(pins.ProvenanceError, match="incomplete Qt native inventory"):
+        qt.collect_qt_native(*native_qt_payload)
+
+
+@pytest.mark.parametrize("replace_notice", [False, True])
+def test_qt_native_gate_requires_exact_icu_notice(native_qt_payload, replace_notice):
+    notice = native_qt_payload[0] / qt.ICU_NOTICE
+    if replace_notice:
+        notice.write_bytes(b"wrong ICU notice")
+    else:
+        notice.unlink()
+    with pytest.raises(pins.ProvenanceError, match="ICU 73.2 notice missing or altered"):
+        qt.collect_qt_native(*native_qt_payload)
+
 
 TOY_COPYRIGHT = (
     "Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\n"
