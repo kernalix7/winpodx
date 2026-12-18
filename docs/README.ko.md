@@ -20,7 +20,7 @@ curl -fsSL https://raw.githubusercontent.com/kernalix7/winpodx/main/uninstall.sh
   <img src="images/gui-dashboard.png" alt="pod 제어, 리소스 표시 및 실행 중인 앱을 보여주는 WinPodX Dashboard" width="720">
 </a>
 
-<sub>WinPodX Dashboard (0.11.0 레이아웃). <a href="images/demo.png">이전 RemoteApp 데모 (0.6.0 레이아웃)</a>.</sub>
+<sub>WinPodX 대시보드. <a href="images/demo.png">합성 데모</a>: 대시보드, 작업 관리자, 명령 프롬프트 RemoteApp이 네이티브 Linux 창으로 실행되고 옆의 Linux 터미널에서 시스템 정보(`fastfetch`)를 보여 줍니다.</sub>
 
 [![Beta](https://img.shields.io/badge/status-beta-orange?style=for-the-badge)](#상태-베타)
 [![Latest](https://img.shields.io/github/v/release/kernalix7/winpodx?include_prereleases&style=for-the-badge&label=latest&color=2962FF)](https://github.com/kernalix7/winpodx/releases)
@@ -56,7 +56,7 @@ curl -fsSL https://raw.githubusercontent.com/kernalix7/winpodx/main/uninstall.sh
 
 > ### 상태: 베타
 >
-> WinPodX는 활발히 개발 중이며 현재 버전은 **v0.12.1**입니다.
+> WinPodX는 활발히 개발 중이며 현재 버전은 **v0.13.0**입니다.
 >
 > - 데스크톱 앱의 6 페이지 Windows 스타일 setup 마법사 (Welcome, Configuration, Prerequisites, Review, Install, Finish). 저장소 디렉터리와 로컬 Windows ISO를 한 곳에서 선택
 > - CLI·GUI 설치 진행 표시, GUI 대화 상자 공통 창 장식, 지역화된 설치 메시지

@@ -20,7 +20,7 @@ curl -fsSL https://raw.githubusercontent.com/kernalix7/winpodx/main/uninstall.sh
   <img src="docs/images/gui-dashboard.png" alt="WinPodX Dashboard with pod controls, resource rings and running apps" width="720">
 </a>
 
-<sub>WinPodX Dashboard (0.11.0 layout). <a href="docs/images/demo.png">Earlier RemoteApp demo (0.6.0 layout)</a>.</sub>
+<sub>WinPodX Dashboard. <a href="docs/images/demo.png">Composite demo</a>: the Dashboard, Task Manager and Command Prompt RemoteApps as native Linux windows next to a Linux terminal showing system info (`fastfetch`).</sub>
 
 [![Beta](https://img.shields.io/badge/status-beta-orange?style=for-the-badge)](#status-beta)
 [![Latest](https://img.shields.io/github/v/release/kernalix7/winpodx?include_prereleases&style=for-the-badge&label=latest&color=2962FF)](https://github.com/kernalix7/winpodx/releases)
@@ -57,7 +57,7 @@ curl -fsSL https://raw.githubusercontent.com/kernalix7/winpodx/main/uninstall.sh
 
 > ### Status: Beta
 >
-> WinPodX is in active development, **v0.12.1**.
+> WinPodX is in active development, **v0.13.0**.
 >
 > - A six-page Windows-style setup wizard in the desktop app (Welcome, Configuration, Prerequisites, Review, Install, Finish), with storage directory and a local Windows ISO picked from one place
 > - Setup progress in CLI and GUI, shared GUI dialog chrome, and localized installer messages
