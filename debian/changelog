@@ -1,3 +1,14 @@
+winpodx (0.13.0) unstable; urgency=medium
+
+  * Prefer SDL3 FreeRDP for native Wayland RemoteApps and build a patched
+    managed client for window identities and icons.
+  * Add winpodx install compact-disk, opt-in Windows document icons and a
+    Windows Desktop launcher action.
+  * Refresh 0.12.1 guests on upgrade and harden manual RDP security, guest
+    icons, proxy handling and log privacy. See CHANGELOG.md for details.
+
+ -- Kim DaeHyun <kernalix7@kodenet.io>  Fri, 18 Dec 2026 07:09:14 +0000
+
 winpodx (0.12.1) unstable; urgency=medium
 
   * Preserve the SHA256-pinned rdprrap ZIP during Debian and Fedora packaging
