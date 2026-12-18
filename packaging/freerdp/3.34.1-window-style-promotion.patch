@@ -1,3 +1,7 @@
+SPDX-License-Identifier: Apache-2.0
+WinPodX patch by Kim DaeHyun, introduced in 033263cb (#928).
+Allows an unrealized popup to become a top-level RemoteApp window.
+
 --- a/client/SDL/SDL3/sdl_rail_window.cpp
 +++ b/client/SDL/SDL3/sdl_rail_window.cpp
 @@ -703,10 +703,14 @@

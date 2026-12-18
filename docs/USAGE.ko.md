@@ -324,7 +324,7 @@ PCI 카드를 할당하기 전에 호스트 IOMMU를 활성화하고 Linux에서
 
 ## bare-metal 호환 모드 (하이퍼바이저 숨김)
 
-일부 소프트웨어는 하이퍼바이저가 감지되면 실행을 거부합니다 — 대표적으로 Nvidia 소비자 GPU 드라이버(KVM 감지 시 **code 43**, GPU 패스스루의 흔한 차단 원인)와 런치게이트 VM 체크가 있는 앱들. `cfg.pod.disguise_level` (#246) 이 KVM/QEMU 시그니처를 게스트에서 숨겨 물리 PC 처럼 보이게 합니다. **3단계, 기본값 `balanced`**:
+일부 소프트웨어는 VM에서 실행을 거부합니다. 예를 들어 일부 Nvidia GPU 드라이버는 GPU 패스스루 환경에서 KVM을 감지하면 **code 43** 오류를 표시합니다. `cfg.pod.disguise_level` (#246)은 게스트에 노출되는 KVM/QEMU 시그니처를 숨겨 물리 PC처럼 보이게 합니다. **3단계, 기본값 `balanced`**:
 
 | 레벨 | 동작 | 성능 |
 |------|------|------|
@@ -344,7 +344,7 @@ GUI에서도 선택 가능: **Settings → Bare-metal compatibility**. 어느 �
 
 **고급 — 패치된 QEMU 이미지 (`winpodx disguise build-image`):** 일부 VM 마커(ACPI OEM `BOCHS`, 디스크 모델 `QEMU HARDDISK`)는 QEMU에 컴파일된 문자열이라 커맨드라인 인자로 못 바꿉니다. `winpodx disguise build-image` 를 실행하면 그 문자열을 **호스트의 실제 벤더 + 디스크 모델**로 패치한 커스텀 dockur 이미지를 빌드하고 `cfg.pod.disguise_image` 를 설정해 `max`에서 사용합니다. 호스트 값은 `/sys`에서 root 없이 읽고 어디에도 커밋하지 않으며, 빌드는 약 20–40분 걸리고 이미지는 로컬에만 남습니다. winpodx는 `packaging/qemu-disguise/`의 패치 레시피만 배포(패치된 바이너리 없음). PCI 벤더 ID는 일부러 안 건드림(스푸핑하면 dockur virtio-serial이 깨짐). 그 디렉터리 README 참고.
 
-**안티치트 우회 아님.** 캐주얼 탐지기와 VM 거부 앱(code 43, DRM/런치게이트)용 시그니처 레벨 숨김입니다. 커널 안티치트(EAC/BattlEye/Vanguard)는 **못 피합니다** — 하드웨어 attestation(TPM + Secure Boot)과 게스트가 위조 못 하는 VM-exit 타이밍에 의존하며, 온라인 게임 안티치트 우회는 게임 ToS 위반입니다.
+**안티치트 우회 아님.** 이 호환 모드는 VM에서 실행을 거부하는 소프트웨어에 노출되는 VM 시그니처만 바꿉니다. 커널 안티치트(EAC/BattlEye/Vanguard)는 **못 피합니다** — 하드웨어 attestation(TPM + Secure Boot)과 게스트가 위조 못 하는 VM-exit 타이밍에 의존하며, 온라인 게임 안티치트 우회는 게임 ToS 위반입니다.
 
 디스크 확대는 게이트됨: dockur 디스크는 sparse 라 광고 크기를 키워도 호스트 공간을 즉시 먹지 않지만, 호스트 여유 공간이 충분할 때만(10 GiB / 10 % 예약 유지) 올립니다. 작은 호스트에선 그대로 두고 경고만 출력. 구버전 `disguise_hypervisor = false` 키도 계속 작동 — `off` 로 매핑됩니다.
 

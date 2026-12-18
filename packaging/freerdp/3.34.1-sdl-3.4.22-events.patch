@@ -1,3 +1,8 @@
+SPDX-License-Identifier: Apache-2.0
+Backport of FreeRDP commit afaa5ee40d601be137da26370f5a8340bb5f0a07
+by Armin Novak <armin.novak@thincast.com>, adapted to FreeRDP 3.34.1.
+https://github.com/FreeRDP/FreeRDP/commit/afaa5ee40d601be137da26370f5a8340bb5f0a07
+
 --- a/client/SDL/SDL3/sdl_utils.cpp
 +++ b/client/SDL/SDL3/sdl_utils.cpp
 @@ -295,7 +295,7 @@

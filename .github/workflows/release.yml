@@ -73,6 +73,12 @@ jobs:
         run: python -m build
       - name: Check distribution metadata
         run: python -m twine check dist/*
+      - name: Check built distribution contents
+        run: |
+          python -m pip install dist/*.whl pytest
+          export WINPODX_PAYLOAD_WHEEL="$(realpath dist/*.whl)"
+          export WINPODX_PAYLOAD_SDIST="$(realpath dist/*.tar.gz)"
+          pytest -q tests/test_release_payload_contract.py
       - uses: actions/upload-artifact@v4
         with:
           name: dist

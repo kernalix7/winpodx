@@ -7,6 +7,13 @@ Files: *
 Copyright: 2026 Kim DaeHyun <kernalix7@kodenet.io>
 License: MIT
 
+Files: packaging/freerdp/*
+Copyright: 2026 Kim DaeHyun <kernalix7@kodenet.io>
+           FreeRDP contributors, including Armin Novak and Ibrahim Sevinc
+License: Apache-2.0
+Comment: Source-only managed FreeRDP recipe and patches, including the SDL
+ event guard backport from FreeRDP commit afaa5ee40d60 by Armin Novak.
+
 Files: config/oem/rdprrap-*-windows-x64.zip
 Copyright: 2026 Kim DaeHyun <kernalix7@kodenet.io>
 License: MIT and Apache-2.0
@@ -50,10 +57,11 @@ Comment: Pre-built WinPodX-owned Rust stub (source at
  reverse-open listener. Same MIT terms as WinPodX.
  .
  The binary is statically linked, so the following crates are compiled into
- it. Both are dual-licensed MIT OR Apache-2.0 and compatible with the MIT
- terms above. The source manifest declares dependency ranges; Cargo.lock is
- not tracked, so exact resolved versions must be inventoried from the build
- that produces the prebuilt binary whenever it is regenerated:
+ it under their MIT option. Exact resolved versions are recorded in
+ config/oem/reverse-open/shim/bin/licenses/provenance/Cargo.lock.txt.
+ The same bin directory contains THIRD_PARTY_NOTICES.txt and the licenses/
+ inventory, including the Rust standard library notices and license texts
+ under licenses/rust-std-1.99.0-nightly/.
  .
  getrandom (MIT OR Apache-2.0) - crypto-quality randomness for the request
  UUID, routed to BCryptGenRandom on Windows targets.
@@ -61,6 +69,12 @@ Comment: Pre-built WinPodX-owned Rust stub (source at
  .
  winresource and its toml/serde dependencies are build-time only (they stamp
  the PE VERSIONINFO resource) and are not linked into the shipped binary.
+
+Files: src/winpodx/gui/icons/usb.svg
+       src/winpodx/gui/icons/LICENSE-bootstrap-icons.txt
+Copyright: 2019-2024 The Bootstrap Authors
+License: MIT
+Comment: Unmodified Bootstrap Icons usb-symbol.svg, from https://github.com/twbs/icons.
 
 Files: src/winpodx/gui/fonts/selawk.ttf
        src/winpodx/gui/fonts/selawkb.ttf
@@ -93,10 +107,9 @@ License: MIT
  SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 License: Apache-2.0
- The rdprrap bundle ports code from stascorp/rdpwrap, licensed under the
- Apache License, Version 2.0. On Debian systems the complete license text
- is at `/usr/share/common-licenses/Apache-2.0`; the bundled ZIP also ships
- the verbatim upstream text under `vendor/licenses/`.
+ On Debian systems the complete Apache License, Version 2.0 text is at
+ /usr/share/common-licenses/Apache-2.0. Copies also accompany the rdprrap
+ ZIP under vendor/licenses/ and the FreeRDP recipe in packaging/freerdp/LICENSE.
 
 License: OFL-1.1
  Copyright 2015, Microsoft Corporation (www.microsoft.com), with Reserved

@@ -48,6 +48,9 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ### Changed
 
+- Clarify that bare-metal compatibility defaults to `balanced` and describe its VM compatibility use in neutral terms.
+- Document the managed FreeRDP client’s Apache-2.0 patch provenance and mark modified sources, crediting Armin Novak for the SDL event backport. Complete the Debian notices for the USB icon and reverse-open shim.
+- Remove unused screenshots and the unreferenced Teams diagnostic from the release, and point the README stars badges at the repository.
 - Prefer SDL3 FreeRDP 3.33.1+ for native Wayland RemoteApps in auto mode. SDL sends each monitor separately without `/span` or XWayland. X11, full desktop, and explicit client sources keep their existing selection. Thanks @kernalix7 for testing.
 - On Wayland, `install.sh` can install the missing SDL3 FreeRDP 3.33.1+ client from enabled distro repositories in auto mode, even when X11 FreeRDP is already present. An unavailable client does not block installation. Thanks @kernalix7 for reporting the gap.
 - Update the default x86_64 dockur/windows image to v6.06 (#888), verified with a disposable Windows guest, authenticated agent execution, and an active RDP desktop session. The ARM64 image pin and existing CPU/network compatibility controls remain unchanged pending hardware qualification. Thanks @github-actions[bot] for the update report.
@@ -62,6 +65,9 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 - Ship the ICU 73.2 and cffi-bundled libffi 3.4.6 notices in the AppImage, remove unused GPL-only Qt components, and gate releases on a reviewed Qt native inventory without removing Wayland client support.
 - Bind the AppImage Qt review to exact wheel archives and their installed files, and prevent local builds from picking up stale AppImages.
+- Keep the website translation generator out of the source archive alongside its website inputs.
+- Preserve compatible managed FreeRDP clients during upgrades that skip dependency installation, and add the new provenance notice without rebuilding.
+- Exclude local logs and notes from Python distribution artifacts and limit the source archive to build, documentation, and test inputs.
 - Setup accepts 8 GB hosts even when Linux reports less usable RAM due to hardware and kernel reservations, while still checking that the selected VM leaves RAM for the host (#952). Thanks @snappyhaswell.
 - Warn rather than block setup or pod startup when the selected VM leaves less than 2 GiB of usable RAM for Linux; hosts with less than 7 GiB usable are still blocked (#952). Thanks @snappyhaswell.
 - Apply only the host RAM checks when starting or restarting pods from the CLI or tray, without requiring spare disk space reserved for setup.

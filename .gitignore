@@ -71,6 +71,10 @@ config/oem/reverse-open/shim/target/
 .coverage
 htmlcov/
 
+# Local logs and maintainer notes.
+*.log
+/notes/
+
 # Editor / OS scratch files.
 *.tmp
 *.bak

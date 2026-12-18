@@ -78,12 +78,38 @@ Issues = "https://github.com/kernalix7/winpodx/issues"
 Funding = "https://ko-fi.com/kernalix7"
 "Funding (KR)" = "https://fairy.hada.io/@kernalix7"
 
+[tool.hatch.build.targets.sdist]
+include = [
+    "/.gitignore",  # Preserve exclusions when rebuilding from this archive.
+    # Keep the workflows read by the packaging tests.
+    "/.github/workflows/appimage-publish.yml",
+    "/.github/workflows/arch-publish.yml",
+    "/pyproject.toml",
+    "/flake.nix",
+    "/flake.lock",
+    "/src/",
+    "/config/",
+    "/data/",
+    "/scripts/",
+    "/install.sh",
+    "/uninstall.sh",
+    "/debian/",
+    "/packaging/",
+    "/LICENSE",
+    "/THIRD_PARTY_LICENSES.md",
+    "/*.md",
+    "/docs/",
+    "/tests/",
+]
+# This generator needs web/, which is not shipped in the sdist.
+exclude = ["/scripts/gen_web_i18n.py"]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/winpodx"]
 # Hatchling matches shared-data files against exclude patterns by their
 # *destination* path (share/winpodx/...), so the patterns below are written
 # against that layout. They keep rebuild-only material out of the runtime
-# payload while the sdist (default full VCS tree) retains every source:
+# payload while the sdist retains the rebuild sources:
 # - the shim ships pre-built under shim/bin/ (plus its notices); the Rust
 #   rebuild sources (Cargo.toml/build.rs/src/, regenerable target/) and
 #   Cargo.lock stay sdist-only;
@@ -91,6 +117,7 @@ packages = ["src/winpodx"]
 # Unknown future notice files (LICENSE*/NOTICE*/build-provenance*) under the
 # shim are NOT excluded — only the exact rebuild sources are.
 exclude = [
+    "*.log",
     "share/winpodx/config/oem/reverse-open/shim/.gitignore",
     "share/winpodx/config/oem/reverse-open/shim/Cargo.toml",
     "share/winpodx/config/oem/reverse-open/shim/Cargo.lock",

@@ -1,3 +1,7 @@
+SPDX-License-Identifier: Apache-2.0
+WinPodX patch by Kim DaeHyun, introduced in 033263cb (#928).
+Retries RemoteApp identity lookup when the server supplies a later title.
+
 --- a/client/SDL/SDL3/sdl_rail.cpp
 +++ b/client/SDL/SDL3/sdl_rail.cpp
 @@ -1170,7 +1170,12 @@

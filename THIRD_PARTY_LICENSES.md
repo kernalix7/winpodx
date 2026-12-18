@@ -232,13 +232,26 @@ The local-copy installer retains that recipe and this aggregate notice file.
 This is an optional host-side image-build recipe, not a Windows-guest QEMU
 binary or a guest-side source offer.
 
+## FreeRDP managed client (built locally)
+
+For native Wayland RemoteApps, the curl installer can build a managed SDL3
+FreeRDP 3.34.1 client locally from a SHA-256-pinned upstream archive. The
+Apache-2.0 recipe and patches are in `packaging/freerdp/`, next to their
+`LICENSE`. The SDL event guard backports [Armin Novak's FreeRDP commit
+`afaa5ee40d60`](https://github.com/FreeRDP/FreeRDP/commit/afaa5ee40d601be137da26370f5a8340bb5f0a07);
+the other patches are WinPodX RemoteApp window fixes. The recipe marks the
+modified sources and installs the upstream license and a change notice beside
+the local client. The wheel does not ship the recipe or the resulting client.
+The Thin AppImage instead bundles distro-built FreeRDP, as described above.
+
 ## Runtime system dependencies (not vendored)
 
 Installed by `install.sh` via the host's package manager, or by the user.
 This is the default for every install path; the Thin AppImage above bundles
 FreeRDP but still relies on a host-installed container runtime:
 
-- **FreeRDP 3+** — Apache-2.0 (bundled in the AppImage only)
+- **FreeRDP 3+** — Apache-2.0 (system package when not using the bundled or
+  locally built client described above)
 - **Podman** / Docker — Apache-2.0 / Apache-2.0 (never bundled)
 - **Microsoft Windows** — governed by Microsoft's applicable terms; the user
   supplies the required license and entitlements. Activation alone does not
