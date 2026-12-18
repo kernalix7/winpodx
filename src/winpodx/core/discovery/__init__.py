@@ -42,6 +42,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from winpodx.core.app import _valid_app_executable, _valid_app_label
 from winpodx.core.app import discovered_apps_dir as _app_discovered_apps_dir
 from winpodx.core.config import Config, DesktopConfig
 from winpodx.utils.paths import bundle_dir
@@ -457,7 +458,7 @@ def _unchanged_on_disk(app_dir: Path, exe_hash: str) -> bool:
     toml_path = app_dir / "app.toml"
     if not toml_path.exists():
         return False
-    if not any((app_dir / f"icon.{ext}").exists() for ext in ("png", "svg")):
+    if not (app_dir / "icon.png").is_file():
         return False
     try:
         data = tomllib.loads(toml_path.read_text(encoding="utf-8"))
@@ -1140,9 +1141,9 @@ def _entry_to_discovered(
     """Validate and convert one JSON entry into a ``DiscoveredApp``."""
     raw_name = entry.get("name")
     path = entry.get("path")
-    if not isinstance(raw_name, str) or not raw_name.strip():
+    if not isinstance(raw_name, str) or not _valid_app_label(raw_name):
         return None
-    if not isinstance(path, str) or not path.strip():
+    if not isinstance(path, str) or not _valid_app_executable(path):
         return None
     if len(raw_name) > _MAX_NAME_LEN or len(path) > _MAX_PATH_LEN:
         return None
@@ -1398,23 +1399,15 @@ def persist_discovered(
             continue
 
         if app.icon_bytes:
-            icon_ext = _sniff_icon_ext(app.icon_bytes)
-            icon_ok = True
-            if icon_ext == "png" and not _validate_png_bytes(app.icon_bytes):
-                # M1: malformed / oversized / CRC-broken PNG from a
-                # compromised guest must not abort the run. Skip this
-                # app's icon but keep the entry.
-                log.warning(
-                    "Rejecting malformed PNG icon for %s; writing entry without icon.", app.name
-                )
-                icon_ok = False
-            if icon_ext and icon_ok:
-                icon_target = app_dir / f"icon.{icon_ext}"
+            if _validate_png_bytes(app.icon_bytes):
+                icon_target = app_dir / "icon.png"
                 try:
                     icon_target.write_bytes(app.icon_bytes)
                     app.icon_path = str(icon_target.resolve())
                 except OSError as e:
                     log.warning("Could not write icon for %s: %s", app.name, e)
+            else:
+                log.warning("Rejecting non-PNG or malformed icon for %s.", app.name)
 
         written.append(toml_path)
 
@@ -1572,16 +1565,6 @@ def _render_app_toml(app: DiscoveredApp, mime_enabled: bool = True) -> str:
     if app.rdp_override:
         data["rdp"] = dict(app.rdp_override)
     return toml_dumps(data)
-
-
-def _sniff_icon_ext(data: bytes) -> str:
-    """Return ``'png'``, ``'svg'``, or ``''`` based on the icon header."""
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "png"
-    head = data[:256].lstrip().lower()
-    if head.startswith(b"<?xml") or head.startswith(b"<svg"):
-        return "svg"
-    return ""
 
 
 def _png_has_sane_header(data: bytes) -> bool:

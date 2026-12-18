@@ -3,8 +3,49 @@
 
 from __future__ import annotations
 
+import errno
 import logging
 import logging.handlers
+import os
+import re
+import stat
+
+log = logging.getLogger(__name__)
+
+# Match repr(argv) arguments first so spaces and escaped quotes cannot leak.
+_RDP_PASSWORD_RE = re.compile(r"""(?P<quote>['"])/p:(?:\\.|(?!\1)[^\\])*\1|/p:\S+""")
+
+
+class _PrivateRotatingFileHandler(logging.handlers.RotatingFileHandler):
+    def _open(self):
+        return open(self.baseFilename, self.mode, encoding=self.encoding, opener=self._open_private)
+
+    @staticmethod
+    def _open_private(path: str, flags: int) -> int:
+        fd = os.open(path, flags, 0o600)
+        try:
+            os.fchmod(fd, 0o600)
+        except OSError:
+            os.close(fd)
+            raise
+        return fd
+
+    def secure_existing_backups(self) -> None:
+        for index in range(1, self.backupCount + 1):
+            path = f"{self.baseFilename}.{index}"
+            try:
+                fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            except OSError as exc:
+                if exc.errno not in (errno.ENOENT, errno.ELOOP):
+                    log.warning("Could not secure log backup %s: %s", path, exc)
+                continue
+            try:
+                if stat.S_ISREG(os.fstat(fd).st_mode):
+                    os.fchmod(fd, 0o600)
+            except OSError as exc:
+                log.warning("Could not secure log backup %s: %s", path, exc)
+            finally:
+                os.close(fd)
 
 
 def setup_logging(level: int | None = None, log_file: bool = True) -> None:
@@ -65,13 +106,7 @@ def setup_logging(level: int | None = None, log_file: bool = True) -> None:
             log_dir.mkdir(parents=True, exist_ok=True)
             log_path = log_dir / "winpodx.log"
 
-            # Set secure permissions before handler opens the file
-            if not log_path.exists():
-                log_path.touch(mode=0o600)
-            else:
-                log_path.chmod(0o600)
-
-            file_handler = logging.handlers.RotatingFileHandler(
+            file_handler = _PrivateRotatingFileHandler(
                 log_path,
                 maxBytes=5_000_000,  # 5 MB
                 backupCount=2,
@@ -82,6 +117,7 @@ def setup_logging(level: int | None = None, log_file: bool = True) -> None:
             file_handler.addFilter(pw_filter)
 
             root.addHandler(file_handler)
+            file_handler.secure_existing_backups()
         except OSError:
             pass  # Can't write log file, continue without it.
 
@@ -94,20 +130,21 @@ class PasswordFilter(logging.Filter):
         record.msg = self._mask_value(msg)
         # Clear args so downstream handlers do not re-run sanitized % original_args.
         record.args = ()
+        if record.exc_info and not record.exc_text:
+            record.exc_text = logging.Formatter().formatException(record.exc_info)
+        if record.exc_text:
+            record.exc_text = self._mask_value(record.exc_text)
+        if record.stack_info:
+            record.stack_info = self._mask_value(record.stack_info)
         return True
 
     @staticmethod
     def _mask_value(text: str) -> str:
         """Replace password-like values with ***."""
-        import re
-
-        text = re.sub(
+        text = _RDP_PASSWORD_RE.sub(lambda match: f"{match[1] or ''}/p:***{match[1] or ''}", text)
+        return re.sub(
             r"(password|pass|passwd|secret|token)\s*[=:]\s*\S+",
             r"\1=***",
             text,
             flags=re.IGNORECASE,
         )
-        # FreeRDP's /p:<password> switch is the one unavoidable place where
-        # credentials may appear in argv. Redact it before logs hit console or
-        # ~/.config/winpodx/winpodx.log.
-        return re.sub(r"(/p:)(\S+)", r"\1***", text)

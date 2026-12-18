@@ -92,7 +92,7 @@ jobs:
           tar -xzf /tmp/python-standalone.tar.gz -C AppDir/opt/
           # Tarball extracts to AppDir/opt/python/ on the install_only build.
           # LOCKED runtime wheel closure (parent QA-verified resolution:
-          # PySide6 6.12.0 / Pillow 12.3.0 / CairoSVG 2.9.1 + transitives).
+          # PySide6 6.12.0 / Pillow 13.0.0 / CairoSVG 2.9.1 + transitives).
           # pip --report records every resolved wheel's exact URL + sha256 --
           # the hash manifest artifact for this build.
           WHEEL="$(ls -t dist/winpodx-*.whl | head -n1)"
@@ -100,7 +100,7 @@ jobs:
               --report "$PWD/provenance-out/pip-report.json" \
               "${WHEEL}[gui,reverse-open]" \
               PySide6==6.12.0 shiboken6==6.12.0 \
-              Pillow==12.3.0 CairoSVG==2.9.1 pyxdg==0.28 \
+              Pillow==13.0.0 CairoSVG==2.9.1 pyxdg==0.28 \
               cairocffi==1.7.1 cffi==2.1.1 cssselect2==0.10.1 \
               defusedxml==0.7.1 pycparser==3.11 \
               tinycss2==1.5.1 webencodings==0.6.1

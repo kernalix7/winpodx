@@ -79,13 +79,18 @@ def _rotation_marker_path() -> Path:
     return Path(config_dir()) / f".{_ROTATION_PENDING_MARKER}"
 
 
+def _powershell_literal(value: str) -> str:
+    # Keep credentials as data even with Unicode quotes or line breaks,
+    # and keep the script ASCII for the FreeRDP transport.
+    encoded = base64.b64encode(value.encode("utf-8")).decode("ascii")
+    return f"([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{encoded}')))"
+
+
 def _verify_windows_password(cfg: Config, password: str) -> bool:
     """Return whether Windows accepts ``password`` for the configured user."""
     if cfg.pod.backend not in ("podman", "docker"):
         return False
 
-    user = cfg.rdp.user.replace("'", "''")
-    escaped = password.replace("'", "''")
     # PSCredential construction does not authenticate. Validate against the
     # local account database and close the returned token immediately.
     payload = (
@@ -108,7 +113,7 @@ def _verify_windows_password(cfg: Config, password: str) -> bool:
         "$ok = $false\n"
         "try {\n"
         "    $ok = [WinPodxLogon]::LogonUser(\n"
-        f"        '{user}', '.', '{escaped}',\n"
+        f"        {_powershell_literal(cfg.rdp.user)}, '.', {_powershell_literal(password)},\n"
         "        $LOGON32_LOGON_NETWORK, $LOGON32_PROVIDER_DEFAULT, [ref]$token)\n"
         "} finally {\n"
         "    if ($token -ne [IntPtr]::Zero) {\n"
@@ -167,14 +172,13 @@ def _change_windows_password(cfg: Config, new_password: str) -> bool:
     if cfg.pod.backend not in ("podman", "docker"):
         return False
 
-    user = cfg.rdp.user.replace("'", "''")
-    pw = new_password.replace("'", "''")
     # ``net user`` writes errors to stderr but exits with a non-zero code.
     # Without checking $LASTEXITCODE the script continues to Write-Output,
     # so the agent reported rc=0 even when the user did not exist or the
     # password change failed (#569).
     payload = (
-        f"& net user '{user}' '{pw}' | Out-Null\n"
+        f"& net user {_powershell_literal(cfg.rdp.user)} {_powershell_literal(new_password)}"
+        " | Out-Null\n"
         "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n"
         "Write-Output 'password set'\n"
     )
@@ -233,20 +237,14 @@ def _sync_windows_autologon(cfg: Config, password: str) -> bool:
     from winpodx.core.transport.base import TransportAuthError, TransportError, TransportUnavailable
     from winpodx.core.windows_exec import WindowsExecError, run_in_windows
 
-    def literal(value: str) -> str:
-        # Keep credentials as data even with Unicode quotes or line breaks,
-        # and keep the script ASCII for the FreeRDP transport.
-        encoded = base64.b64encode(value.encode("utf-8")).decode("ascii")
-        return f"([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{encoded}')))"
-
     script = bundle_dir() / "scripts/windows/sync_autologon_secret.ps1"
     try:
         payload = script.read_text(encoding="utf-8")
     except OSError:
         raise RotationError("Autologon synchronization script is unavailable") from None
     payload += (
-        f"\nInvoke-WinpodxAutologonSync -UserName {literal(cfg.rdp.user)} "
-        f"-Domain {literal(cfg.rdp.domain)} -Password {literal(password)}\n"
+        f"\nInvoke-WinpodxAutologonSync -UserName {_powershell_literal(cfg.rdp.user)} "
+        f"-Domain {_powershell_literal(cfg.rdp.domain)} -Password {_powershell_literal(password)}\n"
     )
     try:
         try:

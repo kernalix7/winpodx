@@ -114,6 +114,52 @@ def test_launch_app_remoteapp_without_display_raises(monkeypatch, tmp_path):
         rdp_mod.launch_app(cfg, app_executable="notepad.exe")
 
 
+@pytest.mark.parametrize("version", [(2, 11, 7), None])
+def test_manual_version_probe_uses_recovered_x11_environment(monkeypatch, tmp_path, version):
+    from winpodx.core import rdp
+    from winpodx.display.x11 import X11Environment
+
+    command = "/usr/bin/flatpak run --command=xfreerdp com.freerdp.FreeRDP"
+    child_env = {"DISPLAY": ":91", "XAUTHORITY": "/tmp/recovered-xauthority"}
+    calls = []
+    spawned = []
+
+    def run(argv, **kwargs):
+        calls.append((argv, kwargs["env"]))
+        if version:
+            return CompletedProcess(argv, 0, "FreeRDP version 2.11.7", "")
+        return CompletedProcess(argv, 1, "", "no version available")
+
+    monkeypatch.setattr(rdp, "find_freerdp", lambda **kw: (command, "flatpak"))
+    monkeypatch.setattr(rdp, "resolve_x11_environment", lambda: X11Environment(env=child_env))
+    monkeypatch.setattr(rdp, "runtime_dir", lambda: tmp_path)
+    monkeypatch.setattr(rdp.subprocess, "run", run)
+
+    def spawn(session, cmd, env):
+        spawned.append((cmd, env))
+        return session
+
+    monkeypatch.setattr(rdp, "_spawn_detached", spawn)
+    cfg = Config()
+    cfg.pod.backend = "manual"
+    cfg.rdp.user, cfg.rdp.password = "User", "test"
+
+    if version is None:
+        with pytest.raises(RuntimeError, match="Cannot determine the FreeRDP version") as exc:
+            rdp.launch_app(cfg, app_executable="notepad.exe")
+        assert command + " --version" in str(exc.value)
+        assert not spawned
+    else:
+        rdp.launch_app(cfg, app_executable="notepad.exe")
+        [(cmd, env)] = spawned
+        assert "/app:notepad.exe" in cmd
+        assert "/app-name:notepad" in cmd
+        assert "-sec-rdp" in cmd
+        assert not any(arg.startswith("/sec:") for arg in cmd)
+        assert env == child_env
+    assert calls == [(command.split() + ["--version"], child_env)]
+
+
 def test_launch_app_flatpak_remoteapp_without_display_refuses(monkeypatch, tmp_path):
     # Same display contract for the Flatpak client (#911): it forces
     # --command=xfreerdp (RAIL), so a RemoteApp launch with no display and no
@@ -372,6 +418,12 @@ def _decode_file_wrapper(cmd: list[str], *, major: int) -> tuple[str, str, str]:
 # build_rdp_command tests
 
 
+@pytest.fixture
+def known_freerdp_version(monkeypatch):
+    monkeypatch.setattr("winpodx.core.rdp._probe_freerdp_version", lambda _client, **kw: (3, 33, 1))
+
+
+@pytest.mark.usefixtures("known_freerdp_version")
 class TestBuildRdpCommand:
     @pytest.fixture()
     def cfg(self):
@@ -426,7 +478,7 @@ class TestBuildRdpCommand:
             "winpodx.core.rdp.find_freerdp",
             lambda *a, **k: ("/usr/bin/xfreerdp3", "xfreerdp"),
         )
-        monkeypatch.setattr("winpodx.core.rdp.freerdp_major_version", lambda: 3)
+        monkeypatch.setattr("winpodx.core.rdp._probe_freerdp_version", lambda *_a, **_kw: (3, 0, 0))
         cmd, _ = build_rdp_command(cfg, app_executable="notepad.exe")
         assert "/app:program:notepad.exe,name:notepad" in cmd
         # Separate /app-name: / /app-cmd: flags MUST NOT appear — they
@@ -444,7 +496,7 @@ class TestBuildRdpCommand:
             "winpodx.core.rdp.find_freerdp",
             lambda *a, **k: ("/usr/bin/xfreerdp", "xfreerdp"),
         )
-        monkeypatch.setattr("winpodx.core.rdp.freerdp_major_version", lambda: 2)
+        monkeypatch.setattr("winpodx.core.rdp._probe_freerdp_version", lambda *_a, **_kw: (2, 0, 0))
         cmd, _ = build_rdp_command(cfg, app_executable="notepad.exe")
         assert "/app:notepad.exe" in cmd
         assert any(c.startswith("/app-name:") for c in cmd)
@@ -458,7 +510,7 @@ class TestBuildRdpCommand:
             "winpodx.core.rdp.find_freerdp",
             lambda *a, **k: ("/usr/bin/xfreerdp3", "xfreerdp"),
         )
-        monkeypatch.setattr("winpodx.core.rdp.freerdp_major_version", lambda: 3)
+        monkeypatch.setattr("winpodx.core.rdp._probe_freerdp_version", lambda *_a, **_kw: (3, 0, 0))
         cmd, _ = build_rdp_command(
             cfg,
             app_executable="explorer.exe",
@@ -475,7 +527,7 @@ class TestBuildRdpCommand:
             "winpodx.core.rdp.find_freerdp",
             lambda *a, **k: ("/usr/bin/xfreerdp", "xfreerdp"),
         )
-        monkeypatch.setattr("winpodx.core.rdp.freerdp_major_version", lambda: 2)
+        monkeypatch.setattr("winpodx.core.rdp._probe_freerdp_version", lambda *_a, **_kw: (2, 0, 0))
         cmd, _ = build_rdp_command(
             cfg,
             app_executable="explorer.exe",
@@ -494,7 +546,7 @@ class TestBuildRdpCommand:
             "winpodx.core.rdp.find_freerdp",
             lambda *a, **k: ("/usr/bin/xfreerdp3", "xfreerdp"),
         )
-        monkeypatch.setattr("winpodx.core.rdp.freerdp_major_version", lambda: 3)
+        monkeypatch.setattr("winpodx.core.rdp._probe_freerdp_version", lambda *_a, **_kw: (3, 0, 0))
         monkeypatch.setattr("winpodx.core.rdp.Path.home", staticmethod(lambda: tmp_path))
         f = tmp_path / "BRMP, Rawa" / "01 KK.xlsx"
         f.parent.mkdir(parents=True)
@@ -516,7 +568,7 @@ class TestBuildRdpCommand:
             "winpodx.core.rdp.find_freerdp",
             lambda *a, **k: ("/usr/bin/xfreerdp", "xfreerdp"),
         )
-        monkeypatch.setattr("winpodx.core.rdp.freerdp_major_version", lambda: 2)
+        monkeypatch.setattr("winpodx.core.rdp._probe_freerdp_version", lambda *_a, **_kw: (2, 0, 0))
         monkeypatch.setattr("winpodx.core.rdp.Path.home", staticmethod(lambda: tmp_path))
         f = tmp_path / "BRMP, Rawa" / "01 KK.xlsx"
         f.parent.mkdir(parents=True)
@@ -544,7 +596,7 @@ class TestBuildRdpCommand:
             "winpodx.core.rdp.find_freerdp",
             lambda *a, **k: ("/usr/bin/xfreerdp3", "xfreerdp"),
         )
-        monkeypatch.setattr("winpodx.core.rdp.freerdp_major_version", lambda: 3)
+        monkeypatch.setattr("winpodx.core.rdp._probe_freerdp_version", lambda *_a, **_kw: (3, 0, 0))
         monkeypatch.setattr("winpodx.core.rdp.Path.home", staticmethod(lambda: tmp_path))
         f = tmp_path / "My Docs" / "final, v2.docx"
         f.parent.mkdir(parents=True)
@@ -565,7 +617,9 @@ class TestBuildRdpCommand:
             "winpodx.core.rdp.find_freerdp",
             lambda *a, **k: ("/usr/bin/xfreerdp3", "xfreerdp"),
         )
-        monkeypatch.setattr("winpodx.core.rdp.freerdp_major_version", lambda: major)
+        monkeypatch.setattr(
+            "winpodx.core.rdp._probe_freerdp_version", lambda *_a, **_kw: (major, 0, 0)
+        )
 
         cmd, _ = build_rdp_command(cfg, app_executable="notepad.exe")
 
@@ -577,18 +631,24 @@ class TestBuildRdpCommand:
             assert "/app:notepad.exe" in cmd
             assert "/app-name:notepad" in cmd
 
-    def test_uwp_launch_is_not_file_wrapped(self, cfg, monkeypatch):
+    @pytest.mark.parametrize("major", [2, 3])
+    def test_uwp_launch_is_not_file_wrapped(self, cfg, monkeypatch, major):
         # #833 control: a UWP AUMID keeps the launch_uwp.vbs wrapper; the file
         # router must not bleed into the UWP path.
         monkeypatch.setattr(
             "winpodx.core.rdp.find_freerdp",
             lambda *a, **k: ("/usr/bin/xfreerdp3", "xfreerdp"),
         )
+        monkeypatch.setattr(
+            "winpodx.core.rdp._probe_freerdp_version", lambda *_a, **_kw: (major, 0, 0)
+        )
 
         cmd, _ = build_rdp_command(cfg, launch_uri="Microsoft.WindowsCalculator_8wekyb3d8bbwe!App")
 
         assert any("launch_uwp.vbs" in c for c in cmd)
         assert not any("launch_file.vbs" in c for c in cmd)
+        assert ("/app:wscript.exe" in cmd) == (major == 2)
+        assert any(arg.startswith("/app:program:wscript.exe,") for arg in cmd) == (major == 3)
 
     def test_desktop_launch_is_not_file_wrapped(self, cfg, monkeypatch):
         # #833 control: the full-desktop path has no app program at all.
@@ -640,7 +700,7 @@ class TestBuildRdpCommand:
             "winpodx.core.rdp.find_freerdp",
             lambda *a, **k: ("/usr/bin/xfreerdp3", "xfreerdp"),
         )
-        monkeypatch.setattr("winpodx.core.rdp.freerdp_major_version", lambda: 3)
+        monkeypatch.setattr("winpodx.core.rdp._probe_freerdp_version", lambda *_a, **_kw: (3, 0, 0))
         monkeypatch.setattr("winpodx.display.layout.has_mixed_scale", lambda: False)
         tune = "/tune:FreeRDP_RemoteApplicationSupportMask:0xf7"
 
@@ -1072,6 +1132,7 @@ def test_launch_app_folds_rdp_overrides_into_build_command(monkeypatch, tmp_path
     monkeypatch.setattr(rdp_mod, "build_rdp_command", fake_build)
     monkeypatch.setattr(rdp_mod, "runtime_dir", lambda: tmp_path)
     monkeypatch.setattr("winpodx.core.process.runtime_dir", lambda: tmp_path)
+    monkeypatch.setenv("DISPLAY", ":91")
 
     cfg = Config()
     cfg.rdp.user = "u"
@@ -1104,6 +1165,7 @@ def test_launch_app_no_rdp_overrides_passes_none(monkeypatch, tmp_path):
     monkeypatch.setattr(rdp_mod, "build_rdp_command", fake_build)
     monkeypatch.setattr(rdp_mod, "runtime_dir", lambda: tmp_path)
     monkeypatch.setattr("winpodx.core.process.runtime_dir", lambda: tmp_path)
+    monkeypatch.setenv("DISPLAY", ":91")
 
     cfg = Config()
     cfg.rdp.user = "u"
@@ -1411,6 +1473,7 @@ def test_launch_app_existing_session_with_file_spawns_fresh_window(monkeypatch, 
         raise _ReachedCold()
 
     monkeypatch.setattr(rdp_mod, "build_rdp_command", _boom)
+    monkeypatch.setenv("DISPLAY", ":91")
 
     cfg = Config()
     cfg.pod.backend = "manual"
@@ -1671,7 +1734,7 @@ def _build_url(monkeypatch, file_path: str, *, major: int = 3):
     from winpodx.core import rdp as rdp_mod
 
     monkeypatch.setattr(rdp_mod, "find_freerdp", lambda *a, **k: ("/usr/bin/xfreerdp3", "xfreerdp"))
-    monkeypatch.setattr(rdp_mod, "freerdp_major_version", lambda: major)
+    monkeypatch.setattr(rdp_mod, "_probe_freerdp_version", lambda *_a, **_kw: (major, 0, 0))
     cmd, _ = rdp_mod.build_rdp_command(
         _url_cfg(), app_executable="OUTLOOK.EXE", file_path=file_path
     )
@@ -1758,6 +1821,7 @@ def test_redact_cmd_for_log_masks_password():
 # #660: cfg.pod.keyboard -> FreeRDP /kbd:layout propagation
 
 
+@pytest.mark.usefixtures("known_freerdp_version")
 class TestKeyboardLayoutPropagation:
     def test_auto_kbd_flag_default_en_us_is_none(self):
         c = Config()
@@ -1836,8 +1900,7 @@ class TestKeyboardLayoutPropagation:
 
 
 class TestFreerdpVersionProbe:
-    """The launcher and doctor must share one probe, and it must handle the
-    Flatpak launcher string (a whole command, not a single executable)."""
+    """The cached diagnostic probe supports native and Flatpak clients."""
 
     def _reset(self, monkeypatch):
         import winpodx.core.rdp as rdp_mod
@@ -1887,16 +1950,6 @@ class TestFreerdpVersionProbe:
         assert rdp_mod.freerdp_version() is None
         assert rdp_mod.freerdp_version() is None
         assert len(calls) == 1  # not re-probed
-
-    def test_major_version_delegates(self, monkeypatch):
-        rdp_mod = self._reset(monkeypatch)
-        monkeypatch.setattr(rdp_mod, "freerdp_version", lambda: (3, 9, 2))
-        assert rdp_mod.freerdp_major_version() == 3
-
-    def test_major_version_defaults_to_3_when_unknown(self, monkeypatch):
-        rdp_mod = self._reset(monkeypatch)
-        monkeypatch.setattr(rdp_mod, "freerdp_version", lambda: None)
-        assert rdp_mod.freerdp_major_version() == 3
 
 
 class TestFreerdpRailWarning:
@@ -2018,6 +2071,7 @@ def test_wayland_remoteapp_client_and_layout(
         )
 
     assert cmd[0] == paths["sdl-freerdp" if uses_sdl else "xfreerdp"]
+    assert "/sec:rdp:off" in cmd
     assert ("-sdl-connection-dialog" in cmd) == uses_sdl
     assert ("/span" in cmd) == (app and monitor_mode == "span" and not uses_sdl)
     assert ("/multimon" in cmd) == (app and monitor_mode == "multimon")

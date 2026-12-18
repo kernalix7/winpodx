@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import logging
+import subprocess
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -161,6 +162,81 @@ def test_password_filter_passes_through_clean_records():
     assert record.getMessage() == "plain message arg"
 
 
+def test_password_filter_redacts_traceback_argv(monkeypatch, tmp_path):
+    from winpodx.utils.logging import setup_logging
+
+    monkeypatch.setattr("winpodx.utils.paths.config_dir", lambda: tmp_path)
+    logger = logging.getLogger("winpodx")
+    monkeypatch.setattr(logger, "handlers", [])
+    backup = tmp_path / "winpodx.log.1"
+    backup.touch()
+    backup.chmod(0o644)
+    target = tmp_path / "unrelated.log"
+    target.touch()
+    target.chmod(0o644)
+    (tmp_path / "winpodx.log.2").symlink_to(target)
+    monkeypatch.setattr(logger, "level", logger.level)
+    setup_logging()
+    path = tmp_path / "winpodx.log"
+    handler = next(h for h in logger.handlers if isinstance(h, logging.FileHandler))
+    try:
+        assert backup.stat().st_mode & 0o777 == 0o600
+        assert target.stat().st_mode & 0o777 == 0o644
+        # Exercise the same handler before and after rollover.
+        for _ in range(2):
+            secret = """secret 'with' "quotes" and spaces"""
+            try:
+                raise subprocess.TimeoutExpired(["xfreerdp", f"/p:{secret}", "/v:localhost"], 1)
+            except subprocess.TimeoutExpired:
+                logger.exception("FreeRDP command failed")
+            output = path.read_text()
+            assert " and spaces" not in output
+            assert "TimeoutExpired" in output
+            assert "/p:***" in output
+            assert "/v:localhost" in output
+            assert path.stat().st_mode & 0o777 == 0o600
+            handler.doRollover()
+            assert (tmp_path / "winpodx.log.1").stat().st_mode & 0o777 == 0o600
+    finally:
+        for log_handler in logger.handlers:
+            log_handler.close()
+
+
+def test_inaccessible_log_backup_does_not_disable_file_logging(monkeypatch, tmp_path):
+    import errno
+    import os
+
+    from winpodx.utils.logging import setup_logging
+
+    backups = [tmp_path / f"winpodx.log.{index}" for index in (1, 2)]
+    for backup in backups:
+        backup.touch()
+        backup.chmod(0o644)
+    inaccessible_inode = backups[0].stat().st_ino
+    chmod = os.fchmod
+
+    def fchmod(fd, mode):
+        if os.fstat(fd).st_ino == inaccessible_inode:
+            raise PermissionError(errno.EPERM, "foreign-owned backup")
+        chmod(fd, mode)
+
+    monkeypatch.setattr(os, "fchmod", fchmod)
+    monkeypatch.setattr("winpodx.utils.paths.config_dir", lambda: tmp_path)
+    logger = logging.getLogger("winpodx")
+    monkeypatch.setattr(logger, "handlers", [])
+    monkeypatch.setattr(logger, "level", logger.level)
+    setup_logging(level=logging.INFO)
+    try:
+        logger.info("File logging still works")
+        output = (tmp_path / "winpodx.log").read_text()
+        assert "Could not secure log backup" in output and "winpodx.log.1" in output
+        assert "File logging still works" in output
+        assert backups[1].stat().st_mode & 0o777 == 0o600
+    finally:
+        for handler in logger.handlers:
+            handler.close()
+
+
 # H6
 
 
@@ -181,16 +257,20 @@ def test_sec_tls_applied_for_managed_backends(backend_name, monkeypatch):
     assert "/sec:tls" in cmd, f"/sec:tls missing for backend {backend_name!r}"
 
 
-def test_manual_backend_leaves_security_negotiation_to_host(monkeypatch):
-    """A stock Windows PC defaults to NLA, which a forced TLS-only client
-    (``/sec:tls``) cannot use. The manual backend must omit /sec so FreeRDP
-    negotiates, while keeping TOFU for the remote certificate (#900)."""
+@pytest.mark.parametrize(
+    ("version", "expected"),
+    [((2, 11, 7), "-sec-rdp"), ((3, 33, 1), "/sec:rdp:off"), (None, None)],
+)
+def test_manual_backend_disables_only_legacy_rdp_security(monkeypatch, version, expected):
+    """Let FreeRDP negotiate TLS or NLA, retaining TOFU for remote hosts."""
     from winpodx.core.rdp import build_rdp_command
 
     monkeypatch.setattr(
         "winpodx.core.rdp.find_freerdp",
         lambda *a, **k: ("/usr/bin/xfreerdp3", "xfreerdp"),
     )
+    probe = MagicMock(return_value=version)
+    monkeypatch.setattr("winpodx.core.rdp._probe_freerdp_version", probe)
     cfg = Config()
     cfg.rdp.user = "User"
     cfg.rdp.password = "p"
@@ -198,8 +278,14 @@ def test_manual_backend_leaves_security_negotiation_to_host(monkeypatch):
     cfg.rdp.port = 3389
     cfg.pod.backend = "manual"
 
+    if expected is None:
+        with pytest.raises(RuntimeError, match="Cannot determine the FreeRDP version"):
+            build_rdp_command(cfg)
+        return
+
     cmd, _ = build_rdp_command(cfg)
-    assert "/sec:tls" not in cmd
+    probe.assert_called_once_with(("/usr/bin/xfreerdp3", "xfreerdp"), env=None)
+    assert [arg for arg in cmd if arg.startswith(("/sec:", "-sec-"))] == [expected]
     assert "/cert:tofu" in cmd
     assert "/v:192.168.1.50:3389" in cmd
 

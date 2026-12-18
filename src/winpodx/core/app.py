@@ -19,6 +19,20 @@ log = logging.getLogger(__name__)
 
 # Only allow safe characters in app names (alphanumeric, dash, underscore)
 _SAFE_NAME_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
+_UNSAFE_APP_TEXT_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]")
+_UNSAFE_EXECUTABLE_RE = re.compile(r'[,"<>|?*]')
+
+
+def _valid_app_label(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip()) and not _UNSAFE_APP_TEXT_RE.search(value)
+
+
+def _valid_app_executable(value: object) -> bool:
+    if not isinstance(value, str) or not _valid_app_label(value):
+        return False
+    # FreeRDP also accepts a published RemoteApp alias prefixed with ||.
+    target = value.strip().removeprefix("||")
+    return bool(target.strip()) and not _UNSAFE_EXECUTABLE_RE.search(target)
 
 
 @dataclass
@@ -218,10 +232,8 @@ def parse_rdp_overrides(table: object) -> dict[str, object]:
 def load_app(app_dir: Path, default_source: str = "user") -> AppInfo | None:
     """Load an app definition from a directory containing app.toml.
 
-    ``default_source`` is used when the TOML does not declare a
-    ``source`` field; ``list_available_apps`` passes the provenance of
-    the containing directory so discovered entries are flagged even if
-    the author of the TOML forgot to set the field.
+    The managed discovery directory always has discovered provenance. For
+    other directories, use ``default_source`` when the TOML has no valid source.
     """
     toml_path = app_dir / "app.toml"
     if not toml_path.exists():
@@ -234,27 +246,33 @@ def load_app(app_dir: Path, default_source: str = "user") -> AppInfo | None:
 
     # Validate app name to prevent path traversal and command injection
     name = data.get("name", "")
-    if not name or len(name) > 255 or not _SAFE_NAME_RE.match(name):
+    if not isinstance(name, str) or len(name) > 255 or not _SAFE_NAME_RE.fullmatch(name):
         return None
 
     executable = data.get("executable", "")
-    if not executable:
+    if not _valid_app_executable(executable):
+        return None
+    full_name = data.get("full_name", name)
+    if not _valid_app_label(full_name):
         return None
 
+    if app_dir.parent == discovered_apps_dir():
+        default_source = "discovered"
+    source = "discovered" if default_source == "discovered" else data.get("source", default_source)
+    if source not in _VALID_APP_SOURCES:
+        source = default_source
+
     icon = ""
-    for ext in ("svg", "png"):
+    extensions = ("png",) if source == "discovered" else ("svg", "png")
+    for ext in extensions:
         candidate = app_dir / f"icon.{ext}"
         if candidate.exists():
             icon = str(candidate)
             break
 
-    source = data.get("source", default_source)
-    if source not in _VALID_APP_SOURCES:
-        source = default_source
-
     return AppInfo(
         name=name,
-        full_name=data.get("full_name", name),
+        full_name=full_name,
         executable=executable,
         icon_path=icon,
         categories=data.get("categories", []) or [],

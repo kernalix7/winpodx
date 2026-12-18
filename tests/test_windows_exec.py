@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import traceback
 from unittest.mock import MagicMock
 
 import pytest
@@ -95,8 +96,9 @@ def test_run_in_windows_raises_on_freerdp_timeout(monkeypatch, tmp_path):
         raise subprocess.TimeoutExpired(cmd, kw.get("timeout", 0))
 
     monkeypatch.setattr("winpodx.core.windows_exec.subprocess.run", boom)
-    with pytest.raises(WindowsExecError, match="timed out"):
-        run_in_windows(_cfg(), "Write-Output 'hello'", timeout=1)
+    with pytest.raises(WindowsExecError, match="timed out") as exc:
+        run_in_windows(_cfg(password="synthetic timeout secret"), "Write-Output 'hello'", timeout=1)
+    assert "/p:" not in "".join(traceback.format_exception(exc.value))
 
 
 def test_run_in_windows_raises_when_no_result_file(monkeypatch, tmp_path):

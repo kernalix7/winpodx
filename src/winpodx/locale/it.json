@@ -1,4 +1,5 @@
 {
+  "Cannot determine the FreeRDP version. Check the selected client with {command} before making a secure manual connection.": "Impossibile determinare la versione di FreeRDP. Verifica il client selezionato con {command} prima di avviare una connessione manuale sicura.",
   "IOMMU group {group}: other devices in this group may also need to be detached from their host drivers. Only explicitly assigned devices are added to Windows.": "Gruppo IOMMU {group}: potrebbe essere necessario scollegare dai rispettivi driver dell’host anche altri dispositivi di questo gruppo. Solo i dispositivi assegnati esplicitamente vengono aggiunti a Windows.",
   "Bare-metal compatibility": "Compatibilità bare-metal",
   "Hide the KVM/QEMU hypervisor so GPU passthrough (Nvidia code 43) and apps that refuse to run in a VM work. Not an anti-cheat bypass.": "Nasconde l'hypervisor KVM/QEMU così funzionano il passthrough GPU (codice 43 Nvidia) e le app che rifiutano di girare in una VM. Non è un bypass anti-cheat.",

@@ -40,7 +40,6 @@ from winpodx.core.discovery import (
     _safe_rmtree,
     _sanitize_start_menu_folder,
     _slugify_name,
-    _sniff_icon_ext,
     _validate_png_bytes,
     discover_apps,
     persist_discovered,
@@ -182,7 +181,7 @@ def _fake_popen(stdout: bytes = b"", stderr: bytes = b"", returncode: int = 0) -
 
 # --- Fixtures --------------------------------------------------------------
 
-# Minimal PNG header (8-byte magic) that _sniff_icon_ext recognizes.
+# Minimal PNG header used to exercise decoding separate from PNG validation.
 _PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 _TINY_PNG = _PNG_MAGIC + b"\x00\x00\x00\rIHDR" + b"\x00" * 20
 _TINY_SVG = b'<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"/>'
@@ -200,35 +199,6 @@ def _valid_entry(**overrides) -> dict:
     }
     base.update(overrides)
     return base
-
-
-# --- _sniff_icon_ext -------------------------------------------------------
-
-
-def test_sniff_icon_ext_png():
-    assert _sniff_icon_ext(_TINY_PNG) == "png"
-
-
-def test_sniff_icon_ext_svg():
-    assert _sniff_icon_ext(_TINY_SVG) == "svg"
-
-
-def test_sniff_icon_ext_svg_with_leading_whitespace():
-    # SVG files sometimes have leading whitespace before <?xml or <svg.
-    assert _sniff_icon_ext(b"   \n" + _TINY_SVG) == "svg"
-
-
-def test_sniff_icon_ext_empty():
-    assert _sniff_icon_ext(b"") == ""
-
-
-def test_sniff_icon_ext_unknown_format():
-    assert _sniff_icon_ext(b"garbage random bytes") == ""
-
-
-def test_sniff_icon_ext_jpeg_rejected():
-    # Only PNG/SVG are accepted; JPEG (FF D8 FF) is not.
-    assert _sniff_icon_ext(b"\xff\xd8\xff\xe0" + b"\x00" * 20) == ""
 
 
 # --- _slugify_name ---------------------------------------------------------
@@ -345,6 +315,31 @@ def test_backfill_adds_url_schemes_to_unchanged_toml(tmp_path):
 def test_entry_missing_path_rejected():
     assert _entry_to_discovered(_valid_entry(path="")) is None
     assert _entry_to_discovered(_valid_entry(path=None)) is None
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("path", "C:\\bad\nname.exe"),
+        ("path", "C:\\bad\x00name.exe"),
+        ("path", "C:\\bad.exe\x85"),
+        ("path", "C:\\bad,name.exe"),
+        ("path", 'C:\\bad"name.exe'),
+        ("name", "Bad\nName"),
+        ("path", "C:\\bad|name.exe"),
+        ("path", "||bad|alias"),
+        ("path", "||"),
+    ],
+)
+def test_entry_rejects_unsafe_application_fields(field, value):
+    assert _entry_to_discovered(_valid_entry(**{field: value})) is None
+
+
+def test_entry_accepts_comma_in_display_name_and_remoteapp_alias():
+    app = _entry_to_discovered(_valid_entry(name="Example, Inc.", path="||example"))
+    assert app is not None
+    assert app.full_name == "Example, Inc."
+    assert app.executable == "||example"
 
 
 def test_entry_invalid_source_normalized_to_win32():
@@ -681,31 +676,48 @@ def test_persist_writes_app_toml(tmp_path):
     assert 'full_name = "Example App"' in content
 
 
-def test_persist_writes_png_icon(tmp_path):
+@pytest.mark.parametrize("legacy_cache", [False, True])
+def test_persist_writes_png_icon(tmp_path, legacy_cache):
     # Valid PNG is required post-M1 (magic-only payloads are rejected).
     png = _build_png(width=1, height=1, body_extra=b"\x00" * 4)
     app = DiscoveredApp(
         name="example-app",
         full_name="Example",
         executable="C:\\example.exe",
+        exe_hash="1234",
         icon_bytes=png,
     )
+    svg = tmp_path / "example-app" / "icon.svg"
+    if legacy_cache:
+        svg.parent.mkdir()
+        (svg.parent / "app.toml").write_text('exe_hash = "1234"\n')
+        svg.write_bytes(_TINY_SVG)
     persist_discovered([app], target_dir=tmp_path, add_essentials=False)
     icon = tmp_path / "example-app" / "icon.png"
     assert icon.exists()
     assert icon.read_bytes() == png
+    assert not svg.exists()
 
 
-def test_persist_writes_svg_icon(tmp_path):
+@pytest.mark.parametrize("svg", [_TINY_SVG, b"  \n<svg/>"])
+def test_persist_rejects_svg_icon(tmp_path, svg):
     app = DiscoveredApp(
         name="example-app",
         full_name="Example",
         executable="C:\\example.exe",
-        icon_bytes=_TINY_SVG,
+        icon_bytes=svg,
     )
     persist_discovered([app], target_dir=tmp_path, add_essentials=False)
-    icon = tmp_path / "example-app" / "icon.svg"
-    assert icon.exists()
+    app_dir = tmp_path / "example-app"
+    assert (app_dir / "app.toml").exists()
+    assert not (app_dir / "icon.svg").exists()
+    assert not (app_dir / "icon.png").exists()
+
+    # Previously cached guest SVGs must not be handed to the desktop either.
+    (app_dir / "icon.svg").write_bytes(svg)
+    loaded = load_app(app_dir, default_source="discovered")
+    assert loaded is not None
+    assert not loaded.icon_path
 
 
 def test_persist_skips_unknown_icon_format(tmp_path):

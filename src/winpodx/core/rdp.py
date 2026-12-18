@@ -212,11 +212,19 @@ _SDL_WAYLAND_RAIL_FLOOR = (3, 33, 1)
 _SDL_CLIENT_NAMES = ("sdl3-freerdp", "sdl-freerdp3", "sdl-freerdp")
 
 
-def _probe_freerdp_version(found: tuple[str, str]) -> tuple[int, int, int] | None:
+def _freerdp_version_command(found: tuple[str, str]) -> list[str]:
     path, kind = found
-    cmd = (shlex.split(path) if kind == "flatpak" else [path]) + ["--version"]
+    return (shlex.split(path) if kind == "flatpak" else [path]) + ["--version"]
+
+
+def _probe_freerdp_version(
+    found: tuple[str, str], *, env: Mapping[str, str] | None = None
+) -> tuple[int, int, int] | None:
+    cmd = _freerdp_version_command(found)
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=5, check=False)
+        result = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=5, check=False, env=env
+        )
     except (FileNotFoundError, OSError, subprocess.TimeoutExpired):
         return None
 
@@ -255,7 +263,10 @@ def freerdp_rail_warning() -> str | None:
     ``None`` when the version is fine, undetectable, or not FreeRDP 3 — an
     unknown version must not produce a scary message on a working setup.
     """
-    ver = freerdp_version()
+    return _rail_warning_for_version(freerdp_version())
+
+
+def _rail_warning_for_version(ver: tuple[int, int, int] | None) -> str | None:
     if ver is None or ver[0] != 3 or ver >= FREERDP_RAIL_FLOOR:
         return None
     shown = ".".join(str(p) for p in ver)
@@ -266,30 +277,6 @@ def freerdp_rail_warning() -> str | None:
         "with the Windows logon screen. Upgrading FreeRDP (newer distro package, or the "
         "winpodx AppImage, which bundles its own) is the fix."
     )
-
-
-def freerdp_major_version() -> int:
-    """Return the FreeRDP major version (2 or 3), or 3 on detection failure.
-
-    Thin wrapper over :func:`freerdp_version` (one shared probe). Defaults to 3 when
-    the version probe can't run cleanly because: (a) winpodx targets
-    FreeRDP 3+ anyway, (b) the combined ``/app:program:X,name:Y,cmd:Z``
-    syntax is FreeRDP 3-only and is what most users hit, (c) on
-    FreeRDP 2 hosts the user gets the (now-rare) Microsoft Store
-    fallback symptom rather than a silent crash.
-
-    The branching matters because FreeRDP 3 made ``/app:`` parse its
-    value as ``<key>:<value>,...`` rather than as a bare path, so
-    ``/app:C:\\Path\\app.exe`` (FreeRDP 2 syntax) is rejected with
-    ``Unexpected keyword`` at the ``C:`` prefix. The combined form is
-    the only ``/app:`` form FreeRDP 3 accepts. Conversely, FreeRDP 2
-    parses the entire combined string as a literal path and lands on
-    the Store fallback (#158).
-    """
-    ver = freerdp_version()
-    # 3 is the safest default: winpodx targets FreeRDP 3+, and the combined
-    # ``/app:`` syntax the launcher builds is FreeRDP-3-only.
-    return ver[0] if ver is not None else 3
 
 
 def _find_native_freerdp() -> tuple[str, str] | None:
@@ -627,6 +614,8 @@ def build_rdp_command(
     scale_override: int | None = None,
     multimon_override: str | None = None,
     _client: tuple[str, str] | None = None,
+    _child_env: Mapping[str, str] | None = None,
+    _warn_old_rail: bool = False,
 ) -> tuple[list[str], str]:
     """Build the FreeRDP command line for launching an app.
 
@@ -676,6 +665,20 @@ def build_rdp_command(
         )
 
     binary, variant = found
+    managed = cfg.pod.backend in ("podman", "docker")
+    version = None
+    # Native Wayland is selected only after verifying the FreeRDP 3 SDL floor.
+    if variant != "sdl-wayland" and (is_remoteapp or not managed):
+        version = _probe_freerdp_version(found, env=_child_env)
+        if version is None and not managed:
+            raise RuntimeError(
+                tr(
+                    "Cannot determine the FreeRDP version. Check the selected client with "
+                    "{command} before making a secure manual connection."
+                ).format(command=shlex.join(_freerdp_version_command(found)))
+            )
+    # Keep the existing FreeRDP 3 default when the managed-client probe fails.
+    major = version[0] if version is not None else 3
 
     # #758: which host dir the guest sees as \\tsclient\home. None = the whole
     # $HOME (default). A set value shares only that directory instead.
@@ -795,11 +798,11 @@ def build_rdp_command(
             raise RuntimeError(f"Invalid UWP AUMID: {aumid!r}")
         # Single source of truth shared with the .desktop StartupWMClass.
         wm_class = resolve_wm_class(app_executable, wm_class_hint, launch_uri)
-        app_arg = (
-            f"/app:program:wscript.exe,name:{wm_class},"
-            f"cmd:C:\\Users\\Public\\winpodx\\launchers\\launch_uwp.vbs {aumid}"
-        )
-        cmd.append(app_arg)
+        uwp_command = f"C:\\Users\\Public\\winpodx\\launchers\\launch_uwp.vbs {aumid}"
+        if major >= 3:
+            cmd.append(f"/app:program:wscript.exe,name:{wm_class},cmd:{uwp_command}")
+        else:
+            cmd.extend(("/app:wscript.exe", f"/app-name:{wm_class}", f"/app-cmd:{uwp_command}"))
         cmd.append(f"/wm-class:{wm_class}")
         cmd.append("+grab-keyboard")
     elif app_executable:
@@ -821,10 +824,7 @@ def build_rdp_command(
         #   by @poetman, verified with manual xfreerdp invocations).
         #   FreeRDP 2 only accepts SEPARATE flags ``/app:PATH``,
         #   ``/app-name:NAME``, ``/app-cmd:CMD``.
-        #
-        # ``freerdp_major_version()`` caches the probe so this branch
-        # only spawns the version-check subprocess once per process.
-        if variant == "sdl-wayland" or freerdp_major_version() >= 3:
+        if major >= 3:
             if file_path and not url_scheme_of(file_path):
                 # #833: a real Win32 file open (anything that is NOT a
                 # routable scheme -- including the denylisted file: URI,
@@ -884,15 +884,14 @@ def build_rdp_command(
         cmd.append(f"/wm-class:{name_token}")
         cmd.append("+grab-keyboard")
 
-    # Managed guests only. install.bat forces SecurityLayer=2 on the guest
-    # side; matching /sec:tls on the client avoids the NLA path that would
-    # otherwise need credentials cached in CredSSP. A manual backend points at
-    # a Windows PC WinPodX did not provision: stock Windows enables NLA by
-    # default, and a forced TLS-only client is rejected. Leave /sec unset there
-    # so FreeRDP negotiates the host's policy. /sec is not in the extra_flags
-    # allowlist, so callers cannot override this either way.
-    if cfg.pod.backend in ("podman", "docker"):
+    # Managed guests force SecurityLayer=2; match their TLS-only configuration.
+    # Manual hosts may require NLA. Keep TLS/NLA negotiable there but never
+    # fall back to legacy RDP security, which bypasses TLS certificate checks.
+    # /sec is not in the extra_flags allowlist.
+    if managed:
         cmd.append("/sec:tls")
+    else:
+        cmd.append("/sec:rdp:off" if major >= 3 else "-sec-rdp")
 
     if cfg.rdp.ip in ("127.0.0.1", "localhost", "::1"):
         cmd.append("/cert:ignore")
@@ -920,6 +919,10 @@ def build_rdp_command(
         kbd = _auto_kbd_flag(cfg)
         if kbd:
             cmd.append(kbd)
+
+    if _warn_old_rail and (rail_warning := _rail_warning_for_version(version)):
+        log.warning("%s", rail_warning)
+        print(f"warning: {rail_warning}", file=sys.stderr)
 
     return cmd, password
 
@@ -1952,19 +1955,6 @@ def launch_app(
 
     is_remoteapp = bool(launch_uri or app_executable)
     found = _select_launch_client(cfg, is_remoteapp, multimon_override)
-    cmd, password = build_rdp_command(
-        cfg,
-        app_executable=app_executable,
-        file_path=file_path,
-        launch_uri=launch_uri,
-        wm_class_hint=wm_class_hint,
-        default_args=default_args,
-        extra_args=extra_args,
-        scale_override=scale_override,
-        multimon_override=multimon_override,
-        _client=found,
-    )
-
     kind = found[1] if found else ""
     needs_x11_helpers = is_remoteapp and kind != "sdl-wayland"
     child_env = None
@@ -1987,6 +1977,21 @@ def launch_app(
                 )
             )
 
+    cmd, password = build_rdp_command(
+        cfg,
+        app_executable=app_executable,
+        file_path=file_path,
+        launch_uri=launch_uri,
+        wm_class_hint=wm_class_hint,
+        default_args=default_args,
+        extra_args=extra_args,
+        scale_override=scale_override,
+        multimon_override=multimon_override,
+        _client=found,
+        _child_env=child_env,
+        _warn_old_rail=needs_x11_helpers,
+    )
+
     # #332: don't fire the RemoteApp (RAIL) connection while the guest
     # session is still at the logon / lock screen. dockur's autologon
     # session can briefly re-spawn (see rdprrap-activate.ps1), and if the
@@ -1996,16 +2001,6 @@ def launch_app(
     # spam. Wait (best-effort, agent-only) until the desktop is interactive.
     if is_remoteapp and cfg.pod.backend in ("podman", "docker"):
         _wait_session_interactive(cfg, timeout=_INTERACTIVE_WAIT_TIMEOUT)
-
-    # Same advisory `winpodx doctor` gives, surfaced where the symptom appears
-    # (#785). The wait above only helps when the guest agent answers; on an old
-    # FreeRDP the window can still come up blank or painted with the logon
-    # screen, and users hit that long before they think to run doctor.
-    if needs_x11_helpers:
-        rail_warning = freerdp_rail_warning()
-        if rail_warning:
-            log.warning("%s", rail_warning)
-            print(f"warning: {rail_warning}", file=sys.stderr)
 
     log.info("Launching RDP: %s", _redact_cmd_for_log(cmd))
 

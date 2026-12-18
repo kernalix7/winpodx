@@ -1,4 +1,5 @@
 {
+  "Cannot determine the FreeRDP version. Check the selected client with {command} before making a secure manual connection.": "无法确定 FreeRDP 版本。在进行安全的手动连接之前，请用 {command} 检查所选客户端。",
   "IOMMU group {group}: other devices in this group may also need to be detached from their host drivers. Only explicitly assigned devices are added to Windows.": "IOMMU 组 {group}：此组中的其他设备也可能需要与各自的宿主机驱动程序解绑。只有明确分配的设备才会添加到 Windows。",
   "Bare-metal compatibility": "裸机兼容模式",
   "Hide the KVM/QEMU hypervisor so GPU passthrough (Nvidia code 43) and apps that refuse to run in a VM work. Not an anti-cheat bypass.": "隐藏 KVM/QEMU 虚拟机管理程序特征，使 GPU 直通（解决 Nvidia 代码 43 问题）和拒绝在虚拟机中运行的应用能够正常工作。这并非反作弊绕过手段。",

@@ -15,8 +15,8 @@ wheel runtime payload:
 - ``install.sh``'s local source-copy route keeps ``THIRD_PARTY_LICENSES.md``
   and the recipe (only the recipe subdir of ``packaging/``, not every
   packaging channel);
-- dependency floors match the 0.12.0 resolution (Pillow 12.3+, CairoSVG 2.9+,
-  pytest 9.0.3+) with the Python 3.10 floor and stdlib-only core untouched;
+- dependency floors select a compatible Pillow range per Python version
+  and keep the Python 3.10 floor and stdlib-only core untouched;
 - the Nix wrapper drops the removed libvirt backend and the raw ``cp`` that
   reintroduced wheel-excluded data, relying on the wheel's shared data.
 
@@ -29,6 +29,9 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
+import subprocess
+import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
@@ -249,6 +252,59 @@ def test_copy_from_local_copies_only_the_recipe_subdirs() -> None:
     assert 'cp -r "$src/packaging/$item" "$WORK_DIR/packaging/"' in body
 
 
+# ---- package versions -----------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("tag", "arch_version", "rpm_version"),
+    [
+        ("v0.13.0", "0.13.0", "0.13.0"),
+        ("v0.13.0rc1", "0.13.0rc1", "0.13.0~rc1"),
+        ("v0.13.0-rc1", "0.13.0rc1", "0.13.0~rc1"),
+        ("v0.13.0-beta2", "0.13.0beta2", "0.13.0~beta2"),
+        ("v0.3.0-RTM1", "0.3.0", "0.3.0"),
+        ("v0.2.0.11", "0.2.0.11", "0.2.0.11"),
+        ("v0.13.0 invalid", None, None),
+        ("v0.13.0\nextra", None, None),
+        ("REL-v0.13.0", None, None),
+    ],
+)
+def test_package_version_accepts_only_release_tags(tag, arch_version, rpm_version):
+    script = str(ROOT / "scripts/ci/package_version.sh")
+    for options, version in (([], arch_version), (["--rpm"], rpm_version)):
+        result = subprocess.run(
+            ["bash", script, *options, tag], check=False, capture_output=True, text=True
+        )
+        if version is None:
+            assert result.returncode == 2
+            assert not result.stdout
+        else:
+            assert result.returncode == 0
+            assert result.stdout == version + "\n"
+
+    if rpm_version is not None:
+        service = ET.parse(ROOT / "packaging/obs/_service")
+        patterns = service.findall(".//param[@name='versionrewrite-pattern']")
+        replacements = service.findall(".//param[@name='versionrewrite-replacement']")
+        obs_version = tag
+        for pattern, replacement in zip(patterns, replacements, strict=True):
+            assert pattern.text is not None and replacement.text is not None
+            obs_version = re.sub(pattern.text, replacement.text, obs_version)
+        assert obs_version == rpm_version
+
+
+def test_rpm_prerelease_sorts_before_final():
+    script = str(ROOT / "scripts/ci/package_version.sh")
+    version = subprocess.check_output(["bash", script, "--rpm", "v0.13.0-rc1"], text=True).strip()
+    # RPM's documented tilde rule applies even when RPM is not installed.
+    assert version == "0.13.0~rc1"
+    if rpm := shutil.which("rpm"):
+        result = subprocess.check_output(
+            [rpm, "--eval", f'%{{lua: print(rpm.vercmp("{version}", "0.13.0"))}}'], text=True
+        )
+        assert int(result.strip()) == -1
+
+
 # ---- dependency floors -----------------------------------------------------
 
 
@@ -263,8 +319,12 @@ def _find_requirement(raw: list[str], name: str) -> Requirement:
 def test_dependency_floors_match_0_12_resolution(pyproject: dict) -> None:
     extras = pyproject["project"]["optional-dependencies"]
     for extra in ("reverse-open", "dev"):
-        pillow = _find_requirement(extras[extra], "Pillow")
-        assert pillow.specifier == SpecifierSet(">=12.3,<13"), f"{extra}: {pillow}"
+        requirements = [Requirement(entry) for entry in extras[extra]]
+        pillow = [req for req in requirements if req.name.lower() == "pillow"]
+        for python_version, spec in (("3.10", ">=12.3,<13"), ("3.11", ">=13,<14")):
+            env = {"python_version": python_version, "python_full_version": f"{python_version}.0"}
+            active = [req.specifier for req in pillow if not req.marker or req.marker.evaluate(env)]
+            assert active == [SpecifierSet(spec)], f"{extra}, Python {python_version}: {active}"
     cairosvg = _find_requirement(extras["reverse-open"], "cairosvg")
     assert cairosvg.specifier == SpecifierSet(">=2.9,<3"), f"reverse-open: {cairosvg}"
     pytest_req = _find_requirement(extras["dev"], "pytest")
