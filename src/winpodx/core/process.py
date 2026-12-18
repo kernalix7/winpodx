@@ -7,6 +7,7 @@ Windows applications are currently running, compatible with winapps.
 
 from __future__ import annotations
 
+import errno
 import logging
 import os
 import signal
@@ -146,8 +147,14 @@ def kill_session(app_name: str, expected_pid: int | None = None) -> bool:
     newer session owns the slot, so we leave it alone and report no-kill.
     """
     pid_file = runtime_dir() / f"{app_name}.cproc"
-    if not pid_file.exists():
-        return False
+    try:
+        if not pid_file.exists():
+            return False
+    except OSError as exc:
+        # A valid app slug can exceed the filename limit with ".cproc" added.
+        if exc.errno == errno.ENAMETOOLONG:
+            return False
+        raise
 
     try:
         pid = int(pid_file.read_text().strip())

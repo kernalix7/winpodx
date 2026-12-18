@@ -6,7 +6,7 @@
   "KVM device check failed: {error}. Check the KVM device or passthrough.": "Échec de la vérification du périphérique KVM : {error}. Vérifiez le périphérique KVM ou sa transmission directe.",
   "at least 8 GB installed": "au moins 8 Go installés",
   "At least 8 GB of installed host RAM is required (found {ram_gib:.1f} GiB usable).": "L’hôte doit disposer d’au moins 8 Go de RAM installée ({ram_gib:.1f} Gio utilisables).",
-  "The selected VM needs {minimum_gib} GiB of usable RAM including 2 GiB for the host (found {ram_gib:.1f} GiB usable).": "La VM sélectionnée nécessite {minimum_gib} Gio de RAM utilisable au total, dont 2 Gio pour l’hôte ({ram_gib:.1f} Gio utilisables).",
+  "The selected VM leaves little RAM for Linux ({vm_ram_gb} GiB assigned, {ram_gib:.1f} GiB usable on the host). Windows or Linux may slow down.": "La VM sélectionnée laisse peu de mémoire à Linux ({vm_ram_gb} Gio attribués, {ram_gib:.1f} Gio utilisables sur l’hôte). Windows ou Linux peuvent ralentir.",
   "/dev/kvm API usable": "API /dev/kvm utilisable",
   "The device responds to KVM API requests.": "Le périphérique répond aux requêtes de l’API KVM.",
   "Unsupported KVM API version: {version}": "Version de l’API KVM non prise en charge : {version}",

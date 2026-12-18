@@ -104,6 +104,10 @@ def handle_pod(
         sys.exit(1)
 
 
+def _print_start_warning(warning: str) -> None:
+    print(tr("WARNING: {warning}").format(warning=warning), file=sys.stderr)
+
+
 def _start(wait: bool, timeout: int, tuning_override: str | None = None) -> None:
     from winpodx.core.pod import PodState, get_backend, start_pod
     from winpodx.core.provisioner import _ensure_compose, _ensure_config
@@ -126,7 +130,7 @@ def _start(wait: bool, timeout: int, tuning_override: str | None = None) -> None
         _ensure_compose(cfg)
 
     print(tr("Starting pod (backend: {backend})...").format(backend=cfg.pod.backend))
-    status = start_pod(cfg)
+    status = start_pod(cfg, on_warning=_print_start_warning)
 
     if status.state == PodState.RUNNING:
         print(tr("Pod is running at {ip}").format(ip=status.ip))
@@ -723,7 +727,7 @@ def _restart() -> None:
     cfg = Config.load()
     print(tr("Restarting pod..."))
     stop_pod(cfg)
-    status = start_pod(cfg)
+    status = start_pod(cfg, on_warning=_print_start_warning)
 
     if status.state in (PodState.RUNNING, PodState.STARTING):
         print(tr("Pod restarted."))
@@ -903,6 +907,7 @@ def _recreate(
     from winpodx.core.compose import generate_compose
     from winpodx.core.pod import PodState, start_pod, stop_pod
     from winpodx.core.pod.disguise import DisguiseImageError, validate_disguise_image
+    from winpodx.setup_wizard.host_state import inspect_ram_preflight
 
     def _report(detail: str) -> str:
         if on_progress is not None:
@@ -921,6 +926,11 @@ def _recreate(
             validate_disguise_image(cfg)
         except DisguiseImageError as e:
             print(_report(tr("Cannot recreate: {error}").format(error=e)), file=sys.stderr)
+            sys.exit(1)
+        ram = inspect_ram_preflight(cfg)
+        if not ram.ready:
+            error = ram.failures[0].detail
+            print(_report(tr("Cannot recreate: {error}").format(error=error)), file=sys.stderr)
             sys.exit(1)
 
     if wipe_storage:
@@ -977,7 +987,7 @@ def _recreate(
         sys.exit(1)
 
     print(_report(tr("Starting pod with new compose...")))
-    status = start_pod(cfg)
+    status = start_pod(cfg, on_warning=_print_start_warning)
 
     if status.state in (PodState.RUNNING, PodState.STARTING):
         if wipe_storage and keep_iso:

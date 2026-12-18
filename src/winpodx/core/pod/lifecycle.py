@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 
 from winpodx.core.config import Config
 from winpodx.core.pod.backend import PodState, PodStatus, get_backend
@@ -12,8 +13,19 @@ from winpodx.core.pod.ports import check_host_ports, format_port_conflict_error
 log = logging.getLogger(__name__)
 
 
-def start_pod(cfg: Config) -> PodStatus:
-    """Start the Windows pod and wait up to boot_timeout for RDP readiness."""
+def start_pod(cfg: Config, *, on_warning: Callable[[str], None] | None = log.warning) -> PodStatus:
+    """Start the pod and wait for RDP; log advisories unless a caller handles them."""
+    from winpodx.setup_wizard.host_state import inspect_ram_preflight
+
+    report = inspect_ram_preflight(cfg)
+    if not report.ready:
+        error = report.failures[0].detail
+        log.error("Refusing to start the pod: %s", error)
+        return PodStatus(state=PodState.ERROR, error=error)
+    if on_warning is not None:
+        for issue in report.warnings:
+            on_warning(issue.detail)
+
     # Authoritative gate: an existing compose.yaml is reused as-is, and tray /
     # GUI / maintenance call start_pod directly, so validating only at compose
     # generation would still let a mismatched patched image reach the guest.

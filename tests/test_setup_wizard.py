@@ -481,7 +481,7 @@ def test_preflight_rootful_podman_does_not_require_subids() -> None:
     assert report.ready
 
 
-def test_preflight_checks_chosen_vm_ram_against_host_capacity() -> None:
+def test_preflight_warns_when_vm_leaves_little_host_ram() -> None:
     from winpodx.setup_wizard.host_state import PreflightFacts, assess_preflight
     from winpodx.utils.deps import DepCheck
 
@@ -495,38 +495,41 @@ def test_preflight_checks_chosen_vm_ram_against_host_capacity() -> None:
         PreflightFacts(host, True, 16, 100, 64, 8, "docker", deps, True, False, vm_ram_gb=16)
     )
 
-    assert {issue.key for issue in report.failures} == {"ram"}
+    assert report.ready
+    assert {issue.key for issue in report.warnings} == {"ram"}
 
 
 @pytest.mark.parametrize(
-    ("total_kib", "selected_vm_ram", "error"),
+    ("total_kib", "selected_vm_ram", "error", "warns"),
     [
-        pytest.param(round(7.6 * 1024**2), None, None, id="7.6-gib"),
-        pytest.param(round(7.2 * 1024**2), None, None, id="7.2-gib"),
-        pytest.param(7 * 1024**2, None, None, id="allowance-boundary"),
+        pytest.param(round(7.6 * 1024**2), None, None, False, id="7.6-gib"),
+        pytest.param(round(7.2 * 1024**2), None, None, False, id="7.2-gib"),
+        pytest.param(7 * 1024**2, None, None, False, id="allowance-boundary"),
         pytest.param(
             7 * 1024**2 - 1,
             None,
             "At least 8 GB of installed host RAM is required (found 7.0 GiB usable).",
+            False,
             id="one-kib-below-boundary",
         ),
         pytest.param(
             6 * 1024**2,
-            None,
+            6,
             "At least 8 GB of installed host RAM is required (found 6.0 GiB usable).",
+            False,
             id="6-gib",
         ),
         pytest.param(
             round(7.6 * 1024**2),
             6,
-            "The selected VM needs 8 GiB of usable RAM including 2 GiB for the host "
-            "(found 7.6 GiB usable).",
-            id="larger-vm-still-needs-headroom",
+            None,
+            True,
+            id="6-gib-vm-on-8-gb-host",
         ),
     ],
 )
 def test_preflight_checks_usable_memtotal(
-    monkeypatch, tmp_path, total_kib, selected_vm_ram, error
+    monkeypatch, tmp_path, capsys, total_kib, selected_vm_ram, error, warns
 ) -> None:
     from winpodx.core.config import Config
     from winpodx.setup_wizard import host_state
@@ -557,10 +560,16 @@ def test_preflight_checks_usable_memtotal(
     }
 
     report = host_state.inspect_preflight(cfg, deps=deps)
+    assert report.ready == (error is None)
+    assert bool(report.warnings) == warns
+    if warns:
+        (warning,) = report.warnings
+        assert warning.key == "ram"
+        assert "6 GiB assigned, 7.6 GiB usable" in warning.detail
+        host_state.require_preflight(cfg, deps=deps)
+        assert f"WARNING: {warning.detail}" in capsys.readouterr().err
 
-    if error is None:
-        assert report.ready
-    else:
+    if error is not None:
         (issue,) = report.failures
         assert issue.key == "ram"
         assert issue.detail == error

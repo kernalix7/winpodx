@@ -1144,8 +1144,6 @@ def test_cli_run_app_setup_and_lookup_errors(monkeypatch, capsys):
 def test_cli_install_remove_sessions_and_kill(monkeypatch, tmp_path, capsys):
     from types import SimpleNamespace
 
-    import pytest
-
     from winpodx.cli import app as cli
     from winpodx.core import app as core_app
     from winpodx.core import process
@@ -1191,10 +1189,84 @@ def test_cli_install_remove_sessions_and_kill(monkeypatch, tmp_path, capsys):
 
     monkeypatch.setattr(process, "kill_session", lambda name: name == "word")
     cli._kill_session("word")
-    cli._kill_session("excel")
-    output = capsys.readouterr().out
-    assert "Killed session: word" in output
-    assert "No active session found: excel" in output
+    with pytest.raises(SystemExit) as exc:
+        cli._kill_session("excel")
+    assert exc.value.code == 1
+    captured = capsys.readouterr()
+    assert "Killed session: word" in captured.out
+    assert "No active session found: excel" in captured.err
+
+
+@pytest.mark.parametrize(
+    ("executable", "launch_uri", "wm_class_hint", "tracking_id"),
+    [
+        (r"C:\Program Files\Microsoft Office\WINWORD.EXE", "", "office", "winword"),
+        ("explorer.exe", "Microsoft.WindowsCalculator_123!App", " Calc.App ", "calc.app"),
+        (
+            "explorer.exe",
+            "Microsoft.WindowsCalculator_123!App",
+            "not a valid hint",
+            "winpodx-uwp-microsoft-windowscalculator_123-app",
+        ),
+        (r"C:\Program Files\Acme\Acme Editor.exe", "", "", "acme editor"),
+    ],
+)
+def test_cli_kill_accepts_app_slug_and_raw_tracking_id(
+    monkeypatch, executable, launch_uri, wm_class_hint, tracking_id
+):
+    from unittest.mock import Mock
+
+    from winpodx.cli import app as cli
+    from winpodx.core import app as core_app
+    from winpodx.core import process
+
+    app = core_app.AppInfo(
+        "alias", "App", executable, launch_uri=launch_uri, wm_class_hint=wm_class_hint
+    )
+    find_app = Mock(return_value=app)
+    kill_session = Mock(side_effect=lambda name: name == tracking_id)
+    monkeypatch.setattr(core_app, "find_app", find_app)
+    monkeypatch.setattr(process, "kill_session", kill_session)
+
+    cli._kill_session("alias")
+    assert [call.args for call in kill_session.call_args_list] == [("alias",), (tracking_id,)]
+    find_app.assert_called_once_with("alias")
+    find_app.reset_mock()
+    kill_session.reset_mock()
+
+    cli._kill_session(tracking_id)
+    kill_session.assert_called_once_with(tracking_id)
+    find_app.assert_not_called()
+
+
+def test_cli_kill_resolves_slug_too_long_to_be_a_tracking_filename(monkeypatch, tmp_path, capsys):
+    import signal
+    from unittest.mock import Mock
+
+    from winpodx.cli import app as cli
+    from winpodx.core import app as core_app
+    from winpodx.core import process
+
+    slug = "a" * 255
+    app = core_app.AppInfo(slug, "Word", r"C:\Office\WINWORD.EXE")
+    find_app = Mock(return_value=app)
+    kill_group = Mock()
+    marker = tmp_path / "winword.cproc"
+    marker.write_text("4242")
+    monkeypatch.setattr(core_app, "find_app", find_app)
+    monkeypatch.setattr(process, "runtime_dir", lambda: tmp_path)
+    monkeypatch.setattr(process, "_pid_alive", Mock(side_effect=[True, False]))
+    monkeypatch.setattr(process, "is_freerdp_pid", lambda _pid: True)
+    monkeypatch.setattr(process.os, "getpgid", lambda pid: pid)
+    monkeypatch.setattr(process.os, "killpg", kill_group)
+    monkeypatch.setattr(process.time, "sleep", Mock())
+
+    cli._kill_session(slug)
+
+    find_app.assert_called_once_with(slug)
+    kill_group.assert_called_once_with(4242, signal.SIGTERM)
+    assert not marker.exists()
+    assert f"Killed session: {slug}" in capsys.readouterr().out
 
 
 def test_cli_register_entries_installs_prunes_and_warns(monkeypatch, tmp_path, capsys):

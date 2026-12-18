@@ -1858,6 +1858,27 @@ def _window_reaper(
         time.sleep(_WINDOW_REAP_POLL)
 
 
+def app_session_name(
+    app_executable: str | None,
+    launch_uri: str | None = None,
+    wm_class_hint: str | None = None,
+) -> str:
+    """Return the tracking ID for a launch, as shown by ``app sessions``."""
+    if launch_uri:
+        hint = (wm_class_hint or "").strip().lower()
+        if hint and _is_safe_wm_class(hint):
+            return hint
+        # Derive a per-app ID to avoid collisions between apps with invalid
+        # hints. The command builder rejects malformed AUMIDs.
+        aumid = launch_uri.strip()
+        return _uwp_fallback_wm_class(aumid) if _is_valid_aumid(aumid) else "winpodx-uwp"
+    if app_executable:
+        from pathlib import PureWindowsPath
+
+        return PureWindowsPath(app_executable).stem.lower()
+    return "desktop"
+
+
 def launch_app(
     cfg: Config,
     app_executable: str | None = None,
@@ -1902,23 +1923,7 @@ def launch_app(
             # App flags first so a per-launch extra_args still wins on dup ties.
             extra_args = f"{_ef} {extra_args}".strip() if extra_args else _ef
 
-    if launch_uri:
-        hint = (wm_class_hint or "").strip().lower()
-        if hint and _is_safe_wm_class(hint):
-            app_name = hint
-        else:
-            # Derive a per-app slug so two UWP apps with invalid hints
-            # don't collide on the same pid_file. If the AUMID itself
-            # is malformed, build_rdp_command will reject it shortly;
-            # for pid-file purposes just fall back to the bare bucket.
-            aumid = launch_uri.strip()
-            app_name = _uwp_fallback_wm_class(aumid) if _is_valid_aumid(aumid) else "winpodx-uwp"
-    elif app_executable:
-        from pathlib import PureWindowsPath
-
-        app_name = PureWindowsPath(app_executable).stem.lower()
-    else:
-        app_name = "desktop"
+    app_name = app_session_name(app_executable, launch_uri, wm_class_hint)
 
     existing = _find_existing_session(app_name)
     if existing is not None:

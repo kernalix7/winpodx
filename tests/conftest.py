@@ -9,6 +9,12 @@ from collections.abc import Iterator
 import pytest
 
 
+@pytest.fixture
+def sufficient_host_ram(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep mocked pod lifecycle tests independent of the test host's RAM."""
+    monkeypatch.setattr("winpodx.utils.specs.detect_host_ram_gib", lambda: 32.0)
+
+
 @pytest.fixture(autouse=True)
 def _isolate_xdg_and_home(
     monkeypatch: pytest.MonkeyPatch,

@@ -9,6 +9,7 @@ import grp
 import os
 import pwd
 import shutil
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -22,7 +23,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True)
 class PreflightIssue:
-    """A blocking prerequisite and its actionable remedy."""
+    """A host prerequisite finding and its actionable detail."""
 
     key: str
     detail: str
@@ -32,6 +33,7 @@ class PreflightIssue:
 @dataclass(frozen=True, slots=True)
 class PreflightReport:
     failures: tuple[PreflightIssue, ...]
+    warnings: tuple[PreflightIssue, ...] = ()
 
     @property
     def ready(self) -> bool:
@@ -59,9 +61,56 @@ class PreflightFacts:
     vm_ram_gb: int = 0
 
 
+def assess_host_ram(ram_gib: float, vm_ram_gb: int) -> PreflightReport:
+    """Assess the RAM prerequisites shared by setup and pod startup."""
+    # Linux reports usable RAM after kernel and hardware reservations:
+    # https://docs.kernel.org/filesystems/proc.html#meminfo
+    # Allow up to 1 GiB of reservations on an 8 GB host (#952).
+    if ram_gib < 7:
+        return PreflightReport(
+            (
+                PreflightIssue(
+                    "ram",
+                    tr(
+                        "At least 8 GB of installed host RAM is required "
+                        "(found {ram_gib:.1f} GiB usable)."
+                    ).format(ram_gib=ram_gib),
+                    False,
+                ),
+            )
+        )
+    if ram_gib < vm_ram_gb + 2:
+        return PreflightReport(
+            (),
+            warnings=(
+                PreflightIssue(
+                    "ram",
+                    tr(
+                        "The selected VM leaves little RAM for Linux "
+                        "({vm_ram_gb} GiB assigned, {ram_gib:.1f} GiB usable on the host). "
+                        "Windows or Linux may slow down."
+                    ).format(vm_ram_gb=vm_ram_gb, ram_gib=ram_gib),
+                    False,
+                ),
+            ),
+        )
+    return PreflightReport(())
+
+
+def inspect_ram_preflight(cfg: Config) -> PreflightReport:
+    """Check only the local RAM policy, leaving remote guests unaffected."""
+    if cfg.pod.backend not in ("podman", "docker"):
+        return PreflightReport(())
+
+    from winpodx.utils.specs import detect_host_ram_gib
+
+    return assess_host_ram(detect_host_ram_gib(), cfg.pod.ram_gb)
+
+
 def assess_preflight(facts: PreflightFacts) -> PreflightReport:
     """Assess independent host requirements together, without changing the host."""
     issues: list[PreflightIssue] = []
+    warnings: tuple[PreflightIssue, ...] = ()
 
     def add(key: str, detail: str, fixable: bool = False) -> None:
         issues.append(PreflightIssue(key, detail, fixable))
@@ -80,26 +129,9 @@ def assess_preflight(facts: PreflightFacts) -> PreflightReport:
                 else "Grant this user read/write access to /dev/kvm (kvm group or udev rules)."
             )
             add("dev_kvm_readable", detail, facts.host.kvm_group_fixable)
-        # Linux reports usable RAM after kernel and hardware reservations:
-        # https://docs.kernel.org/filesystems/proc.html#meminfo
-        # Allow up to 1 GiB of reservations on an 8 GB host (#952), but don't
-        # count reserved RAM toward the VM allocation or the host's 2 GiB.
-        if facts.ram_gib < 7:
-            add(
-                "ram",
-                tr(
-                    "At least 8 GB of installed host RAM is required "
-                    "(found {ram_gib:.1f} GiB usable)."
-                ).format(ram_gib=facts.ram_gib),
-            )
-        elif facts.ram_gib < facts.vm_ram_gb + 2:
-            add(
-                "ram",
-                tr(
-                    "The selected VM needs {minimum_gib} GiB of usable RAM including "
-                    "2 GiB for the host (found {ram_gib:.1f} GiB usable)."
-                ).format(minimum_gib=facts.vm_ram_gb + 2, ram_gib=facts.ram_gib),
-            )
+        ram_report = assess_host_ram(facts.ram_gib, facts.vm_ram_gb)
+        issues.extend(ram_report.failures)
+        warnings = ram_report.warnings
         needed = facts.disk_required_gb + facts.iso_required_gb
         if facts.disk_free_gb < needed:
             add(
@@ -120,7 +152,7 @@ def assess_preflight(facts: PreflightFacts) -> PreflightReport:
             add("compose", f"Install a usable {facts.backend} compose provider.")
     if not facts.deps["freerdp"].found:
         add("freerdp", "Install FreeRDP 3+ before running Windows apps.")
-    return PreflightReport(tuple(issues))
+    return PreflightReport(tuple(issues), warnings)
 
 
 def _cpu_virtualization_available() -> bool:
@@ -222,7 +254,8 @@ def inspect_preflight(
         rootless,
         vm_ram_gb=cfg.pod.ram_gb,
     )
-    return PreflightReport(assess_preflight(facts).failures + tuple(extra))
+    report = assess_preflight(facts)
+    return PreflightReport(report.failures + tuple(extra), report.warnings)
 
 
 def _disk_size_gb(size: str) -> float:
@@ -237,8 +270,10 @@ def require_preflight(
     iso_path: str | None = None,
     deps: dict[str, DepCheck] | None = None,
 ) -> None:
-    """Block setup before it writes storage or starts a pod, listing all failures."""
+    """Print advisories and block setup or first boot on prerequisite failures."""
     report = inspect_preflight(cfg, storage_path=storage_path, iso_path=iso_path, deps=deps)
+    for issue in report.warnings:
+        print(tr("WARNING: {warning}").format(warning=issue.detail), file=sys.stderr)
     if not report.ready:
         raise RuntimeError(report.message())
 

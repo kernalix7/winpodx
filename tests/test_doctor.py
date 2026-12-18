@@ -34,7 +34,7 @@ def _stub_new_checks(monkeypatch):
     monkeypatch.setattr(doctor, "_check_preflight", lambda: [])
 
 
-def test_doctor_preflight_lists_each_blocker_without_remediation(monkeypatch, tmp_path):
+def test_doctor_preflight_reports_failures_and_warnings_without_remediation(monkeypatch, tmp_path):
     from winpodx.setup_wizard.host_state import PreflightIssue, PreflightReport
 
     monkeypatch.setattr(
@@ -47,15 +47,17 @@ def test_doctor_preflight_lists_each_blocker_without_remediation(monkeypatch, tm
             (
                 PreflightIssue("cpu_virtualization", "Enable virtualization in firmware", False),
                 PreflightIssue("subuid_configured", "Configure /etc/subuid", True),
-            )
+            ),
+            warnings=(PreflightIssue("ram", "Little RAM left for Linux", False),),
         ),
     )
 
     findings = doctor._check_preflight()
 
-    assert [finding.severity for finding in findings] == ["fail", "fail"]
+    assert [finding.severity for finding in findings] == ["fail", "fail", "warn"]
     assert all(finding.fix_id is None for finding in findings)
     assert "firmware" in findings[0].suggestion
+    assert findings[2].detail == "Little RAM left for Linux"
 
 
 class TestFindingFormatting:

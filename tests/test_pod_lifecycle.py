@@ -3,9 +3,43 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from winpodx.core.config import Config
 from winpodx.core.pod.backend import PodState
 from winpodx.core.pod.lifecycle import start_pod, stop_pod
+
+pytestmark = pytest.mark.usefixtures("sufficient_host_ram")
+
+
+def test_start_pod_warns_in_log_when_ram_headroom_is_low(monkeypatch, caplog) -> None:
+    cfg = Config()
+    cfg.pod.backend = "podman"
+    cfg.pod.ram_gb = 6
+    backend = MagicMock()
+    monkeypatch.setattr("winpodx.utils.specs.detect_host_ram_gib", lambda: 7.6)
+    monkeypatch.setattr("winpodx.core.pod.lifecycle.get_backend", lambda _cfg: backend)
+    monkeypatch.setattr("winpodx.core.pod.disguise.validate_disguise_image", lambda _cfg: None)
+
+    assert start_pod(cfg).state is PodState.RUNNING
+    backend.start.assert_called_once_with()
+    assert "6 GiB assigned, 7.6 GiB usable" in caplog.text
+
+
+def test_start_pod_blocks_below_ram_floor_before_touching_backend(monkeypatch) -> None:
+    cfg = Config()
+    cfg.pod.backend = "docker"
+    get_backend = MagicMock()
+    warn = MagicMock()
+    monkeypatch.setattr("winpodx.utils.specs.detect_host_ram_gib", lambda: 6.9)
+    monkeypatch.setattr("winpodx.core.pod.lifecycle.get_backend", get_backend)
+
+    status = start_pod(cfg, on_warning=warn)
+
+    assert status.state is PodState.ERROR
+    assert "6.9 GiB usable" in status.error
+    warn.assert_not_called()
+    get_backend.assert_not_called()
 
 
 def test_start_pod_returns_probe_error_before_port_preflight() -> None:

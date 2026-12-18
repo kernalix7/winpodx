@@ -491,8 +491,8 @@ ensure_document_state_file() {
 }
 
 remove_recorded_document_pngs() {
-    local entries="$1" size_dir icon_name expected icon_path digest
-    [[ -n "$entries" && ! -L "${ICON_DIR%/*}" && ! -L "$ICON_DIR" ]] || return 0
+    local recorded_rows="$1" size_dir icon_name expected icon_path digest
+    [[ -n "$recorded_rows" && ! -L "${ICON_DIR%/*}" && ! -L "$ICON_DIR" ]] || return 0
     while read -r size_dir icon_name expected; do
         size_dir="$ICON_DIR/$size_dir"
         [[ ! -L "$size_dir" && ! -L "$size_dir/mimetypes" ]] || continue
@@ -501,7 +501,7 @@ remove_recorded_document_pngs() {
         digest="$(sha256sum < "$icon_path")" || continue
         [[ "${digest%% *}" == "$expected" ]] || continue
         rm -f -- "$icon_path" || log "Could not remove WinPodX document icon: $icon_path"
-    done <<< "$entries"
+    done <<< "$recorded_rows"
 }
 
 remove_document_icons() {

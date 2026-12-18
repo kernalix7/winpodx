@@ -67,7 +67,7 @@ winpodx app run word ~/doc.docx   # Open a file in Word
 winpodx app run desktop           # Full Windows desktop session
 winpodx app install-all           # Register all apps in desktop menu
 winpodx app sessions              # Show active sessions
-winpodx app kill word             # Kill an active session
+winpodx app kill word             # Stop Word by slug (or use an ID from app sessions)
 winpodx app refresh               # Re-scan the guest and rebuild the app list
 
 # Pod lifecycle (container state only — see `guest` for in-guest ops, `install` for disk / install)
