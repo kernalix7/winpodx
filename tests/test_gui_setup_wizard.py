@@ -260,6 +260,38 @@ def test_prerequisites_show_unfixable_preflight_findings(
     page.close()
 
 
+def test_prerequisites_preserve_braces_in_translated_diagnostics(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from winpodx.gui._setup_wizard_prereq import PrerequisitesPage
+    from winpodx.setup_wizard.host_state import PreflightFacts, assess_preflight
+    from winpodx.utils.deps import DepCheck
+
+    _ensure_qapp()
+    monkeypatch.setattr(i18n, "_catalog", i18n._load_catalog("ko"))
+    diagnostic = "unexpected token {backend}: code {error!r}"
+    state = _ok_state()
+    state.dev_kvm_readable = False
+    state.dev_kvm_error = diagnostic
+    _patch_detect(monkeypatch, lambda: state)
+    deps = {"docker": DepCheck("docker", True), "freerdp": DepCheck("freerdp", True)}
+    facts = PreflightFacts(state, True, 16, 100, 64, 8, "docker", deps, True, False)
+    report = assess_preflight(facts)
+    monkeypatch.setattr(
+        "winpodx.gui._setup_wizard_prereq.inspect_preflight", lambda *args, **kwargs: report
+    )
+    expected = (
+        f"수동 조치 필요: KVM 장치 검사에 실패했습니다: {diagnostic}. "
+        "KVM 장치 또는 패스스루 설정을 확인하세요."
+    )
+
+    page = PrerequisitesPage()
+    page.show()
+    assert expected in report.message()
+    assert expected in " ".join(label.text() for label in page.findChildren(QLabel))
+    page.close()
+
+
 def test_prerequisites_select_docker_when_podman_is_unavailable(monkeypatch, tmp_path) -> None:
     from winpodx.setup_wizard.host_state import PreflightReport
     from winpodx.utils.deps import DepCheck

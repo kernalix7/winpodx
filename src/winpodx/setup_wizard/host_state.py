@@ -26,8 +26,12 @@ class PreflightIssue:
     """A host prerequisite finding and its actionable detail."""
 
     key: str
-    detail: str
+    detail: str  # Localized by the producer; may include raw diagnostic output.
     fixable: bool
+
+    def message(self) -> str:
+        action = tr("Fixable") if self.fixable else tr("Manual action")
+        return tr("{action}: {detail}").format(action=action, detail=self.detail)
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,10 +44,8 @@ class PreflightReport:
         return not self.failures
 
     def message(self) -> str:
-        return "Host preflight failed:\n" + "\n".join(
-            f"- {'Fixable' if issue.fixable else 'Manual action'}: {issue.detail}"
-            for issue in self.failures
-        )
+        details = "\n".join("- " + issue.message() for issue in self.failures)
+        return tr("Host preflight failed:") + "\n" + details
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,16 +119,22 @@ def assess_preflight(facts: PreflightFacts) -> PreflightReport:
 
     if facts.backend in ("podman", "docker"):
         if not facts.cpu_virtualization:
-            add("cpu_virtualization", "Enable CPU virtualization (VT-x / AMD-V) in firmware.")
+            add(
+                "cpu_virtualization",
+                tr("Enable CPU virtualization (VT-x / AMD-V) in firmware."),
+            )
         if not facts.host.dev_kvm_present:
-            add("dev_kvm_present", "Load the KVM module; check virtualization in firmware.")
+            add(
+                "dev_kvm_present",
+                tr("Load the KVM module; check virtualization in firmware."),
+            )
         elif not facts.host.kvm_access_ok:
             detail = (
                 tr("KVM device check failed: {error}. Check the KVM device or passthrough.").format(
                     error=facts.host.dev_kvm_error
                 )
                 if facts.host.dev_kvm_error
-                else "Grant this user read/write access to /dev/kvm (kvm group or udev rules)."
+                else tr("Grant this user read/write access to /dev/kvm (kvm group or udev rules).")
             )
             add("dev_kvm_readable", detail, facts.host.kvm_group_fixable)
         ram_report = assess_host_ram(facts.ram_gib, facts.vm_ram_gb)
@@ -136,22 +144,34 @@ def assess_preflight(facts: PreflightFacts) -> PreflightReport:
         if facts.disk_free_gb < needed:
             add(
                 "disk",
-                f"Free {needed:g} GiB on Windows storage (available {facts.disk_free_gb:g} GiB).",
+                tr("Free {needed:g} GiB on Windows storage (available {available:g} GiB).").format(
+                    needed=needed, available=facts.disk_free_gb
+                ),
             )
         if facts.backend == "podman" and facts.rootless:
             if not facts.host.subuid_configured:
-                add("subuid_configured", "Configure /etc/subuid for rootless Podman.", True)
+                add("subuid_configured", tr("Configure /etc/subuid for rootless Podman."), True)
             if not facts.host.subgid_configured:
-                add("subgid_configured", "Configure /etc/subgid for rootless Podman.", True)
+                add("subgid_configured", tr("Configure /etc/subgid for rootless Podman."), True)
         backend = facts.deps.get(facts.backend)
         if backend is None or not backend.found:
-            add("backend", f"Install the {facts.backend} container backend.")
+            add(
+                "backend",
+                tr("Install the {backend} container backend.").format(backend=facts.backend),
+            )
         elif backend.daemon_reachable is False:
-            add("backend", backend.note or f"{facts.backend} is not usable; check its daemon.")
+            add(
+                "backend",
+                backend.note
+                or tr("{backend} is not usable; check its daemon.").format(backend=facts.backend),
+            )
         if not facts.compose_available:
-            add("compose", f"Install a usable {facts.backend} compose provider.")
+            add(
+                "compose",
+                tr("Install a usable {backend} compose provider.").format(backend=facts.backend),
+            )
     if not facts.deps["freerdp"].found:
-        add("freerdp", "Install FreeRDP 3+ before running Windows apps.")
+        add("freerdp", tr("Install FreeRDP 3+ before running Windows apps."))
     return PreflightReport(tuple(issues), warnings)
 
 
@@ -208,7 +228,11 @@ def inspect_preflight(
         if volume is not None and mount is None:
             extra.append(
                 PreflightIssue(
-                    "disk", f"Cannot inspect {backend} storage volume {volume} filesystem.", False
+                    "disk",
+                    tr("Cannot inspect {backend} storage volume {volume} filesystem.").format(
+                        backend=backend, volume=volume
+                    ),
+                    False,
                 )
             )
         target = Path(mount) if mount is not None else storage_path or default_target_path()
@@ -222,7 +246,11 @@ def inspect_preflight(
                 pass
         except OSError:
             extra.append(
-                PreflightIssue("iso", f"Local ISO is missing or unreadable: {source}", False)
+                PreflightIssue(
+                    "iso",
+                    tr("Local ISO is missing or unreadable: {source}").format(source=source),
+                    False,
+                )
             )
     free_gb = float("inf")
     if not any(issue.key == "disk" for issue in extra):
@@ -230,7 +258,11 @@ def inspect_preflight(
             free_gb = _storage_free_gb(target)
         except OSError:
             extra.append(
-                PreflightIssue("disk", f"Cannot inspect storage filesystem: {target}", False)
+                PreflightIssue(
+                    "disk",
+                    tr("Cannot inspect storage filesystem: {target}").format(target=target),
+                    False,
+                )
             )
     compose = check_compose_provider(backend)
     existing = cfg.pod.initialized or volume is not None

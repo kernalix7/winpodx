@@ -1,12 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Guard the machine-consumed ``tr()`` keys for CLI storage/ISO text (#849).
-
-The lookup keys are derived from the current source with :mod:`ast` instead
-of being pinned as prose, so this guard follows the real ``tr()`` calls: every
-literal key the storage/ISO helpers hand to :func:`winpodx.core.i18n.tr` must
-exist in each shipped catalog, carry a non-empty translation, and keep the
-same ``str.format`` placeholders as the English source key.
-"""
+"""Guard shipped translations and machine-consumed CLI storage/ISO text (#849)."""
 
 from __future__ import annotations
 
@@ -19,14 +12,19 @@ import pytest
 
 from winpodx.core import i18n
 
-_SOURCE = Path(__file__).resolve().parents[1] / "src" / "winpodx" / "cli" / "setup_cmd.py"
+_SOURCE = Path(__file__).resolve().parents[1] / "src" / "winpodx"
+_SETUP = _SOURCE / "cli" / "setup_cmd.py"
 _FUNCTIONS = ("_prompt_storage_and_iso", "_decide_storage_mode", "_stage_win_iso")
 _CATALOG_LANGS = tuple(lang for lang in i18n.SUPPORTED if lang != "en")
 
 
-def _format_fields(text: str) -> Counter[str]:
-    """Counter of ``str.format`` field names referenced by ``text``."""
-    return Counter(field for _, field, _, _ in Formatter().parse(text) if field is not None)
+def _format_fields(text: str) -> Counter[tuple[str, str, str | None]]:
+    """Keep field names, format specs, conversions, and repeat counts."""
+    return Counter(
+        (field, spec, conversion)
+        for _, field, spec, conversion in Formatter().parse(text)
+        if field is not None
+    )
 
 
 def _literal_tr_keys(node: ast.AST) -> set[str]:
@@ -46,7 +44,7 @@ def _literal_tr_keys(node: ast.AST) -> set[str]:
 
 def _source_storage_iso_keys() -> set[str]:
     """AST-extract the literal ``tr()`` lookup keys used by the storage/ISO helpers."""
-    tree = ast.parse(_SOURCE.read_text(encoding="utf-8"))
+    tree = ast.parse(_SETUP.read_text(encoding="utf-8"))
     wanted = set(_FUNCTIONS)
     keys: set[str] = set()
     for node in ast.walk(tree):
@@ -77,11 +75,26 @@ def test_storage_iso_keys_are_translated(lang: str) -> None:
         body = "\n".join(f"  - {key!r}" for key in missing)
         pytest.fail(f"{lang} catalog is missing {len(missing)} storage/ISO key(s):\n{body}")
 
-    mismatched = sorted(key for key in keys if _format_fields(catalog[key]) != _format_fields(key))
-    if mismatched:
-        body = "\n".join(
-            f"  - {key!r}: expected {dict(_format_fields(key))}, "
-            f"got {dict(_format_fields(catalog[key]))}"
-            for key in mismatched
-        )
-        pytest.fail(f"{lang} translation(s) have mismatched format placeholders:\n{body}")
+
+def test_korean_catalog_covers_literal_keys() -> None:
+    keys: set[str] = set()
+    for path in _SOURCE.rglob("*.py"):
+        keys |= _literal_tr_keys(ast.parse(path.read_text(encoding="utf-8"), filename=str(path)))
+    assert keys, "No literal tr() keys found"
+
+    catalog = i18n._load_catalog("ko")
+    missing = sorted(key for key in keys if not _has_value(catalog.get(key)))
+    assert not missing, f"Korean catalog is missing {len(missing)} keys:\n{missing!r}"
+
+
+@pytest.mark.parametrize("lang", _CATALOG_LANGS)
+def test_catalog_preserves_format_placeholders(lang: str) -> None:
+    catalog = i18n._load_catalog(lang)
+    assert catalog, f"Could not load the {lang} catalog"
+
+    mismatched = sorted(
+        key for key, value in catalog.items() if _format_fields(value) != _format_fields(key)
+    )
+    assert not mismatched, (
+        f"{lang} translations have mismatched format placeholders:\n{mismatched!r}"
+    )

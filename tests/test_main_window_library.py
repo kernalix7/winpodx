@@ -702,6 +702,24 @@ def test_category_chips_are_built_from_the_app_categories(page) -> None:
     assert host._overflow_categories == []
 
 
+def test_all_chip_and_search_prompt_use_ui_language(page, monkeypatch) -> None:
+    from winpodx.core import i18n
+
+    monkeypatch.setattr(i18n, "_catalog", i18n._load_catalog("ko"))
+    host = page([_app("word", categories=["Office"])])
+    all_chip, office_chip = host._category_btns
+
+    assert host.search_box.placeholderText() == "이름으로 앱 검색…"
+    assert all_chip.text() == "전체 1"
+
+    office_chip.click()
+    all_chip.click()
+    host._sync_category_chip_counts()
+    assert host._active_category == ""
+    assert all_chip.isChecked()
+    assert all_chip.text() == "전체 1"
+
+
 def test_category_chips_collapse_the_overflow_into_a_more_menu(page) -> None:
     apps = [_app(f"a{i}", categories=[f"Cat{i:02d}"]) for i in range(11)]
     host = page(apps)

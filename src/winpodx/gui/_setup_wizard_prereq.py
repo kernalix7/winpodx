@@ -174,10 +174,7 @@ class PrerequisitesPage(QWidget):
                 old.deleteLater()
             card.row_layout.addWidget(badge)
             card.action_widget = badge
-        failures = [
-            f"{tr('Fixable') if issue.fixable else tr('Manual action')}: {tr(issue.detail)}"
-            for issue in self._report.failures
-        ]
+        failures = [issue.message() for issue in self._report.failures]
         if failures:
             self._callout_host.addWidget(make_warning_callout("\n".join(failures)))
         if self._report.warnings:

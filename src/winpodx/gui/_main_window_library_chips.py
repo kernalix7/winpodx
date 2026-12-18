@@ -63,7 +63,7 @@ class LibraryChipsMixin:
             if stored is None:
                 continue
             if stored == "":
-                btn.setText(chip_label("All", n_all))
+                btn.setText(chip_label(tr("All"), n_all))
             else:
                 btn.setText(chip_label(stored, counts.get(stored, 0)))
 
@@ -74,7 +74,7 @@ class LibraryChipsMixin:
         cats_sorted = sorted(cats)
         n_all, counts = self._category_counts()
 
-        all_btn = QPushButton(chip_label("All", n_all))
+        all_btn = QPushButton(chip_label(tr("All"), n_all))
         all_btn.setProperty("category", "")
         all_btn.setCheckable(True)
         all_btn.setChecked(True)
@@ -125,5 +125,7 @@ class LibraryChipsMixin:
             if stored is not None:
                 btn.setChecked(stored == category)
             else:
-                btn.setChecked((category == "" and btn.text() == "All") or btn.text() == category)
+                btn.setChecked(
+                    (category == "" and btn.text() == tr("All")) or btn.text() == category
+                )
         self._filter_apps(self.search_box.text())
