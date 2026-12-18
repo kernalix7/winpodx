@@ -1058,5 +1058,14 @@
   "Leave blank to download Windows.": "Leer lassen, um Windows herunterzuladen.",
   "The desktop session is already running, but its window could not be activated. Switch to the existing FreeRDP window.": "Die Desktop-Sitzung läuft bereits, aber ihr Fenster konnte nicht aktiviert werden. Wechseln Sie zum vorhandenen FreeRDP-Fenster.",
   "Another disk maintenance or idle action is in progress.": "Eine andere Datenträgerwartung oder Leerlaufaktion läuft bereits.",
-  "Could not coordinate disk maintenance: {error}": "Datenträgerwartung konnte nicht koordiniert werden: {error}"
+  "Could not coordinate disk maintenance: {error}": "Datenträgerwartung konnte nicht koordiniert werden: {error}",
+  "Seconds to wait for Windows ReTrim before returning.": "Anzahl der Sekunden, die auf Windows ReTrim gewartet wird.",
+  "Windows ReTrim elapsed: {seconds}s": "Windows ReTrim – verstrichen: {seconds} s",
+  "Using the Windows ReTrim result recorded at {date}.": "Das am {date} aufgezeichnete Windows-ReTrim-Ergebnis wird verwendet.",
+  "The previous Windows ReTrim result is unknown. Rerun to start a new trim.": "Das Ergebnis des letzten Windows ReTrim ist unbekannt. Führen Sie den Befehl erneut aus, um einen neuen Vorgang zu starten.",
+  "Start the managed Windows guest before running ReTrim.": "Starten Sie den verwalteten Windows-Gast, bevor Sie ReTrim ausführen.",
+  "The ReTrim wait timeout cannot exceed {seconds} seconds.": "Die Wartezeit für ReTrim darf {seconds} Sekunden nicht überschreiten.",
+  "The Windows guest changed before ReTrim could start. Rerun to try again.": "Der Windows-Gast hat sich geändert, bevor ReTrim starten konnte. Führen Sie den Befehl erneut aus.",
+  "Windows ReTrim is still running. Rerun `winpodx install compact-disk` to check.": "Windows ReTrim läuft noch. Führen Sie `winpodx install compact-disk` erneut aus, um den Status zu prüfen.",
+  "Windows ReTrim ended without saving a result.": "Windows ReTrim wurde beendet, ohne ein Ergebnis zu speichern."
 }

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from datetime import datetime
 
 
 def handle_install_group(args: argparse.Namespace) -> None:
@@ -47,14 +48,34 @@ def handle_install_group(args: argparse.Namespace) -> None:
         _pod._disk_usage()
     elif cmd == "compact-disk":
         from winpodx.core.config import Config
-        from winpodx.core.disk import DiskError, compact_guest_disk
+        from winpodx.core.disk import COMPACT_DISK_TIMEOUT, DiskError, compact_guest_disk
         from winpodx.core.i18n import tr
 
+        def show_progress(seconds: int) -> None:
+            print(tr("Windows ReTrim elapsed: {seconds}s").format(seconds=seconds), flush=True)
+
+        def show_cached(timestamp: int) -> None:
+            date = datetime.fromtimestamp(timestamp).astimezone().isoformat(timespec="seconds")
+            print(tr("Using the Windows ReTrim result recorded at {date}.").format(date=date))
+
         try:
-            compact_guest_disk(Config.load())
+            completed = compact_guest_disk(
+                Config.load(),
+                timeout=args.timeout if args.timeout is not None else COMPACT_DISK_TIMEOUT,
+                progress=show_progress,
+                cached=show_cached,
+            )
         except DiskError as exc:
             print(exc, file=sys.stderr)
             sys.exit(1)
+        if not completed:
+            print(
+                tr(
+                    "Windows ReTrim is still running. "
+                    "Rerun `winpodx install compact-disk` to check."
+                )
+            )
+            sys.exit(2)
         print(tr("Windows ReTrim completed. Virtual disk capacity is unchanged."))
     else:
         print(

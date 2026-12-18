@@ -951,9 +951,15 @@ def cli(argv: list[str] | None = None) -> None:
         "disk-usage",
         help="Show the Windows C: drive size / free / used%% and auto-grow status.",
     )
-    install_group_sub.add_parser(
+    install_compact_p = install_group_sub.add_parser(
         "compact-disk",
         help="Reclaim unused host storage by running ReTrim on Windows C:.",
+    )
+    install_compact_p.add_argument(
+        "--timeout",
+        type=_positive_int,
+        metavar="SECONDS",
+        help=tr("Seconds to wait for Windows ReTrim before returning."),
     )
 
     # --- host-open (reverse file associations, #48) ---

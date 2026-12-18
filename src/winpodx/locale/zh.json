@@ -1263,5 +1263,14 @@
   "Leave blank to download Windows.": "留空则下载 Windows。",
   "The desktop session is already running, but its window could not be activated. Switch to the existing FreeRDP window.": "桌面会话已在运行，但无法激活其窗口。请切换到现有的 FreeRDP 窗口。",
   "Another disk maintenance or idle action is in progress.": "正在执行其他磁盘维护操作或空闲时操作。",
-  "Could not coordinate disk maintenance: {error}": "无法协调磁盘维护：{error}"
+  "Could not coordinate disk maintenance: {error}": "无法协调磁盘维护：{error}",
+  "Seconds to wait for Windows ReTrim before returning.": "等待 Windows ReTrim 完成的秒数。",
+  "Windows ReTrim elapsed: {seconds}s": "Windows ReTrim 已用时：{seconds} 秒",
+  "Using the Windows ReTrim result recorded at {date}.": "正在使用 {date} 记录的 Windows ReTrim 结果。",
+  "The previous Windows ReTrim result is unknown. Rerun to start a new trim.": "上一次 Windows ReTrim 的结果未知。请重新运行命令以启动新的操作。",
+  "Start the managed Windows guest before running ReTrim.": "请先启动受管的 Windows 虚拟机，再运行 ReTrim。",
+  "The ReTrim wait timeout cannot exceed {seconds} seconds.": "ReTrim 的等待时间不能超过 {seconds} 秒。",
+  "The Windows guest changed before ReTrim could start. Rerun to try again.": "Windows 虚拟机在 ReTrim 启动前发生了变化。请重新运行命令。",
+  "Windows ReTrim is still running. Rerun `winpodx install compact-disk` to check.": "Windows ReTrim 仍在运行。请重新运行 `winpodx install compact-disk` 查看状态。",
+  "Windows ReTrim ended without saving a result.": "Windows ReTrim 已结束，但未保存结果。"
 }
