@@ -9,6 +9,10 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-18
+
+Native Wayland RemoteApps, disk compaction, safer upgrades and pre-release security hardening.
+
 ### Security
 
 - Allow commas in app display names and leading `||` RemoteApp aliases while rejecting embedded executable delimiters.
@@ -26,7 +30,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 - Validate release tags before AUR, RPM, or OBS workflows use them to derive package versions.
 - Restrict existing rotated WinPodX logs to mode 0600 on startup without following symlinks.
 - Ignore cached guest SVGs when showing discovered apps and replace SVG-only caches on refresh.
-- Disable legacy RDP security on FreeRDP 2 as well as FreeRDP 3 for manual connections.
+- Disable legacy RDP security on FreeRDP 2 as well as FreeRDP 3 for manual connections, while still allowing TLS and NLA negotiation.
 - Document the single-user trust model, read-write home sharing and PNG-only guest icons.
 - Pin the AUR publisher to its v4.1.3 commit and pass release tags as environment data in publish scripts.
 - Redact FreeRDP passwords in error tracebacks and keep rotated log files private (0600).
@@ -34,27 +38,25 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 - Connect to the guest agent directly without inherited HTTP proxies or redirects.
 - Accept only validated PNG icons from guest app discovery; ignore previously cached guest SVG icons.
 - Upgrade Pillow to 13.0 on Python 3.11+ and in the AppImage. Python 3.10 still uses Pillow 12.3, which lacks these security fixes; use Python 3.11+ for the fixes.
-- Disable legacy RDP security for manual connections while allowing TLS and NLA negotiation.
 
 ### Added
 
-- Add advisory X11 display diagnostics to doctor, setup, and the GUI. Full doctor checks local connectivity and authentication; quick checks do not open an X client. Bridge installation and startup remain host responsibilities (#911). Thanks @kernalix7.
+- Add advisory X11 display diagnostics to doctor, setup, and the GUI. Full doctor checks local connectivity and authentication; quick checks do not open an X client. Bridge installation and startup remain host responsibilities (#911).
 - Document the persistent storage, container image, and KVM requirements for running an existing VM offline from removable media (#664). Thanks @pnogaret2019-code.
 - Document cold backups of managed VM storage, configuration, and app integration data, including sparse images and credential handling (#759). Thanks @newyorkthink.
-- Add `winpodx install compact-disk` to reclaim unused host storage with Windows ReTrim without changing the VM's disk capacity (#831). Thanks @codeart1st.
 - Add `winpodx install compact-disk` to reclaim unused host storage with Windows ReTrim without changing the VM's disk capacity. Compaction blocks unattended pause, stop, and disk auto-grow while it waits for Windows, and each run clears a bounded batch of stale results (#831). Thanks @codeart1st.
-- Add a Windows Desktop action to Windows app launchers on Linux desktops that show launcher actions (#469). Thanks @kernalix7.
-- Add opt-in `desktop.mime_icons` to import Windows document icons for supported file types without changing their default apps (#851). Thanks @GameSoul7Eugene.
+- Add a Windows Desktop action to Windows app launchers on Linux desktops that show launcher actions (#469).
+- Add opt-in `desktop.mime_icons` (off by default) to import Windows document icons for supported file types as WinPodX-owned user icon overrides, without changing their default apps (#851). Thanks @GameSoul7Eugene.
 
 ### Changed
 
 - Clarify that bare-metal compatibility defaults to `balanced` and describe its VM compatibility use in neutral terms.
 - Document the managed FreeRDP client’s Apache-2.0 patch provenance and mark modified sources, crediting Armin Novak for the SDL event backport. Complete the Debian notices for the USB icon and reverse-open shim.
 - Remove unused screenshots and the unreferenced Teams diagnostic from the release, and point the README stars badges at the repository.
-- Prefer SDL3 FreeRDP 3.33.1+ for native Wayland RemoteApps in auto mode. SDL sends each monitor separately without `/span` or XWayland. X11, full desktop, and explicit client sources keep their existing selection. Thanks @kernalix7 for testing.
-- On Wayland, `install.sh` can install the missing SDL3 FreeRDP 3.33.1+ client from enabled distro repositories in auto mode, even when X11 FreeRDP is already present. An unavailable client does not block installation. Thanks @kernalix7 for reporting the gap.
+- Prefer SDL3 FreeRDP 3.33.1+ for native Wayland RemoteApps in auto mode. SDL sends each monitor separately without `/span` or XWayland. X11, full desktop, and explicit client sources keep their existing selection.
+- On Wayland, `install.sh` can install the missing SDL3 FreeRDP 3.33.1+ client from enabled distro repositories in auto mode, even when X11 FreeRDP is already present. An unavailable client does not block installation.
 - Update the default x86_64 dockur/windows image to v6.06 (#888), verified with a disposable Windows guest, authenticated agent execution, and an active RDP desktop session. The ARM64 image pin and existing CPU/network compatibility controls remain unchanged pending hardware qualification. Thanks @github-actions[bot] for the update report.
-- Document the manual RDP backend's provisioning limits and warn against running the managed VM's OEM installer on an existing Windows machine (#431). Thanks @sundaysfantasy for reporting the existing-VM use case.
+- Document the manual RDP backend's provisioning limits. On the manual backend, `winpodx guest recover-oem` still exits with an error, but its message now warns against running the managed VM's OEM installer on an existing Windows machine instead of advising to copy `/oem` into it (#431).
 - Use the redesigned Dashboard and Applications screenshots in both READMEs and the Dashboard for the website's social preview, labeling the older RemoteApp demonstration as such (#899). Thanks @realahmed7777.
 - Clarify which Windows-on-KVM tuning settings WinPodX applies and which the tuning summary only reports, and document the supported `pod.tuning_profile` values (#526). Thanks @ismikes.
 - Document single-monitor selection per RemoteApp and the trade-offs of the X11, XWayland, and native Wayland monitor modes (#544). Thanks @srini1116 and @ismikes.
@@ -84,35 +86,28 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 - Preserve the venv's packaged OEM bind source as well as the checkout OEM directory when setup fails or is interrupted, preventing installer rollback from deleting files required by the Windows container (#872). Thanks @h3nr1-d14z.
 - Check that `/dev/kvm` can answer KVM API requests before installing or starting a restored guest, rather than relying on device permissions alone. Thanks @GameSoul7Eugene for the preflight request (#850).
 - Clarify that PCI passthrough may require preparing other devices in the IOMMU group, but only explicitly assigned devices are added to Windows (#286). Thanks @vkkindia.
-- Distinguish a Windows readiness timeout from app discovery deferral in the shell installer. Keep the installed WinPodX files and guest storage without claiming the guest finished booting. Thanks @SeanJean09 and @KoustubhJain for the reports (#822).
 - Distinguish Windows readiness failures from app discovery deferral in the shell installer, on both fresh installs and upgrades. Readiness failures return exit code 4 without rolling back WinPodX or deleting guest storage; pending work can resume on a later launch. Thanks @SeanJean09 and @KoustubhJain for the reports (#822).
 - Explain why choosing a Windows app as the default on Linux changes how a file opens, but not its document icon (#851). Thanks @GameSoul7Eugene.
-
-### Fixed
-
 - Uninstall removes WinPodX entries from user MIME association lists without deleting other handlers for the same file type (#851). Thanks @GameSoul7Eugene.
 - Document-icon updates and removal preserve user-replaced PNGs and other size variants. Concurrent refreshes serialize user MIME database rebuilds and retry failures. Uninstall skips document-icon cleanup if the lock stays busy and leaves symlinked association lists intact (#851).
-- Stop SDL3 FreeRDP's transient connection window from flashing when opening a native Wayland RemoteApp. FreeRDP errors are still logged. Thanks @kernalix7 for reporting it.
-- Match native Wayland RemoteApps to their own desktop IDs and publish their PNG icons directly using the FreeRDP SDL3 backport in `packaging/freerdp/`. When no Windows identity matches, an independent window can use a unique matching icon (same dimensions, alpha, and opaque pixels). Shared icons do not assign an identity, and a RAIL owner relationship is not used to infer an independent icon. XWayland is unchanged. Thanks @kernalix7 for reporting it.
-- Refresh native Wayland RemoteApp dialog ownership when RAIL changes it, keeping independent windows separate. The curl installer now builds/reuses a pinned patched FreeRDP 3.34.1 client inside its private venv on compatible SDL 3.4+ hosts, including SDL 3.4.22, and installs the needed build packages on Fedora, Arch, and openSUSE. VM data cleanup no longer removes the client; if optional build dependencies are unavailable or skipped, the distro client remains usable with limited icon/grouping support. Thanks @kernalix7 for reporting it.
-- Use distro family information when resolving SDL FreeRDP packages, so Arch derivatives such as CachyOS can install the optional patched client's build dependencies. Thanks @rhessinger for the report that prompted this check (#910).
-- Ask Windows again for a native Wayland RemoteApp window's identity when the first answer matches no WinPodX launcher, so a UWP app reported as `ApplicationFrameHost` on its first cold start (e.g. Calculator) still gets its own launcher and icon. Thanks @kernalix7 for reporting it.
+- Stop SDL3 FreeRDP's transient connection window from flashing when opening a native Wayland RemoteApp. FreeRDP errors are still logged.
+- Match native Wayland RemoteApps to their own desktop IDs and publish their PNG icons directly using the FreeRDP SDL3 backport in `packaging/freerdp/`. When no Windows identity matches, an independent window can use a unique matching icon (same dimensions, alpha, and opaque pixels). Shared icons do not assign an identity, and a RAIL owner relationship is not used to infer an independent icon. XWayland is unchanged.
+- Refresh native Wayland RemoteApp dialog ownership when RAIL changes it, keeping independent windows separate. The curl installer now builds/reuses a pinned patched FreeRDP 3.34.1 client inside its private venv on compatible SDL 3.4+ hosts, including SDL 3.4.22, and installs the needed build packages on Fedora, Arch, and openSUSE. VM data cleanup no longer removes the client; if optional build dependencies are unavailable or skipped, the distro client remains usable with limited icon/grouping support.
+- Use distro family information when resolving SDL FreeRDP packages, so Arch derivatives such as CachyOS can install the optional patched client's build dependencies. Thanks @rhessinger for the report that prompted this check (#910). A missing `ID_LIKE` in `os-release` is treated as empty, so installer paths running under `set -u` keep the Wayland SDL3 plan.
+- Ask Windows again for a native Wayland RemoteApp window's identity when the first answer matches no WinPodX launcher, so a UWP app reported as `ApplicationFrameHost` on its first cold start (e.g. Calculator) still gets its own launcher and icon.
 - Report which compose phase timed out during setup and how to diagnose it, rather than printing a `subprocess.TimeoutExpired` traceback. The diagnostic notes image-pull activity without exposing provider output, and `WINPODX_COMPOSE_TIMEOUT_SECS=0` still disables the timeout (#903). Thanks @a012-alex.
 - Keep the **Launch App**, **Terminate Session**, and **USB Devices** tray submenus open on GNOME/AppIndicator by skipping the `clear()` and re-add refresh when their content is unchanged, comparing launch parameters, session targets, USB bind identity, and checked state. Changed content still refreshes, and a checked-only USB change updates the existing action in place (#909). Thanks @sundaysfantasy.
 - GNOME reverse-open of guest-local files now answers the GVfs Domain prompt before the password (#896, #898). Thanks @DBVamsi.
-- Skip the optional USB bus mount with a warning when `/dev/bus/usb` is unavailable, allowing Windows VM setup to continue when its other prerequisites are met. Keep the `usb_live` default and PCI passthrough behavior, and avoid disabling SELinux confinement for a bus that is not mounted (#907). Reported by @kernalix7.
+- Skip the optional USB bus mount with a warning when `/dev/bus/usb` is unavailable, allowing Windows VM setup to continue when its other prerequisites are met. Keep the `usb_live` default and PCI passthrough behavior, and avoid disabling SELinux confinement for a bus that is not mounted (#907).
 - Keep the optional `query session` exit status from turning a valid guest summary into a warning. Count `rdp-tcp#<n>` session rows rather than the listener or usernames containing `rdp` (#895; related report #897). Thanks @TomSEE01.
-- Reuse a configured Wayland user's local `DISPLAY` / `XAUTHORITY` in xfreerdp RemoteApp launches and window helpers without modifying global environment variables or generated launchers. Explicit settings take precedence; Windows VM setup and agent-only CLI remain independent of X11 (#911). Thanks @kernalix7.
+- Reuse a configured Wayland user's local `DISPLAY` / `XAUTHORITY` in xfreerdp RemoteApp launches and window helpers without modifying global environment variables or generated launchers. Explicit settings take precedence; Windows VM setup and agent-only CLI remain independent of X11 (#911).
 - Tray app entries, **Full Desktop**, and double-clicking the tray icon now run the same readiness preflight as CLI app launches before opening RDP, with failures recorded in the log and reported by notification instead of blocking silently. The tray stays responsive while readiness runs, and Quit waits for in-flight readiness before the final pod stop so a pending launch cannot restart the pod afterwards (#901). Thanks @danielabelski.
 - Repeated Full Desktop launches now request activation of the tracked FreeRDP window by PID via optional `wmctrl`/`xdotool`, with a warning and notification if the tools cannot activate it. The existing client and session tracking are preserved (#902). Thanks @danielabelski.
-- Keep the existing Windows autologon secret in sync when rotating a matching local account's password, without enabling autologon or changing its count (#894). Thanks @danielabelski.
+- Keep the existing Windows autologon secret in sync when rotating a matching local account's password, without enabling autologon or changing its count (#894). Thanks @TomSEE01.
 - Do not leave a pending password rotation when the required agent is unavailable before the change is submitted and the agent-only policy forbids falling back to FreeRDP (#904). Thanks @mpierce4131.
 - Allow FreeRDP to negotiate the external Windows host's security policy in manual mode rather than forcing managed-guest TLS. Document connecting to an existing Windows PC and limiting folder sharing (#900). Thanks @unisons.
 - Repair the guest's single-user RDP restriction when it drifts independently of the configured session cap. Previously provisioning skipped the repair if the cap already matched, and opening a second RemoteApp could disconnect the first. The repair takes effect on the next TermService restart (#876). Thanks @adinechin.
 - Omit the x86-only `VM` setting from ARM64 compose output. The base image continues to control the RNG device on both architectures (#853, #838). Thanks @kroese.
-- Keep watchdog-launched guest agents independent of short-lived scheduled tasks, avoid the sync restart helper stopping itself, and wait for the replacement agent before continuing (#925). Thanks @tuha263.
-- Keep watchdog-launched guest agents independent of short-lived scheduled tasks, and avoid the sync restart helper stopping itself. Verify the replacement agent before marking the guest current; a failed restart leaves the upgrade pending (#925). Thanks @tuha263.
-- Keep watchdog-launched guest agents independent of short-lived scheduled tasks, and avoid the sync restart helper stopping itself. Forced sync can restart a hung agent over FreeRDP. Verify the replacement before marking the guest current; a failed restart leaves the upgrade pending (#925). Thanks @tuha263.
 - Keep watchdog-launched guest agents independent of short-lived scheduled tasks, and avoid the sync restart helper stopping itself. Forced sync can restart a hung agent over FreeRDP. Mark the guest current only after the requested restart completes and the replacement answers; otherwise the upgrade remains pending (#925). Thanks @tuha263.
 - Bump the OEM bundle revision so existing 0.12.1 guests receive the updated agent watchdog and restart logic even when the host package version is unchanged (#925). Thanks @tuha263.
 - Avoid interrupting migration's runtime fixes and app discovery with an unverified agent respawn. Guest sync handles any required restart, and migration exits nonzero if a Windows-side fix fails. Thanks @tuha263 for reporting the agent lifecycle issue (#925).
@@ -122,6 +117,37 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 - Resolve Compose-generated pod names for disk compaction, prevent pending launches from crossing a Windows boot, and enforce the six-hour wait limit.
 - Keep the disk compaction maintenance deadline tied to the original launch, and check expired jobs without blocking unattended actions.
 - Honor the requested wait when retrieving a slow Windows ReTrim result after maintenance protection expires.
+
+### Contributors
+
+Thanks to everyone who contributed issue reports, suggestions, code, and follow-up testing to this release. Acknowledgment does not imply that every referenced issue is resolved.
+
+- @DBVamsi: the GNOME reverse-open GVfs Domain prompt fix (#896, #898).
+- @codeart1st: the disk-shrinking request (#831) and the GNOME reverse-open report (#896).
+- @pnogaret2019-code: the offline-from-removable-media request (#664).
+- @newyorkthink: the VM export/backup request (#759).
+- @GameSoul7Eugene: the document file-type icon request (#851) and the KVM preflight request (#850).
+- @realahmed7777: the outdated-screenshots report (#899).
+- @ismikes: the Windows-on-KVM tuning review (#526), single-monitor RemoteApp feedback (#544), the Full Desktop search report (#570), and the dashboard health report (#897).
+- @srini1116: the single-monitor RemoteApp request (#544).
+- @mathys-lopinto: the first-launch redirected-file report (#833).
+- @snappyhaswell: the 8 GB host setup report (#952).
+- @whodathought: the reserved port 445 report (#905).
+- @dasj19: the NixOS build report (#891).
+- @iwan1510: the Podman preflight report (#927).
+- @h3nr1-d14z: the install rollback and OEM mount report (#872).
+- @vkkindia: the PCI passthrough request (#286).
+- @SeanJean09 and @KoustubhJain: the Windows readiness timeout reports (#822).
+- @rhessinger: the Visual Studio dialog report that prompted the distro-family check (#910).
+- @a012-alex: the compose timeout report (#903).
+- @sundaysfantasy: the tray submenu report (#909).
+- @TomSEE01: the autologon rotation report (#894) and the guest summary warning report (#895).
+- @danielabelski: the tray readiness (#901) and Full Desktop activation (#902) reports.
+- @mpierce4131: the pending password rotation report (#904).
+- @unisons: the existing Windows PC connection question (#900).
+- @adinechin: the two-RemoteApp disconnect report (#876).
+- @kroese: the improvement review that led to the ARM64 compose change (#838).
+- @tuha263: the guest agent lifecycle report (#925).
 
 ## [0.12.1] - 2026-10-12
 
