@@ -26,15 +26,22 @@ notices and `SHA256SUMS` are assets of the `appimage-runtime-fedfad51` release:
    (`./autogen.sh && ./configure LDFLAGS=-static && make && make install`, then install
    its headers to `/usr/local/include/squashfuse`) with
    `CFLAGS="-ffunction-sections -fdata-sections -Os"`.
-4. In the type2-runtime archive run `scripts/build-runtime.sh` (or `make runtime`
-   in `src/runtime`, then): `objcopy --only-keep-debug runtime runtime.debug`,
-   `strip --strip-debug --strip-unneeded runtime`, rename to `runtime-x86_64`,
-   `objcopy --add-gnu-debuglink runtime-x86_64.debug runtime-x86_64`, and finally
-   write the Type 2 magic bytes after all objcopy/strip steps:
-   `echo -ne 'AI\x02' | dd of=runtime-x86_64 bs=1 count=3 seek=8 conv=notrunc`.
-5. Pass the finished `runtime-x86_64` to `appimagetool --runtime-file` to produce an
-   AppImage with your library (update `sha256` in `provenance_pins.py` and the
-   workflow if you want this repository's build to use it).
+4. In the type2-runtime archive, run `bash scripts/build-runtime.sh` and use
+   `out/runtime-x86_64`, or finalize the runtime manually in `src/runtime`:
+
+   ```bash
+   make runtime
+   objcopy --only-keep-debug runtime runtime-x86_64.debug
+   strip --strip-debug --strip-unneeded runtime
+   mv runtime runtime-x86_64
+   objcopy --add-gnu-debuglink runtime-x86_64.debug runtime-x86_64
+   printf 'AI\002' | dd of=runtime-x86_64 bs=1 count=3 seek=8 conv=notrunc
+   ```
+
+5. Pass the finalized `runtime-x86_64` to `appimagetool --runtime-file` to
+   produce an AppImage with your library. To use the modified runtime in CI,
+   publish it with its corresponding sources and update both the runtime
+   download URL and SHA256 in `provenance_pins.py` and the workflow.
 
 Versions of zlib, zstd, libfuse and squashfuse are observed in the binary;
 musl 1.2.5 and mimalloc 2.1.7 are reconstructed from Alpine 3.21 package

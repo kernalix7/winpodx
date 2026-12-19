@@ -181,10 +181,11 @@ candidate recipe selects:
 
 The **current (unreleased) AppImage recipe** instead bundles FreeRDP
 **3.33.1+dfsg-0ubuntu0.24.04.1** (USN-9414-1) and OpenSSL
-**3.0.13-0ubuntu3.18** from a pinned Ubuntu archive snapshot, and vendors the
-exact Type 2 runtime build in `packaging/appimage/runtime/` together with its
-static-dependency notices (musl, zlib, zstd, libfuse, squashfuse, mimalloc) and
-a corresponding-source note.
+**3.0.13-0ubuntu3.18** from a pinned Ubuntu archive snapshot. The
+[dedicated Type 2 runtime release](https://github.com/kernalix7/winpodx/releases/tag/appimage-runtime-fedfad51)
+hosts the exact runtime binary, corresponding source archives and notices.
+The source tree keeps the notices and relinking instructions in
+`packaging/appimage/runtime/`, but not the binary.
 
 The container stack is **no longer bundled in the Thin AppImage**. `podman` / `docker` /
 `podman-compose` / `conmon` / `crun` / `netavark` / `slirp4netns` / `passt`

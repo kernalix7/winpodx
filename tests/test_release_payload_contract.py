@@ -28,11 +28,13 @@ to check the source archive. Both are checked by the release build.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
 import subprocess
 import tarfile
+import textwrap
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
@@ -351,6 +353,61 @@ def test_rpm_prerelease_sorts_before_final():
             [rpm, "--eval", f'%{{lua: print(rpm.vercmp("{version}", "0.13.0"))}}'], text=True
         )
         assert int(result.strip()) == -1
+
+
+@pytest.mark.skipif(not shutil.which("jq"), reason="OBS release selection uses jq")
+@pytest.mark.parametrize("has_stable_release", [True, False])
+def test_obs_sweep_selects_newest_published_stable_application_release(
+    tmp_path, has_stable_release
+):
+    workflow = (ROOT / ".github/workflows/obs-publish.yml").read_text(encoding="utf-8")
+    step = workflow.split("- name: Resolve target tag", 1)[1].split("\n      - name:", 1)[0]
+    script = textwrap.dedent(step.split("run: |\n", 1)[1])
+
+    def release(tag, day, *, prerelease=False, draft=False):
+        return {
+            "tag_name": tag,
+            "published_at": f"2026-12-{day:02}T00:00:00Z" if not draft else None,
+            "prerelease": prerelease,
+            "draft": draft,
+        }
+
+    pages = [
+        [
+            release("appimage-runtime-fedfad51", 19, prerelease=True),
+            release("v0.15.0", 18, prerelease=True),
+            release("v0.14.0-rc1", 17),
+            release("v0.14.0", 16, draft=True),
+        ],
+        [],
+    ]
+    if has_stable_release:
+        pages[0].append(release("v0.12.0", 1))
+        pages[1].append(release("v0.13.0", 15))
+    gh = tmp_path / "gh"
+    gh.write_text(
+        "#!/bin/bash\n"
+        '[[ "$*" == "api --paginate --slurp repos/owner/repo/releases?per_page=100" ]] || exit 1\n'
+        "printf '%s\\n' \"$RELEASE_PAGES\"\n",
+        encoding="utf-8",
+    )
+    gh.chmod(0o755)
+    output = tmp_path / "output"
+    subprocess.run(
+        ["bash", "-ec", script],
+        cwd=ROOT,
+        env={
+            **os.environ,
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "GITHUB_EVENT_NAME": "schedule",
+            "GITHUB_REPOSITORY": "owner/repo",
+            "GITHUB_OUTPUT": str(output),
+            "RELEASE_PAGES": json.dumps(pages),
+        },
+        check=True,
+    )
+    expected = "tag=v0.13.0\nversion=0.13.0\nskip=false\n" if has_stable_release else "skip=true\n"
+    assert output.read_text(encoding="utf-8") == expected
 
 
 # ---- dependency floors -----------------------------------------------------
