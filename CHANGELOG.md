@@ -11,8 +11,9 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ### Fixed
 
-- The AppImage build no longer downloads the moving `continuous` Type 2 runtime, whose binary changed and broke the checksum. The exact runtime build (upstream commit `fedfad51`, which includes the 0700 extraction-directory fix) is vendored in the repository and verified by SHA256, and its static-dependency source pins (Alpine 3.21 aports) were updated to match.
+- The AppImage build no longer downloads the moving `continuous` Type 2 runtime, whose binary changed and broke the checksum. The exact runtime build (upstream commit `fedfad51`, which includes the 0700 extraction-directory fix) is hosted on a dedicated release of this repository and verified by SHA256, and its static-dependency source pins (Alpine 3.21 aports) were updated to match.
 - The AppImage now bundles the current Ubuntu security updates for FreeRDP (`3.33.1+dfsg-0ubuntu0.24.04.1`, USN-9414-1) and OpenSSL (`3.0.13-0ubuntu3.18`). Exact versions are installed from a pinned Ubuntu archive snapshot (TLS verified with the runner's CA bundle), so the build stays reproducible when the live archive supersedes them.
+- Corresponding-source downloads for the AppImage (musl, zlib, zstd, mimalloc) now fall back to SHA256-verified mirrors when the primary host times out. The Type 2 runtime and its corresponding sources and notices are published as assets of the dedicated `appimage-runtime-fedfad51` release, and the build verifies the runtime by SHA256.
 
 ## [0.13.0] - 2026-12-18
 
@@ -28,7 +29,6 @@ Native Wayland RemoteApps, disk compaction, safer upgrades and pre-release secur
 - Redact FreeRDP passwords in error tracebacks and keep rotated WinPodX logs private (0600), including existing backups at startup without following symlinks. File logging stays active, with a warning, if a backup cannot be secured.
 - Encode credentials in Windows password rotation scripts so Unicode quote characters cannot change PowerShell parsing.
 - Validate release tags before the AUR, RPM, and OBS workflows derive package versions from them, pin the AUR publisher to its v4.1.3 commit, and pass tags to publish scripts as environment data. Prerelease versions stay distinct, sort before their final release in RPM and OBS, and keep the original tag for AUR source archives.
-- Corresponding-source downloads for the AppImage (musl, zlib, zstd, mimalloc) now fall back to SHA256-verified mirrors when the primary host times out. The vendored Type 2 runtime ships its static-dependency notices and a source/relinking note.
 - Document the single-user trust model, read-write home sharing, and PNG-only guest icons in SECURITY.md.
 
 ### Added

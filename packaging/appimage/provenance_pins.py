@@ -99,19 +99,26 @@ APPIMAGETOOL_PIN = ArchivePin(
 )
 
 # Type 2 runtime: the `continuous` release asset built from this commit.
-# `continuous` moves, so the exact binary is vendored in the repo
-# (RUNTIME_VENDORED_PATH) and SHA256-verified; the build never downloads it.
+# `continuous` moves, so the exact binary is hosted, together with its
+# corresponding sources and notices, as assets of the dedicated
+# `appimage-runtime-fedfad51` release of this repository and SHA256-verified
+# (the build never downloads it from the moving upstream release).
 # appimagetool is driven with --runtime-file so it never downloads a
 # floating runtime itself.
 TYPE2_RUNTIME_COMMIT = "fedfad51acc2860b2916a1eef32ba4a500ff31ef"
+TYPE2_RUNTIME_UPSTREAM_URL = (
+    "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64"
+)
+TYPE2_RUNTIME_RELEASE_URL = (
+    "https://github.com/kernalix7/winpodx/releases/download/"
+    "appimage-runtime-fedfad51/runtime-x86_64"
+)
 TYPE2_RUNTIME_PIN = ArchivePin(
     name="type2-runtime-x86_64",
     version=f"continuous@{TYPE2_RUNTIME_COMMIT}",
-    url=("https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64"),
+    url=TYPE2_RUNTIME_RELEASE_URL,
     sha256="617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46",
 )
-
-RUNTIME_VENDORED_PATH = "packaging/appimage/runtime/runtime-x86_64"
 
 PYTHON_PIN = ArchivePin(
     name="cpython-install-only",
@@ -247,9 +254,10 @@ def as_dict() -> dict:
         },
         "type2_runtime": {
             "commit": TYPE2_RUNTIME_COMMIT,
-            "vendored_path": RUNTIME_VENDORED_PATH,
+            # `url` stays the upstream origin for existing readers.
+            "url": TYPE2_RUNTIME_UPSTREAM_URL,
+            "release_asset_url": TYPE2_RUNTIME_RELEASE_URL,
             "sha256": TYPE2_RUNTIME_PIN.sha256,
-            "upstream_origin_url": TYPE2_RUNTIME_PIN.url,
         },
         "python": {
             "version": PYTHON_PIN.version,

@@ -769,7 +769,7 @@ def test_workflow_build_inputs_are_lockstep_with_pins():
     assert pins.APPIMAGETOOL_PIN.sha256 in text
     assert pins.TYPE2_RUNTIME_PIN.sha256 in text
     assert pins.TYPE2_RUNTIME_COMMIT in text
-    assert pins.RUNTIME_VENDORED_PATH in text
+    assert pins.TYPE2_RUNTIME_RELEASE_URL in text
     assert "releases/download/continuous/runtime-x86_64" not in text
     assert pins.PYTHON_PIN.sha256 in text
     for pin in pins.FREERDP_DPKG_PINS:
@@ -1012,10 +1012,12 @@ def test_runtime_notices_reject_missing_static_dependency(tmp_path: Path, monkey
         runtime.collect_runtime_notices(tmp_path, tmp_path / "AppDir")
 
 
-def test_vendored_runtime_matches_pinned_hash():
-    runtime = REPO_ROOT / pins.RUNTIME_VENDORED_PATH
-    assert hashlib.sha256(runtime.read_bytes()).hexdigest() == pins.TYPE2_RUNTIME_PIN.sha256
-    assert (runtime.parent / "LICENSE").read_text(encoding="utf-8").startswith("MIT License")
+def test_runtime_binary_is_not_in_the_tree_and_comes_from_the_release_asset():
+    root = REPO_ROOT / "packaging/appimage/runtime"
+    assert not (root / "runtime-x86_64").exists()
+    assert pins.TYPE2_RUNTIME_PIN.url == pins.TYPE2_RUNTIME_RELEASE_URL
+    assert "/appimage-runtime-fedfad51/" in pins.TYPE2_RUNTIME_RELEASE_URL
+    assert (root / "LICENSE").read_text(encoding="utf-8").startswith("MIT License")
 
 
 def test_vendored_runtime_ships_notices_and_source_note():
@@ -1038,13 +1040,14 @@ def test_vendored_runtime_ships_notices_and_source_note():
         assert pin.url in note and pin.sha256 in note, pin.name
 
 
-def test_build_inputs_record_the_vendored_runtime_path():
+def test_build_inputs_record_release_asset_and_keep_upstream_url():
     recorded = pins.as_dict()["type2_runtime"]
-    assert recorded["vendored_path"] == pins.RUNTIME_VENDORED_PATH
+    assert recorded["release_asset_url"] == pins.TYPE2_RUNTIME_RELEASE_URL
     assert recorded["sha256"] == pins.TYPE2_RUNTIME_PIN.sha256
-    assert recorded["upstream_origin_url"] == pins.TYPE2_RUNTIME_PIN.url
+    # Existing schema readers still find the upstream origin under ``url``.
+    assert recorded["url"] == pins.TYPE2_RUNTIME_UPSTREAM_URL
     lines = manifest._pins_section(pins.as_dict())
-    assert any(pins.RUNTIME_VENDORED_PATH in line for line in lines)
+    assert any(pins.TYPE2_RUNTIME_RELEASE_URL in line for line in lines)
 
 
 def test_mirror_archive_falls_back_to_next_url_with_same_sha(tmp_path, monkeypatch):

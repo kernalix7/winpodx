@@ -81,13 +81,10 @@ def _pins_section(pins: dict) -> list[str]:
     lines.append(f"  appimagetool {pins['appimagetool']['version']}: {pins['appimagetool']['url']}")
     lines.append(f"    sha256 {pins['appimagetool']['sha256']}")
     runtime = pins["type2_runtime"]
-    lines.append(
-        f"  Type 2 runtime (commit {runtime['commit']}): vendored at {runtime['vendored_path']}"
-    )
+    lines.append(f"  Type 2 runtime (commit {runtime['commit']}): {runtime['release_asset_url']}")
     lines.append(f"    sha256 {runtime['sha256']}")
     lines.append(
-        "    upstream origin (moving 'continuous' release, not fetched): "
-        f"{runtime['upstream_origin_url']}"
+        f"    upstream origin (moving 'continuous' release, not fetched): {runtime['url']}"
     )
     python = pins["python"]
     lines.append(f"  Portable CPython {python['version']}: {python['url']}")

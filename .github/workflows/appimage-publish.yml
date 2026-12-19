@@ -56,12 +56,15 @@ jobs:
           WRAPPER
           sudo chmod +x /usr/local/bin/appimagetool
           # Type 2 runtime: the upstream `continuous` asset moves, so the exact
-          # binary (built from commit fedfad51acc2860b2916a1eef32ba4a500ff31ef,
-          # pinned in provenance_pins.py) is vendored in the repo and
-          # SHA256-verified here instead of downloaded.
-          echo "617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46  $GITHUB_WORKSPACE/packaging/appimage/runtime/runtime-x86_64" \
+          # build (commit fedfad51acc2860b2916a1eef32ba4a500ff31ef, pinned in
+          # provenance_pins.py) is hosted with its corresponding sources and
+          # notices on the dedicated appimage-runtime-fedfad51 release and
+          # SHA256-verified here.
+          curl -fsSL --retry 2 --connect-timeout 30 --max-time 300 \
+            "https://github.com/kernalix7/winpodx/releases/download/appimage-runtime-fedfad51/runtime-x86_64" \
+            -o /tmp/runtime-x86_64
+          echo "617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46  /tmp/runtime-x86_64" \
             | sha256sum -c -
-          cp "$GITHUB_WORKSPACE/packaging/appimage/runtime/runtime-x86_64" /tmp/runtime-x86_64
           appimagetool --version || true
 
       - name: Build winpodx wheel

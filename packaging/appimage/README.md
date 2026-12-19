@@ -103,8 +103,9 @@ The build records these input and delivery scopes
   are current and their sources resolve. To bump: pick a new snapshot ID, update the
   versions, `UBUNTU_SNAPSHOT_ID` and the workflow `SNAPSHOT=` together.
 - **appimagetool 1.9.1** pinned URL + SHA256; the **Type 2 runtime**
-  vendored in the repo (`packaging/appimage/runtime/`, `continuous` build of
-  commit `fedfad51…`, SHA256-verified, never downloaded) and
+  hosted with its corresponding sources and notices on the dedicated
+  `appimage-runtime-fedfad51` release (`continuous` build of commit
+  `fedfad51…`, SHA256-verified; see `packaging/appimage/runtime/`) and
   passed via `--runtime-file` so appimagetool never downloads a floating
   runtime.
 - **Portable Python** pinned URL + SHA256; the python-build-standalone
