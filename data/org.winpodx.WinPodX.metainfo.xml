@@ -63,7 +63,7 @@
 
   <screenshots>
     <screenshot type="default">
-      <caption>WinPodX Dashboard with Task Manager and Command Prompt RemoteApps as native Linux windows beside Linux system info</caption>
+      <caption>WinPodX Dashboard with Task Manager and Command Prompt RemoteApps as native windows on KDE Plasma, beside Konsole showing Linux system info</caption>
       <image>https://raw.githubusercontent.com/kernalix7/winpodx/main/docs/images/demo.png</image>
     </screenshot>
     <screenshot>
