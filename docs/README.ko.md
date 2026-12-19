@@ -16,11 +16,11 @@ curl -fsSL https://raw.githubusercontent.com/kernalix7/winpodx/main/install.sh |
 # 제거 (Windows VM은 유지, 전부 지우려면 --purge 추가)
 curl -fsSL https://raw.githubusercontent.com/kernalix7/winpodx/main/uninstall.sh | bash -s -- --confirm</code></pre>
 
-<a href="images/gui-dashboard.png">
-  <img src="images/gui-dashboard.png" alt="pod 제어, 리소스 표시 및 실행 중인 앱을 보여주는 WinPodX Dashboard" width="720">
+<a href="images/demo.png">
+  <img src="images/demo.png" alt="KDE Plasma의 WinPodX: 대시보드, 작업 관리자, 명령 프롬프트 RemoteApp이 Konsole 옆에서 네이티브 Linux 창으로 실행되는 모습" width="900">
 </a>
 
-<sub>WinPodX 대시보드. <a href="images/demo.png">KDE Plasma 데모</a>: 대시보드, 작업 관리자, 명령 프롬프트 RemoteApp이 네이티브 Linux 창으로 실행되고 옆의 Konsole에서 시스템 정보(`fastfetch`)를 보여 줍니다.</sub>
+<sub>KDE Plasma에서 네이티브 창으로 실행되는 Windows 앱과 WinPodX 대시보드, Konsole(`fastfetch`). <a href="images/gui-dashboard.png">대시보드 확대 화면</a>.</sub>
 
 [![Beta](https://img.shields.io/badge/status-beta-orange?style=for-the-badge)](#상태-베타)
 [![Latest](https://img.shields.io/github/v/release/kernalix7/winpodx?include_prereleases&style=for-the-badge&label=latest&color=2962FF)](https://github.com/kernalix7/winpodx/releases)
