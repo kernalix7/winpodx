@@ -55,13 +55,13 @@ jobs:
           exec /opt/appimagetool/AppRun "$@"
           WRAPPER
           sudo chmod +x /usr/local/bin/appimagetool
-          # Type 2 runtime: immutable `20251108` release whose tag commit is
-          # dd6cebedcbddde9c82f89b011e8e1d40b6e43868 (pinned in provenance_pins.py).
-          curl -fsSL \
-            "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64" \
-            -o /tmp/runtime-x86_64
-          echo "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  /tmp/runtime-x86_64" \
+          # Type 2 runtime: the upstream `continuous` asset moves, so the exact
+          # binary (built from commit fedfad51acc2860b2916a1eef32ba4a500ff31ef,
+          # pinned in provenance_pins.py) is vendored in the repo and
+          # SHA256-verified here instead of downloaded.
+          echo "617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46  $GITHUB_WORKSPACE/packaging/appimage/runtime/runtime-x86_64" \
             | sha256sum -c -
+          cp "$GITHUB_WORKSPACE/packaging/appimage/runtime/runtime-x86_64" /tmp/runtime-x86_64
           appimagetool --version || true
 
       - name: Build winpodx wheel
@@ -229,6 +229,7 @@ jobs:
               -v "$PWD/AppDir:/AppDir" \
               -v "$PWD/packaging/appimage:/scripts:ro" \
               -v "$PWD/provenance-out:/provout" \
+              -v /etc/ssl/certs/ca-certificates.crt:/host-ca-bundle.crt:ro \
               docker.io/library/ubuntu:24.04@sha256:f610ab94648195aa356059f5b41d6085c9d4d903c072430cdd1af7bdb646106b bash -c '
                   set -euo pipefail
                   export DEBIAN_FRONTEND=noninteractive
@@ -242,11 +243,12 @@ jobs:
                   rm -f /etc/apt/sources.list /etc/apt/sources.list.d/ubuntu.sources
                   printf "Types: deb deb-src\nURIs: https://snapshot.ubuntu.com/ubuntu/%s/\nSuites: noble noble-updates noble-security\nComponents: main universe\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n" \
                       "$SNAPSHOT" > /etc/apt/sources.list.d/snapshot.sources
-                  # The base image has no CA bundle yet: fetch ca-certificates
-                  # once without TLS peer verification (apt still verifies the
-                  # signed indexes and package hashes), then update normally.
-                  apt-get -o Acquire::https::Verify-Peer=false update -qq
-                  apt-get -o Acquire::https::Verify-Peer=false install -y -qq \
+                  # The base image has no CA bundle yet: bootstrap TLS trust
+                  # for the snapshot host from the runner CA bundle mounted
+                  # read-only at /host-ca-bundle.crt (verification stays on),
+                  # install ca-certificates, then update normally.
+                  apt-get -o Acquire::https::CaInfo=/host-ca-bundle.crt update -qq
+                  apt-get -o Acquire::https::CaInfo=/host-ca-bundle.crt install -y -qq \
                       --no-install-recommends ca-certificates
                   apt-get update -qq
                   # The digest-pinned base predates many security updates

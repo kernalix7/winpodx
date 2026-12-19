@@ -15,10 +15,10 @@ from provenance_pins import PYTHON_FULL_PIN, TYPE2_RUNTIME_COMMIT, ArchivePin, P
 RUNTIME_SOURCE_PINS = (
     ArchivePin(
         "alpine-aports",
-        "b82a90a26fc0965ffd03cca90dfb1daed17101cc",
+        "8f01bd5af18e4f66b7df105bdd7cab10de2ee1fa",
         "https://codeload.github.com/alpinelinux/aports/tar.gz/"
-        "b82a90a26fc0965ffd03cca90dfb1daed17101cc",
-        "2ecefac7515b9bafa84f0f37cd1fc243bc3a48a8f00d91b25ce502c702a4c4e3",
+        "8f01bd5af18e4f66b7df105bdd7cab10de2ee1fa",
+        "c466ec757fe4779c4912c05a9d6312ce6c2cbd951df513b32dfc4be9bac3c059",
     ),
     ArchivePin(
         "musl",
@@ -98,7 +98,7 @@ def collect_runtime_notices(directory: Path, appdir: Path) -> None:
         "are preserved in the adjacent source archive. To relink, apply that patch, "
         "build static libfuse and squashfuse using scripts/common/install-dependencies.sh, "
         "then rebuild src/runtime with its Makefile and replace --runtime-file.\n"
-        "Alpine sources/patches are from the 3.21 branch at the runtime release date. "
+        "Alpine sources/patches are from the 3.21-stable head (aports 8f01bd5a) on the runtime build day (2026-10-19); the binary itself reports musl 1.2.5, zlib 1.3.2, zstd 1.5.6, libfuse 3.15.0, squashfuse 0.5.2 and mimalloc 2.1.7, matching the pinned sources. "
         "Upstream did not publish the exact resolved apk/image lock. These inputs are "
         "a reconstruction, not proof of byte-identical static dependency versions.\n"
     )

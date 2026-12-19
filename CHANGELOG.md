@@ -11,8 +11,8 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ### Fixed
 
-- The AppImage build pins the Type 2 runtime to the immutable `20251108` release instead of the moving `continuous` release, whose binary changed and broke the checksum.
-- The AppImage now bundles the current Ubuntu security updates for FreeRDP (`3.33.1+dfsg-0ubuntu0.24.04.1`, USN-9414-1) and OpenSSL (`3.0.13-0ubuntu3.18`). Exact versions are installed from a pinned Ubuntu archive snapshot, so the build stays reproducible when the live archive supersedes them.
+- The AppImage build no longer downloads the moving `continuous` Type 2 runtime, whose binary changed and broke the checksum. The exact runtime build (upstream commit `fedfad51`, which includes the 0700 extraction-directory fix) is vendored in the repository and verified by SHA256, and its static-dependency source pins (Alpine 3.21 aports) were updated to match.
+- The AppImage now bundles the current Ubuntu security updates for FreeRDP (`3.33.1+dfsg-0ubuntu0.24.04.1`, USN-9414-1) and OpenSSL (`3.0.13-0ubuntu3.18`). Exact versions are installed from a pinned Ubuntu archive snapshot (TLS verified with the runner's CA bundle), so the build stays reproducible when the live archive supersedes them.
 
 ## [0.13.0] - 2026-12-18
 

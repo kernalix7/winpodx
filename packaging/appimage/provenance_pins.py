@@ -94,16 +94,20 @@ APPIMAGETOOL_PIN = ArchivePin(
     sha256="ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0",
 )
 
-# Type 2 runtime: the immutable `20251108` release (tag commit pinned).
+# Type 2 runtime: the `continuous` release asset built from this commit.
+# `continuous` moves, so the exact binary is vendored in the repo
+# (RUNTIME_VENDORED_PATH) and SHA256-verified; the build never downloads it.
 # appimagetool is driven with --runtime-file so it never downloads a
 # floating runtime itself.
-TYPE2_RUNTIME_COMMIT = "dd6cebedcbddde9c82f89b011e8e1d40b6e43868"
+TYPE2_RUNTIME_COMMIT = "fedfad51acc2860b2916a1eef32ba4a500ff31ef"
 TYPE2_RUNTIME_PIN = ArchivePin(
     name="type2-runtime-x86_64",
-    version=f"20251108@{TYPE2_RUNTIME_COMMIT}",
-    url=("https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64"),
-    sha256="2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d",
+    version=f"continuous@{TYPE2_RUNTIME_COMMIT}",
+    url=("https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64"),
+    sha256="617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46",
 )
+
+RUNTIME_VENDORED_PATH = "packaging/appimage/runtime/runtime-x86_64"
 
 PYTHON_PIN = ArchivePin(
     name="cpython-install-only",
@@ -182,11 +186,11 @@ SOURCE_ARCHIVE_PINS = (
     ),
     ArchivePin(
         name="type2-runtime-src",
-        version=f"20251108@{TYPE2_RUNTIME_COMMIT}",
+        version=f"continuous@{TYPE2_RUNTIME_COMMIT}",
         url=(
             "https://github.com/AppImage/type2-runtime/archive/" + TYPE2_RUNTIME_COMMIT + ".tar.gz"
         ),
-        sha256="f5fec23be76e50e2445ed2d018bac49b367490fc483c62c4637e99ec705d27ba",
+        sha256="e27ea3c837e9c660e1a9a2993b673ae93bbb53077330efba8654031e302d4e8e",
     ),
     ArchivePin(
         "libfuse-runtime-src",

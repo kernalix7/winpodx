@@ -743,7 +743,7 @@ def test_pins_hold_the_verified_values():
     assert all(p.version == "3.33.1+dfsg-0ubuntu0.24.04.1" for p in pins.FREERDP_DPKG_PINS)
     assert pins.UBUNTU_SNAPSHOT_ID == "20261219T053113Z"
     assert pins.APPIMAGETOOL_PIN.version == "1.9.1"
-    assert pins.TYPE2_RUNTIME_COMMIT == "dd6cebedcbddde9c82f89b011e8e1d40b6e43868"
+    assert pins.TYPE2_RUNTIME_COMMIT == "fedfad51acc2860b2916a1eef32ba4a500ff31ef"
     assert pins.PYTHON_PIN.version == "3.11.17+20261009"
     assert pins.WHEEL_PINS == {
         "PySide6": "6.12.0",
@@ -768,8 +768,9 @@ def test_workflow_build_inputs_are_lockstep_with_pins():
     assert f"SNAPSHOT={pins.UBUNTU_SNAPSHOT_ID}\n" in text
     assert pins.APPIMAGETOOL_PIN.sha256 in text
     assert pins.TYPE2_RUNTIME_PIN.sha256 in text
-    assert pins.TYPE2_RUNTIME_PIN.url in text
-    assert pins.TYPE2_RUNTIME_PIN.url in text
+    assert pins.TYPE2_RUNTIME_COMMIT in text
+    assert pins.RUNTIME_VENDORED_PATH in text
+    assert "releases/download/continuous/runtime-x86_64" not in text
     assert pins.PYTHON_PIN.sha256 in text
     for pin in pins.FREERDP_DPKG_PINS:
         assert f"{pin.package}={pin.version}" in text
@@ -1009,3 +1010,9 @@ def test_runtime_notices_reject_missing_static_dependency(tmp_path: Path, monkey
     # When / Then: the runtime's own MIT notice cannot hide a missing LGPL source.
     with pytest.raises(pins.ProvenanceError, match="runtime source missing: .*fuse.tar.gz"):
         runtime.collect_runtime_notices(tmp_path, tmp_path / "AppDir")
+
+
+def test_vendored_runtime_matches_pinned_hash():
+    runtime = REPO_ROOT / pins.RUNTIME_VENDORED_PATH
+    assert hashlib.sha256(runtime.read_bytes()).hexdigest() == pins.TYPE2_RUNTIME_PIN.sha256
+    assert (runtime.parent / "LICENSE").read_text(encoding="utf-8").startswith("MIT License")
