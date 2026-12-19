@@ -742,7 +742,7 @@ def test_pins_hold_the_verified_values():
     )
     assert all(p.version == "3.32.1+dfsg-0ubuntu0.24.04.1" for p in pins.FREERDP_DPKG_PINS)
     assert pins.APPIMAGETOOL_PIN.version == "1.9.1"
-    assert pins.TYPE2_RUNTIME_COMMIT == "8f39b89e2ac31e1640b3d3f7e9a5108e6ce805fa"
+    assert pins.TYPE2_RUNTIME_COMMIT == "dd6cebedcbddde9c82f89b011e8e1d40b6e43868"
     assert pins.PYTHON_PIN.version == "3.11.17+20261009"
     assert pins.WHEEL_PINS == {
         "PySide6": "6.12.0",
@@ -766,6 +766,8 @@ def test_workflow_build_inputs_are_lockstep_with_pins():
     assert pins.UBUNTU_DIGEST in text
     assert pins.APPIMAGETOOL_PIN.sha256 in text
     assert pins.TYPE2_RUNTIME_PIN.sha256 in text
+    assert pins.TYPE2_RUNTIME_PIN.url in text
+    assert pins.TYPE2_RUNTIME_PIN.url in text
     assert pins.PYTHON_PIN.sha256 in text
     for pin in pins.FREERDP_DPKG_PINS:
         assert f"{pin.package}={pin.version}" in text

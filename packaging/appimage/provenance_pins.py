@@ -88,15 +88,15 @@ APPIMAGETOOL_PIN = ArchivePin(
     sha256="ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0",
 )
 
-# Type 2 runtime: the `continuous` release whose target commit is pinned.
+# Type 2 runtime: the immutable `20251108` release (tag commit pinned).
 # appimagetool is driven with --runtime-file so it never downloads a
 # floating runtime itself.
-TYPE2_RUNTIME_COMMIT = "8f39b89e2ac31e1640b3d3f7e9a5108e6ce805fa"
+TYPE2_RUNTIME_COMMIT = "dd6cebedcbddde9c82f89b011e8e1d40b6e43868"
 TYPE2_RUNTIME_PIN = ArchivePin(
     name="type2-runtime-x86_64",
-    version=f"continuous@{TYPE2_RUNTIME_COMMIT}",
-    url=("https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64"),
-    sha256="156f4bdbde9c52d01814600013e0a273f0118dc2de98975f3c8c63427ec79074",
+    version=f"20251108@{TYPE2_RUNTIME_COMMIT}",
+    url=("https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64"),
+    sha256="2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d",
 )
 
 PYTHON_PIN = ArchivePin(
@@ -176,11 +176,11 @@ SOURCE_ARCHIVE_PINS = (
     ),
     ArchivePin(
         name="type2-runtime-src",
-        version=f"continuous@{TYPE2_RUNTIME_COMMIT}",
+        version=f"20251108@{TYPE2_RUNTIME_COMMIT}",
         url=(
             "https://github.com/AppImage/type2-runtime/archive/" + TYPE2_RUNTIME_COMMIT + ".tar.gz"
         ),
-        sha256="c449eb42c2190820872631f5e22f8e15b1e985a36dc4a9e2de3585bb7536c785",
+        sha256="f5fec23be76e50e2445ed2d018bac49b367490fc483c62c4637e99ec705d27ba",
     ),
     ArchivePin(
         "libfuse-runtime-src",

@@ -55,12 +55,12 @@ jobs:
           exec /opt/appimagetool/AppRun "$@"
           WRAPPER
           sudo chmod +x /usr/local/bin/appimagetool
-          # Type 2 runtime: `continuous` release whose target commit is
-          # 8f39b89e2ac31e1640b3d3f7e9a5108e6ce805fa (pinned in provenance_pins.py).
+          # Type 2 runtime: immutable `20251108` release whose tag commit is
+          # dd6cebedcbddde9c82f89b011e8e1d40b6e43868 (pinned in provenance_pins.py).
           curl -fsSL \
-            "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64" \
+            "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64" \
             -o /tmp/runtime-x86_64
-          echo "156f4bdbde9c52d01814600013e0a273f0118dc2de98975f3c8c63427ec79074  /tmp/runtime-x86_64" \
+          echo "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  /tmp/runtime-x86_64" \
             | sha256sum -c -
           appimagetool --version || true
 

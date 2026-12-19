@@ -9,6 +9,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- AppImage 빌드가 계속 바뀌는 `continuous` 릴리스 대신 변경 불가능한 `20251108` 릴리스의 Type 2 런타임에 고정되도록 수정했습니다. `continuous` 바이너리가 바뀌어 체크섬 검증이 실패하던 문제를 해결합니다.
+
 ## [0.13.0] - 2026-12-18
 
 네이티브 Wayland RemoteApp, 디스크 compaction, 더 안전한 업그레이드, 릴리즈 전 보안 강화를 반영했습니다.

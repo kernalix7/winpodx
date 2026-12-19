@@ -9,6 +9,10 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ## [Unreleased]
 
+### Fixed
+
+- The AppImage build pins the Type 2 runtime to the immutable `20251108` release instead of the moving `continuous` release, whose binary changed and broke the checksum.
+
 ## [0.13.0] - 2026-12-18
 
 Native Wayland RemoteApps, disk compaction, safer upgrades and pre-release security hardening.

@@ -96,7 +96,7 @@ The build records these input and delivery scopes
   (`sha256:f610ab94…`); the five FreeRDP dpkg packages pinned to exact
   versions — `apt` fails if the pinned version is unavailable.
 - **appimagetool 1.9.1** pinned URL + SHA256; the **Type 2 runtime**
-  pinned (continuous release @ commit `8f39b89e…`, SHA256-verified) and
+  pinned (immutable 20251108 release @ commit `dd6cebed…`, SHA256-verified) and
   passed via `--runtime-file` so appimagetool never downloads a floating
   runtime.
 - **Portable Python** pinned URL + SHA256; the python-build-standalone
