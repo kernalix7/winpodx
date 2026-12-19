@@ -26,25 +26,41 @@ def mirror_archive(pin: ArchivePin, directory: Path) -> Path:
     target = directory / filename
     if not target.is_file():
         partial = target.with_name(target.name + ".partial")
-        subprocess.run(
-            [
-                "curl",
-                "-fL",
-                "--retry",
-                "2",
-                "--connect-timeout",
-                "30",
-                "--max-time",
-                "600",
-                pin.url,
-                "-o",
-                str(partial),
-            ],
-            check=True,
-            timeout=1900,
-        )
-        pin.verify_file(partial)
-        partial.replace(target)
+        errors = []
+        for url in (pin.url, *pin.fallback_urls):
+            try:
+                subprocess.run(
+                    [
+                        "curl",
+                        "-fL",
+                        "--retry",
+                        "2",
+                        "--connect-timeout",
+                        "30",
+                        "--max-time",
+                        "600",
+                        url,
+                        "-o",
+                        str(partial),
+                    ],
+                    check=True,
+                    timeout=1900,
+                )
+                pin.verify_file(partial)
+            except (
+                subprocess.CalledProcessError,
+                subprocess.TimeoutExpired,
+                ProvenanceError,
+            ) as exc:
+                partial.unlink(missing_ok=True)
+                errors.append(f"{url}: {exc}")
+                continue
+            partial.replace(target)
+            break
+        else:
+            raise ProvenanceError(
+                f"{pin.name}: no source URL served the pinned bytes: " + "; ".join(errors)
+            )
     else:
         pin.verify_file(target)
     return target

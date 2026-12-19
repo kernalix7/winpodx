@@ -1016,3 +1016,75 @@ def test_vendored_runtime_matches_pinned_hash():
     runtime = REPO_ROOT / pins.RUNTIME_VENDORED_PATH
     assert hashlib.sha256(runtime.read_bytes()).hexdigest() == pins.TYPE2_RUNTIME_PIN.sha256
     assert (runtime.parent / "LICENSE").read_text(encoding="utf-8").startswith("MIT License")
+
+
+def test_vendored_runtime_ships_notices_and_source_note():
+    import provenance_runtime as runtime
+
+    root = REPO_ROOT / "packaging/appimage/runtime"
+    for relative in (
+        "notices/musl/COPYRIGHT",
+        "notices/zlib/LICENSE",
+        "notices/zstd/LICENSE",
+        "notices/libfuse/LGPL2.txt",
+        "notices/squashfuse/LICENSE",
+        "notices/mimalloc/LICENSE",
+    ):
+        assert (root / relative).is_file(), relative
+    note = (root / "SOURCES.md").read_text(encoding="utf-8")
+    assert pins.TYPE2_RUNTIME_COMMIT in note
+    runtime_pins = [p for p in pins.SOURCE_ARCHIVE_PINS if "runtime-src" in p.name]
+    for pin in (*runtime_pins, *runtime.RUNTIME_SOURCE_PINS):
+        assert pin.url in note and pin.sha256 in note, pin.name
+
+
+def test_build_inputs_record_the_vendored_runtime_path():
+    recorded = pins.as_dict()["type2_runtime"]
+    assert recorded["vendored_path"] == pins.RUNTIME_VENDORED_PATH
+    assert recorded["sha256"] == pins.TYPE2_RUNTIME_PIN.sha256
+    assert recorded["upstream_origin_url"] == pins.TYPE2_RUNTIME_PIN.url
+    lines = manifest._pins_section(pins.as_dict())
+    assert any(pins.RUNTIME_VENDORED_PATH in line for line in lines)
+
+
+def test_mirror_archive_falls_back_to_next_url_with_same_sha(tmp_path, monkeypatch):
+    import provenance_delivery as delivery
+
+    payload = b"source"
+    pin = pins.ArchivePin(
+        "x",
+        "1",
+        "https://primary.example/x-1.tar.gz",
+        _sha(payload),
+        ("https://bad.example/x-1.tar.gz", "https://mirror.example/x-1.tar.gz"),
+    )
+    tried = []
+
+    def fake_run(cmd, **_kwargs):
+        url, out = cmd[-3], Path(cmd[-1])
+        tried.append(url)
+        if "primary" in url:
+            raise subprocess.CalledProcessError(28, cmd)
+        out.write_bytes(b"tampered" if "bad" in url else payload)
+
+    monkeypatch.setattr(delivery.subprocess, "run", fake_run)
+    path = delivery.mirror_archive(pin, tmp_path)
+    assert path.name == "x-1.tar.gz" and path.read_bytes() == payload
+    assert tried == [pin.url, *pin.fallback_urls]
+    assert not list(tmp_path.glob("*.partial"))
+
+
+def test_mirror_archive_fails_closed_when_every_url_fails(tmp_path, monkeypatch):
+    import provenance_delivery as delivery
+
+    pin = pins.ArchivePin(
+        "x", "1", "https://a.example/x.tgz", _sha(b"ok"), ("https://b.example/x.tgz",)
+    )
+
+    def fake_run(cmd, **_kwargs):
+        Path(cmd[-1]).write_bytes(b"wrong")
+
+    monkeypatch.setattr(delivery.subprocess, "run", fake_run)
+    with pytest.raises(pins.ProvenanceError, match="no source URL served"):
+        delivery.mirror_archive(pin, tmp_path)
+    assert not (tmp_path / "x.tgz").exists()

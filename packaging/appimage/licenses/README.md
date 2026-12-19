@@ -11,7 +11,7 @@ for the current recipe.
 
 **The candidate 0.12.0 pipeline is described in
 `packaging/appimage/README.md`.** Its recipe builds
-from a digest-pinned Ubuntu 24.04 image, bundles FreeRDP 3.33.1,
+from a digest-pinned Ubuntu 24.04 image, bundles FreeRDP 3.32.1,
 PySide6 6.12.0, Pillow 13.0.0, CairoSVG 2.9.1, pyxdg 0.28, and Python
 3.11.17 (astral-sh python-build-standalone); the host container
 runtime (Podman / Docker / podman-compose / conmon / crun /
@@ -19,6 +19,10 @@ netavark / aardvark-dns / pasta / passt / slirp4netns /
 fuse-overlayfs) is NOT bundled; the **container stack license
 directories below are not a license-text source for the current
 artifact**.
+
+The current (unreleased) recipe differs from that 0.12.0 candidate: it
+bundles FreeRDP 3.33.1 and OpenSSL 3.0.13-0ubuntu3.18 from a pinned Ubuntu
+archive snapshot and vendors the Type 2 runtime in `../runtime/`.
 
 ## Why these folders still exist
 

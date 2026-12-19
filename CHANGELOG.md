@@ -28,6 +28,7 @@ Native Wayland RemoteApps, disk compaction, safer upgrades and pre-release secur
 - Redact FreeRDP passwords in error tracebacks and keep rotated WinPodX logs private (0600), including existing backups at startup without following symlinks. File logging stays active, with a warning, if a backup cannot be secured.
 - Encode credentials in Windows password rotation scripts so Unicode quote characters cannot change PowerShell parsing.
 - Validate release tags before the AUR, RPM, and OBS workflows derive package versions from them, pin the AUR publisher to its v4.1.3 commit, and pass tags to publish scripts as environment data. Prerelease versions stay distinct, sort before their final release in RPM and OBS, and keep the original tag for AUR source archives.
+- Corresponding-source downloads for the AppImage (musl, zlib, zstd, mimalloc) now fall back to SHA256-verified mirrors when the primary host times out. The vendored Type 2 runtime ships its static-dependency notices and a source/relinking note.
 - Document the single-user trust model, read-write home sharing, and PNG-only guest icons in SECURITY.md.
 
 ### Added

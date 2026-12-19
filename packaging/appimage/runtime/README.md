@@ -15,3 +15,6 @@ The upstream `continuous` release is a moving tag, so the binary is vendored
 and verified by SHA256 in `.github/workflows/appimage-publish.yml` instead of
 being downloaded. Source pins live in `provenance_pins.py` (`type2-runtime-src`)
 and `provenance_runtime.py` (`RUNTIME_SOURCE_PINS`).
+
+Static-dependency license texts are in `notices/`; corresponding-source and
+relinking instructions with pinned source URLs + SHA256 are in `SOURCES.md`.

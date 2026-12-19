@@ -174,10 +174,17 @@ candidate recipe selects:
   dynamically loaded Qt6 libraries have component-specific terms
 - **Pillow 12.3.0** (MIT-CMU), **cairosvg 2.9.1** (LGPL-3.0-or-later),
   **pyxdg 0.28** (LGPL-2.0)
-- **FreeRDP 3.33.1+dfsg-0ubuntu0.24.04.1** (`xfreerdp3`, `wlfreerdp3`) and
+- **FreeRDP 3.32.1+dfsg-0ubuntu0.24.04.1** (`xfreerdp3`, `wlfreerdp3`) and
   transitively loaded `libwinpr` and supporting `.so` files from a
   **digest-pinned Ubuntu 24.04** base — Apache-2.0 (and the per-file
   licenses the dpkg copyright files reference)
+
+The **current (unreleased) AppImage recipe** instead bundles FreeRDP
+**3.33.1+dfsg-0ubuntu0.24.04.1** (USN-9414-1) and OpenSSL
+**3.0.13-0ubuntu3.18** from a pinned Ubuntu archive snapshot, and vendors the
+exact Type 2 runtime build in `packaging/appimage/runtime/` together with its
+static-dependency notices (musl, zlib, zstd, libfuse, squashfuse, mimalloc) and
+a corresponding-source note.
 
 The container stack is **no longer bundled in the Thin AppImage**. `podman` / `docker` /
 `podman-compose` / `conmon` / `crun` / `netavark` / `slirp4netns` / `passt`

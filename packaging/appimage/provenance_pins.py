@@ -36,10 +36,14 @@ class ArchivePin:
     version: str
     url: str
     sha256: str
+    # Same bytes from other hosts, tried in order after ``url`` (the origin
+    # recorded in provenance). Every candidate is verified against ``sha256``.
+    fallback_urls: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
-        if not self.url.startswith("https://"):
-            raise ProvenanceError(f"{self.name}: pin URL must be https: {self.url}")
+        for url in (self.url, *self.fallback_urls):
+            if not url.startswith("https://"):
+                raise ProvenanceError(f"{self.name}: pin URL must be https: {url}")
         if not _SHA256_RE.match(self.sha256):
             raise ProvenanceError(f"{self.name}: pin sha256 malformed: {self.sha256}")
 
@@ -243,8 +247,9 @@ def as_dict() -> dict:
         },
         "type2_runtime": {
             "commit": TYPE2_RUNTIME_COMMIT,
-            "url": TYPE2_RUNTIME_PIN.url,
+            "vendored_path": RUNTIME_VENDORED_PATH,
             "sha256": TYPE2_RUNTIME_PIN.sha256,
+            "upstream_origin_url": TYPE2_RUNTIME_PIN.url,
         },
         "python": {
             "version": PYTHON_PIN.version,
@@ -255,7 +260,13 @@ def as_dict() -> dict:
         "wheel_pins": dict(WHEEL_PINS),
         "glibc_ceiling": ".".join(map(str, GLIBC_CEILING)),
         "source_archives": [
-            {"name": a.name, "version": a.version, "url": a.url, "sha256": a.sha256}
+            {
+                "name": a.name,
+                "version": a.version,
+                "url": a.url,
+                "sha256": a.sha256,
+                "fallback_urls": list(a.fallback_urls),
+            }
             for a in SOURCE_ARCHIVE_PINS
         ],
     }
