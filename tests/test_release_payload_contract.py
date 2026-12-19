@@ -259,6 +259,7 @@ def test_built_sdist_inventory() -> None:
     assert {name for name in files if name.startswith(".github/")} == {
         ".github/workflows/appimage-publish.yml",
         ".github/workflows/arch-publish.yml",
+        ".github/workflows/obs-publish.yml",
     }
 
 
