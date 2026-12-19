@@ -274,14 +274,14 @@ APT_URIS = (
     "\n".join(
         [
             "'http://archive.ubuntu.com/ubuntu/pool/main/f/freerdp3/"
-            "freerdp3_3.32.1%2bdfsg.orig.tar.xz' freerdp3_3.32.1+dfsg.orig.tar.xz "
+            "freerdp3_3.33.1%2bdfsg.orig.tar.xz' freerdp3_3.33.1+dfsg.orig.tar.xz "
             "5377792 SHA512:" + "a" * 128,
             "'http://archive.ubuntu.com/ubuntu/pool/main/f/freerdp3/"
-            "freerdp3_3.32.1%2bdfsg-0ubuntu0.24.04.1.debian.tar.xz' "
-            "freerdp3_3.32.1+dfsg-0ubuntu0.24.04.1.debian.tar.xz 48168 SHA512:" + "b" * 128,
+            "freerdp3_3.33.1%2bdfsg-0ubuntu0.24.04.1.debian.tar.xz' "
+            "freerdp3_3.33.1+dfsg-0ubuntu0.24.04.1.debian.tar.xz 48168 SHA512:" + "b" * 128,
             "'http://archive.ubuntu.com/ubuntu/pool/main/f/freerdp3/"
-            "freerdp3_3.32.1%2bdfsg-0ubuntu0.24.04.1.dsc' "
-            "freerdp3_3.32.1+dfsg-0ubuntu0.24.04.1.dsc 3686 SHA512:" + "c" * 128,
+            "freerdp3_3.33.1%2bdfsg-0ubuntu0.24.04.1.dsc' "
+            "freerdp3_3.33.1+dfsg-0ubuntu0.24.04.1.dsc 3686 SHA512:" + "c" * 128,
         ]
     )
     + "\n"
@@ -316,7 +316,7 @@ def make_dpkg_root(
     (root / "var/lib/dpkg/status").write_text(
         "Package: freerdp3-x11\n"
         "Status: install ok installed\n"
-        "Version: 3.32.1+dfsg-0ubuntu0.24.04.1\n"
+        "Version: 3.33.1+dfsg-0ubuntu0.24.04.1\n"
         "Source: freerdp3\n\n"
         "Package: removed-pkg\n"
         "Status: deinstall ok config-files\n"
@@ -433,7 +433,7 @@ def test_parse_dpkg_status_extracts_installed_packages_only():
     status = dpkg.parse_dpkg_status(
         "Package: freerdp3-x11\n"
         "Status: install ok installed\n"
-        "Version: 3.32.1+dfsg-0ubuntu0.24.04.1\n"
+        "Version: 3.33.1+dfsg-0ubuntu0.24.04.1\n"
         "Source: freerdp3\n\n"
         "Package: removed-pkg\n"
         "Status: deinstall ok config-files\n"
@@ -441,9 +441,9 @@ def test_parse_dpkg_status_extracts_installed_packages_only():
     )
     assert set(status) == {"freerdp3-x11"}
     assert status["freerdp3-x11"] == {
-        "version": "3.32.1+dfsg-0ubuntu0.24.04.1",
+        "version": "3.33.1+dfsg-0ubuntu0.24.04.1",
         "source": "freerdp3",
-        "source_version": "3.32.1+dfsg-0ubuntu0.24.04.1",
+        "source_version": "3.33.1+dfsg-0ubuntu0.24.04.1",
     }
 
 
@@ -532,7 +532,7 @@ def test_collect_dpkg_provenance_maps_every_conveyed_file(tmp_path: Path):
     )
     assert set(packages) == {"freerdp3-x11"}
     record = packages["freerdp3-x11"]
-    assert record.version == "3.32.1+dfsg-0ubuntu0.24.04.1"
+    assert record.version == "3.33.1+dfsg-0ubuntu0.24.04.1"
     assert "Apache-2.0" in record.copyright_info.license_names
     assert record.source_archives["orig"]["checksum"] == "SHA512:" + "a" * 128
     assert len(files) == 2
@@ -622,7 +622,7 @@ def test_qt_version_from_libcore_blocks_ambiguous(tmp_path: Path):
 
 
 def test_parse_freerdp_version_extracts_and_blocks():
-    assert elf.parse_freerdp_version("This is FreeRDP version 3.32.1 (3.32.1)\n") == "3.32.1"
+    assert elf.parse_freerdp_version("This is FreeRDP version 3.33.1 (3.33.1)\n") == "3.33.1"
     with pytest.raises(pins.ProvenanceError, match="unverified version"):
         elf.parse_freerdp_version("no version here")
 
@@ -740,7 +740,8 @@ def test_pins_hold_the_verified_values():
     assert pins.UBUNTU_DIGEST == (
         "sha256:f610ab94648195aa356059f5b41d6085c9d4d903c072430cdd1af7bdb646106b"
     )
-    assert all(p.version == "3.32.1+dfsg-0ubuntu0.24.04.1" for p in pins.FREERDP_DPKG_PINS)
+    assert all(p.version == "3.33.1+dfsg-0ubuntu0.24.04.1" for p in pins.FREERDP_DPKG_PINS)
+    assert pins.UBUNTU_SNAPSHOT_ID == "20261219T053113Z"
     assert pins.APPIMAGETOOL_PIN.version == "1.9.1"
     assert pins.TYPE2_RUNTIME_COMMIT == "dd6cebedcbddde9c82f89b011e8e1d40b6e43868"
     assert pins.PYTHON_PIN.version == "3.11.17+20261009"
@@ -764,6 +765,7 @@ def test_pins_hold_the_verified_values():
 def test_workflow_build_inputs_are_lockstep_with_pins():
     text = WORKFLOW.read_text(encoding="utf-8")
     assert pins.UBUNTU_DIGEST in text
+    assert f"SNAPSHOT={pins.UBUNTU_SNAPSHOT_ID}\n" in text
     assert pins.APPIMAGETOOL_PIN.sha256 in text
     assert pins.TYPE2_RUNTIME_PIN.sha256 in text
     assert pins.TYPE2_RUNTIME_PIN.url in text
@@ -818,7 +820,7 @@ def toy_provenance() -> dict:
         "packages": [
             {
                 "package": "freerdp3-x11",
-                "version": "3.32.1+dfsg-0ubuntu0.24.04.1",
+                "version": "3.33.1+dfsg-0ubuntu0.24.04.1",
                 "source_package": "freerdp3",
                 "upstream_source": "https://github.com/FreeRDP/FreeRDP",
                 "licenses": ["Apache-2.0"],
@@ -830,7 +832,7 @@ def toy_provenance() -> dict:
                 "path": "usr/bin/xfreerdp3",
                 "sha256": "1" * 64,
                 "owner": "freerdp3-x11",
-                "version": "3.32.1+dfsg-0ubuntu0.24.04.1",
+                "version": "3.33.1+dfsg-0ubuntu0.24.04.1",
             }
         ],
     }
@@ -852,7 +854,7 @@ def toy_provenance() -> dict:
         pins.as_dict(),
         dpkg_data,
         wheels_data,
-        {"xfreerdp3_version": "3.32.1", "glibc_max": "2.38"},
+        {"xfreerdp3_version": "3.33.1", "glibc_max": "2.38"},
     )
 
 
@@ -860,7 +862,7 @@ def test_build_provenance_merges_all_sections():
     provenance = toy_provenance()
     assert provenance["schema"] == "winpodx-appimage-provenance/1"
     assert provenance["freerdp"]["conveyed_files"][0]["owner"] == "freerdp3-x11"
-    assert provenance["freerdp"]["xfreerdp3_version"] == "3.32.1"
+    assert provenance["freerdp"]["xfreerdp3_version"] == "3.33.1"
     assert provenance["freerdp"]["glibc"] == {"ceiling": "2.39", "max_referenced": "2.38"}
     assert provenance["python_runtime"]["qt_version"] == "6.12.0"
     assert provenance["build_inputs"]["ubuntu_base"]["digest"] == pins.UBUNTU_DIGEST
@@ -868,7 +870,7 @@ def test_build_provenance_merges_all_sections():
 
 def test_render_source_offer_lists_urls_checksums_and_replacement():
     offer = manifest.render_source_offer(toy_provenance())
-    assert "freerdp3_3.32.1%2bdfsg.orig.tar.xz" in offer
+    assert "freerdp3_3.33.1%2bdfsg.orig.tar.xz" in offer
     assert "SHA512:" + "a" * 128 in offer
     assert "qt-everywhere-src-6.12.0.tar.xz" in offer
     assert "pyside-setup-everywhere-src-6.12.0.tar.xz" in offer

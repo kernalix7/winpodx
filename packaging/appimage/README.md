@@ -72,7 +72,7 @@ emits build artifacts.
 - `winpodx` wheel + `gui` (PySide6/Qt6) + `reverse-open`
   (Pillow / cairosvg / pyxdg) extras — the runtime pip closure is
   version-locked and hash-recorded via pip's `--report`
-- FreeRDP 3 client 3.32.1+dfsg-0ubuntu0.24.04.1 (`xfreerdp3`,
+- FreeRDP 3 client 3.33.1+dfsg-0ubuntu0.24.04.1 (`xfreerdp3`,
   `wlfreerdp3`) from a digest-pinned Ubuntu 24.04 image — leaf binaries,
   they don't spawn host helpers
 - Transitive `.so` deps for the above (via `ldd`), minus the
@@ -93,8 +93,15 @@ The build records these input and delivery scopes
 (`packaging/appimage/provenance_pins.py` + `provenance_collect.py`):
 
 - **Ubuntu base image** pinned by digest
-  (`sha256:f610ab94…`); the five FreeRDP dpkg packages pinned to exact
-  versions — `apt` fails if the pinned version is unavailable.
+  (`sha256:f610ab94…`); the five FreeRDP dpkg packages plus `libssl3t64`
+  pinned to exact versions and installed from an immutable
+  `snapshot.ubuntu.com` archive snapshot (`20261219T053113Z`) —
+  `apt` fails if a pinned version is unavailable. The live archive drops
+  superseded security updates, so a snapshot keeps the exact versions (and
+  their source URLs) available; the base image's own packages are upgraded
+  to the same snapshot (`apt-get upgrade`) so conveyed transitive libraries
+  are current and their sources resolve. To bump: pick a new snapshot ID, update the
+  versions, `UBUNTU_SNAPSHOT_ID` and the workflow `SNAPSHOT=` together.
 - **appimagetool 1.9.1** pinned URL + SHA256; the **Type 2 runtime**
   pinned (immutable 20251108 release @ commit `dd6cebed…`, SHA256-verified) and
   passed via `--runtime-file` so appimagetool never downloads a floating

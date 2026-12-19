@@ -206,8 +206,9 @@ jobs:
 
       - name: Bundle FreeRDP via pinned Ubuntu 24.04 + collect dpkg provenance
         # Thin-bundle stage: pulls the FreeRDP 3 client binaries + libs out
-        # of a PINNED Ubuntu 24.04 image (digest-pinned, exact dpkg versions
-        # -- apt fails if the pinned version is unavailable) and traverses
+        # of a PINNED Ubuntu 24.04 image (digest-pinned) and a pinned Ubuntu
+        # archive snapshot (exact dpkg versions -- apt fails if unavailable)
+        # and traverses
         # ldd for transitive deps. Host-critical libs (glibc, libX11,
         # libwayland, libGL, ...) stay on the host.
         #
@@ -231,23 +232,39 @@ jobs:
               docker.io/library/ubuntu:24.04@sha256:f610ab94648195aa356059f5b41d6085c9d4d903c072430cdd1af7bdb646106b bash -c '
                   set -euo pipefail
                   export DEBIAN_FRONTEND=noninteractive
+                  # Immutable Ubuntu archive snapshot (lockstep with
+                  # provenance_pins.py UBUNTU_SNAPSHOT_ID). The live archive
+                  # drops superseded versions, so exact pins only stay
+                  # installable -- and their source URLs stay downloadable --
+                  # from a snapshot. Releases/Packages/Sources are still
+                  # verified against the Ubuntu archive keyring.
+                  SNAPSHOT=20261219T053113Z
+                  rm -f /etc/apt/sources.list /etc/apt/sources.list.d/ubuntu.sources
+                  printf "Types: deb deb-src\nURIs: https://snapshot.ubuntu.com/ubuntu/%s/\nSuites: noble noble-updates noble-security\nComponents: main universe\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n" \
+                      "$SNAPSHOT" > /etc/apt/sources.list.d/snapshot.sources
+                  # The base image has no CA bundle yet: fetch ca-certificates
+                  # once without TLS peer verification (apt still verifies the
+                  # signed indexes and package hashes), then update normally.
+                  apt-get -o Acquire::https::Verify-Peer=false update -qq
+                  apt-get -o Acquire::https::Verify-Peer=false install -y -qq \
+                      --no-install-recommends ca-certificates
                   apt-get update -qq
+                  # The digest-pinned base predates many security updates
+                  # (and the live archive no longer indexes its exact
+                  # sources). Move every base package to its snapshot
+                  # version so transitive libs conveyed into the AppImage
+                  # are current and have resolvable corresponding sources.
+                  apt-get upgrade -y -qq --no-install-recommends
                   # Fail-closed exact dpkg versions (lockstep with
                   # provenance_pins.py FREERDP_DPKG_PINS + SUPPORT_DPKG_PINS).
                   apt-get install -y --no-install-recommends \
-                      freerdp3-x11=3.32.1+dfsg-0ubuntu0.24.04.1 \
-                      freerdp3-wayland=3.32.1+dfsg-0ubuntu0.24.04.1 \
-                      libfreerdp3-3=3.32.1+dfsg-0ubuntu0.24.04.1 \
-                      libfreerdp-client3-3=3.32.1+dfsg-0ubuntu0.24.04.1 \
-                      libwinpr3-3=3.32.1+dfsg-0ubuntu0.24.04.1 \
-                      libssl3t64=3.0.13-0ubuntu3.16 \
+                      freerdp3-x11=3.33.1+dfsg-0ubuntu0.24.04.1 \
+                      freerdp3-wayland=3.33.1+dfsg-0ubuntu0.24.04.1 \
+                      libfreerdp3-3=3.33.1+dfsg-0ubuntu0.24.04.1 \
+                      libfreerdp-client3-3=3.33.1+dfsg-0ubuntu0.24.04.1 \
+                      libwinpr3-3=3.33.1+dfsg-0ubuntu0.24.04.1 \
+                      libssl3t64=3.0.13-0ubuntu3.18 \
                       python3 binutils
-                  # Signed source index for apt-get source --print-uris
-                  # (all three pockets: transitive libs source from the
-                  # base noble pocket, the FreeRDP stack from updates).
-                  printf "deb-src http://archive.ubuntu.com/ubuntu noble main universe\ndeb-src http://archive.ubuntu.com/ubuntu noble-updates main universe\ndeb-src http://security.ubuntu.com/ubuntu noble-security main universe\n" \
-                      > /etc/apt/sources.list.d/src.list
-                  apt-get update -qq
                   bash /scripts/bundle-system-bins.sh /AppDir /provout/conveyed-files.tsv
                   python3 /scripts/provenance_collect.py dpkg \
                       --conveyed /provout/conveyed-files.tsv \

@@ -69,7 +69,7 @@ def qt_version_from_libcore(path: Path) -> str:
 def parse_freerdp_version(version_output: str) -> str:
     """Extract the exact FreeRDP version from ``xfreerdp3 --version``.
 
-    Example output: ``This is FreeRDP version 3.32.1 (3.32.1)``.
+    Example output: ``This is FreeRDP version 3.33.1 (3.33.1)``.
     """
     match = _FREERDP_VERSION_RE.search(version_output)
     if match is None:

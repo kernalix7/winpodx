@@ -73,6 +73,7 @@ def _pins_section(pins: dict) -> list[str]:
     lines.append(
         f"  Ubuntu base image: {pins['ubuntu_base']['image']} {pins['ubuntu_base']['digest']}"
     )
+    lines.append(f"  Ubuntu archive snapshot: {pins['ubuntu_base']['snapshot']}")
     for archive in pins["source_archives"]:
         lines.append(f"  {archive['name']} {archive['version']}")
         lines.append(f"    {archive['url']}")

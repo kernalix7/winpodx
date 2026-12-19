@@ -64,19 +64,25 @@ class DpkgPin:
 UBUNTU_IMAGE = "docker.io/library/ubuntu:24.04"
 UBUNTU_DIGEST = "sha256:f610ab94648195aa356059f5b41d6085c9d4d903c072430cdd1af7bdb646106b"
 
-# FreeRDP 3 client stack from Ubuntu 24.04 (noble updates/security).
-# Verified: all five candidates resolve to this exact version.
+# Immutable snapshot of the Ubuntu archive (snapshot.ubuntu.com) every dpkg
+# install and source lookup resolves against. The live archive removes
+# superseded versions, so exact pins are only reproducible from a snapshot.
+# Bump together with the pins below (and the workflow SNAPSHOT=).
+UBUNTU_SNAPSHOT_ID = "20261219T053113Z"
+
+# FreeRDP 3 client stack from Ubuntu 24.04 (noble updates/security,
+# USN-9414-1). Verified: all five candidates resolve to this exact version.
 FREERDP_DPKG_PINS = (
-    DpkgPin("freerdp3-x11", "3.32.1+dfsg-0ubuntu0.24.04.1"),
-    DpkgPin("freerdp3-wayland", "3.32.1+dfsg-0ubuntu0.24.04.1"),
-    DpkgPin("libfreerdp3-3", "3.32.1+dfsg-0ubuntu0.24.04.1"),
-    DpkgPin("libfreerdp-client3-3", "3.32.1+dfsg-0ubuntu0.24.04.1"),
-    DpkgPin("libwinpr3-3", "3.32.1+dfsg-0ubuntu0.24.04.1"),
+    DpkgPin("freerdp3-x11", "3.33.1+dfsg-0ubuntu0.24.04.1"),
+    DpkgPin("freerdp3-wayland", "3.33.1+dfsg-0ubuntu0.24.04.1"),
+    DpkgPin("libfreerdp3-3", "3.33.1+dfsg-0ubuntu0.24.04.1"),
+    DpkgPin("libfreerdp-client3-3", "3.33.1+dfsg-0ubuntu0.24.04.1"),
+    DpkgPin("libwinpr3-3", "3.33.1+dfsg-0ubuntu0.24.04.1"),
 )
 
-# The pinned base retains OpenSSL .15, whose source is no longer indexed.
-# Install .16 explicitly so conveyed binaries match the available exact source.
-SUPPORT_DPKG_PINS = (DpkgPin("libssl3t64", "3.0.13-0ubuntu3.16"),)
+# The pinned base image ships an older OpenSSL. Install the current security
+# update explicitly so conveyed binaries match the available exact source.
+SUPPORT_DPKG_PINS = (DpkgPin("libssl3t64", "3.0.13-0ubuntu3.18"),)
 
 APPIMAGETOOL_PIN = ArchivePin(
     name="appimagetool",
@@ -219,7 +225,11 @@ def wheel_constraints() -> str:
 def as_dict() -> dict:
     """JSON-able snapshot of every pin (goes into PROVENANCE.json)."""
     return {
-        "ubuntu_base": {"image": UBUNTU_IMAGE, "digest": UBUNTU_DIGEST},
+        "ubuntu_base": {
+            "image": UBUNTU_IMAGE,
+            "digest": UBUNTU_DIGEST,
+            "snapshot": UBUNTU_SNAPSHOT_ID,
+        },
         "freerdp_dpkg": [{"package": p.package, "version": p.version} for p in FREERDP_DPKG_PINS],
         "support_dpkg": [{"package": p.package, "version": p.version} for p in SUPPORT_DPKG_PINS],
         "appimagetool": {
