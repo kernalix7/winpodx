@@ -55,12 +55,15 @@ jobs:
           exec /opt/appimagetool/AppRun "$@"
           WRAPPER
           sudo chmod +x /usr/local/bin/appimagetool
-          # Type 2 runtime: `continuous` release whose target commit is
-          # 8f39b89e2ac31e1640b3d3f7e9a5108e6ce805fa (pinned in provenance_pins.py).
-          curl -fsSL \
-            "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64" \
+          # Type 2 runtime: the upstream `continuous` asset moves, so the exact
+          # build (commit fedfad51acc2860b2916a1eef32ba4a500ff31ef, pinned in
+          # provenance_pins.py) is hosted with its corresponding sources and
+          # notices on the dedicated appimage-runtime-fedfad51 release and
+          # SHA256-verified here.
+          curl -fsSL --retry 2 --connect-timeout 30 --max-time 300 \
+            "https://github.com/kernalix7/winpodx/releases/download/appimage-runtime-fedfad51/runtime-x86_64" \
             -o /tmp/runtime-x86_64
-          echo "156f4bdbde9c52d01814600013e0a273f0118dc2de98975f3c8c63427ec79074  /tmp/runtime-x86_64" \
+          echo "617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46  /tmp/runtime-x86_64" \
             | sha256sum -c -
           appimagetool --version || true
 
@@ -206,8 +209,9 @@ jobs:
 
       - name: Bundle FreeRDP via pinned Ubuntu 24.04 + collect dpkg provenance
         # Thin-bundle stage: pulls the FreeRDP 3 client binaries + libs out
-        # of a PINNED Ubuntu 24.04 image (digest-pinned, exact dpkg versions
-        # -- apt fails if the pinned version is unavailable) and traverses
+        # of a PINNED Ubuntu 24.04 image (digest-pinned) and a pinned Ubuntu
+        # archive snapshot (exact dpkg versions -- apt fails if unavailable)
+        # and traverses
         # ldd for transitive deps. Host-critical libs (glibc, libX11,
         # libwayland, libGL, ...) stay on the host.
         #
@@ -228,26 +232,44 @@ jobs:
               -v "$PWD/AppDir:/AppDir" \
               -v "$PWD/packaging/appimage:/scripts:ro" \
               -v "$PWD/provenance-out:/provout" \
+              -v /etc/ssl/certs/ca-certificates.crt:/host-ca-bundle.crt:ro \
               docker.io/library/ubuntu:24.04@sha256:f610ab94648195aa356059f5b41d6085c9d4d903c072430cdd1af7bdb646106b bash -c '
                   set -euo pipefail
                   export DEBIAN_FRONTEND=noninteractive
+                  # Immutable Ubuntu archive snapshot (lockstep with
+                  # provenance_pins.py UBUNTU_SNAPSHOT_ID). The live archive
+                  # drops superseded versions, so exact pins only stay
+                  # installable -- and their source URLs stay downloadable --
+                  # from a snapshot. Releases/Packages/Sources are still
+                  # verified against the Ubuntu archive keyring.
+                  SNAPSHOT=20261219T053113Z
+                  rm -f /etc/apt/sources.list /etc/apt/sources.list.d/ubuntu.sources
+                  printf "Types: deb deb-src\nURIs: https://snapshot.ubuntu.com/ubuntu/%s/\nSuites: noble noble-updates noble-security\nComponents: main universe\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n" \
+                      "$SNAPSHOT" > /etc/apt/sources.list.d/snapshot.sources
+                  # The base image has no CA bundle yet: bootstrap TLS trust
+                  # for the snapshot host from the runner CA bundle mounted
+                  # read-only at /host-ca-bundle.crt (verification stays on),
+                  # install ca-certificates, then update normally.
+                  apt-get -o Acquire::https::CaInfo=/host-ca-bundle.crt update -qq
+                  apt-get -o Acquire::https::CaInfo=/host-ca-bundle.crt install -y -qq \
+                      --no-install-recommends ca-certificates
                   apt-get update -qq
+                  # The digest-pinned base predates many security updates
+                  # (and the live archive no longer indexes its exact
+                  # sources). Move every base package to its snapshot
+                  # version so transitive libs conveyed into the AppImage
+                  # are current and have resolvable corresponding sources.
+                  apt-get upgrade -y -qq --no-install-recommends
                   # Fail-closed exact dpkg versions (lockstep with
                   # provenance_pins.py FREERDP_DPKG_PINS + SUPPORT_DPKG_PINS).
                   apt-get install -y --no-install-recommends \
-                      freerdp3-x11=3.32.1+dfsg-0ubuntu0.24.04.1 \
-                      freerdp3-wayland=3.32.1+dfsg-0ubuntu0.24.04.1 \
-                      libfreerdp3-3=3.32.1+dfsg-0ubuntu0.24.04.1 \
-                      libfreerdp-client3-3=3.32.1+dfsg-0ubuntu0.24.04.1 \
-                      libwinpr3-3=3.32.1+dfsg-0ubuntu0.24.04.1 \
-                      libssl3t64=3.0.13-0ubuntu3.16 \
+                      freerdp3-x11=3.33.1+dfsg-0ubuntu0.24.04.1 \
+                      freerdp3-wayland=3.33.1+dfsg-0ubuntu0.24.04.1 \
+                      libfreerdp3-3=3.33.1+dfsg-0ubuntu0.24.04.1 \
+                      libfreerdp-client3-3=3.33.1+dfsg-0ubuntu0.24.04.1 \
+                      libwinpr3-3=3.33.1+dfsg-0ubuntu0.24.04.1 \
+                      libssl3t64=3.0.13-0ubuntu3.18 \
                       python3 binutils
-                  # Signed source index for apt-get source --print-uris
-                  # (all three pockets: transitive libs source from the
-                  # base noble pocket, the FreeRDP stack from updates).
-                  printf "deb-src http://archive.ubuntu.com/ubuntu noble main universe\ndeb-src http://archive.ubuntu.com/ubuntu noble-updates main universe\ndeb-src http://security.ubuntu.com/ubuntu noble-security main universe\n" \
-                      > /etc/apt/sources.list.d/src.list
-                  apt-get update -qq
                   bash /scripts/bundle-system-bins.sh /AppDir /provout/conveyed-files.tsv
                   python3 /scripts/provenance_collect.py dpkg \
                       --conveyed /provout/conveyed-files.tsv \

@@ -230,7 +230,7 @@ yay -S winpodx-git
 
 WinPodX는 0.6.0부터 Thin x86_64 AppImage 모델을 사용합니다. Python, WinPodX, PySide6의 필요한 Qt6 모듈, FreeRDP 클라이언트를 포함하고 컨테이너 런타임은 호스트 것을 사용합니다. 이전 Fat 번들은 컨테이너 도구와 라이브러리까지 포함해 호스트 스택과 충돌할 수 있었습니다 (#357, #363). 사용하지 않는 Qt 모듈은 `packaging/appimage/slim-pyside6.sh`로 제거합니다.
 
-0.12.0 후보 레시피는 Ubuntu 24.04의 FreeRDP `3.32.1+dfsg-0ubuntu0.24.04.1`, Python `3.11.17+20261009`, PySide6 `6.12.0`을 사용합니다. 출처 수집기는 소유 패키지, 라이선스 텍스트, wheel URL, 다운로드 해시를 기록합니다. 구현된 소스 파이프라인은 Qt/PySide, CPython, PyPI, Ubuntu, AppImage 런타임 원본을 SHA256 검증·미러링해 소스/용도 색인, 라이선스, 입력 잠금, 레시피와 함께 `winpodx-appimage-sources.tar.gz`에 담고, 태그 빌드에서 바이너리와 함께 아카이브, `PROVENANCE.json`, `SOURCE-OFFER.txt`, `SHA256SUMS`를 첨부합니다. 각 아티팩트에는 고유한 출처 및 소스 제공 기록이 있으며, 이는 포괄적인 법적 적합성이나 보안 승인을 의미하지 않습니다. 잠기지 않은 Alpine apk 입력은 런타임 재구성의 한계입니다. 모든 네이티브 구성 요소의 바이트 단위 동일 재구성을 주장하지 않습니다.
+현재 AppImage 레시피(0.12.0 릴리스가 아님)는 Ubuntu 24.04의 FreeRDP `3.33.1+dfsg-0ubuntu0.24.04.1`, Python `3.11.17+20261009`, PySide6 `6.12.0`을 사용합니다. 출처 수집기는 소유 패키지, 라이선스 텍스트, wheel URL, 다운로드 해시를 기록합니다. 구현된 소스 파이프라인은 Qt/PySide, CPython, PyPI, Ubuntu, AppImage 런타임 원본을 SHA256 검증·미러링해 소스/용도 색인, 라이선스, 입력 잠금, 레시피와 함께 `winpodx-appimage-sources.tar.gz`에 담고, 태그 빌드에서 바이너리와 함께 아카이브, `PROVENANCE.json`, `SOURCE-OFFER.txt`, `SHA256SUMS`를 첨부합니다. 각 아티팩트에는 고유한 출처 및 소스 제공 기록이 있으며, 이는 포괄적인 법적 적합성이나 보안 승인을 의미하지 않습니다. 잠기지 않은 Alpine apk 입력은 런타임 재구성의 한계입니다. 모든 네이티브 구성 요소의 바이트 단위 동일 재구성을 주장하지 않습니다.
 
 > **FreeRDP 클라이언트 선택.** auto 모드는 Wayland RemoteApp에서 호환되는 네이티브 SDL3를 우선합니다. 그 외에는 RAIL 최소 버전을 충족하는 네이티브 `xfreerdp`, Flatpak, 구버전 네이티브 클라이언트 순으로 선택합니다.
 > 요구사항과 설정 방법은 [Wayland와 X11](#wayland와-x11-windows-remoteapp-창)을 참고하세요.

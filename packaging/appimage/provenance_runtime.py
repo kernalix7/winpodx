@@ -15,34 +15,41 @@ from provenance_pins import PYTHON_FULL_PIN, TYPE2_RUNTIME_COMMIT, ArchivePin, P
 RUNTIME_SOURCE_PINS = (
     ArchivePin(
         "alpine-aports",
-        "b82a90a26fc0965ffd03cca90dfb1daed17101cc",
+        "8f01bd5af18e4f66b7df105bdd7cab10de2ee1fa",
         "https://codeload.github.com/alpinelinux/aports/tar.gz/"
-        "b82a90a26fc0965ffd03cca90dfb1daed17101cc",
-        "2ecefac7515b9bafa84f0f37cd1fc243bc3a48a8f00d91b25ce502c702a4c4e3",
+        "8f01bd5af18e4f66b7df105bdd7cab10de2ee1fa",
+        "c466ec757fe4779c4912c05a9d6312ce6c2cbd951df513b32dfc4be9bac3c059",
     ),
     ArchivePin(
         "musl",
         "1.2.5",
         "https://musl.libc.org/releases/musl-1.2.5.tar.gz",
         "a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4",
+        ("https://distfiles.alpinelinux.org/distfiles/v3.21/musl-1.2.5.tar.gz",),
     ),
     ArchivePin(
         "zstd",
         "1.5.6",
         "https://github.com/facebook/zstd/archive/v1.5.6.tar.gz",
         "30f35f71c1203369dc979ecde0400ffea93c27391bfd2ac5a9715d2173d92ff7",
+        ("https://distfiles.alpinelinux.org/distfiles/v3.21/zstd-1.5.6.tar.gz",),
     ),
     ArchivePin(
         "zlib",
         "1.3.2",
         "https://zlib.net/fossils/zlib-1.3.2.tar.gz",
         "bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16",
+        (
+            "https://github.com/madler/zlib/releases/download/v1.3.2/zlib-1.3.2.tar.gz",
+            "https://distfiles.alpinelinux.org/distfiles/v3.21/zlib-1.3.2.tar.gz",
+        ),
     ),
     ArchivePin(
         "mimalloc",
         "2.1.7",
         "https://github.com/microsoft/mimalloc/archive/v2.1.7/mimalloc-2.1.7.tar.gz",
         "0eed39319f139afde8515010ff59baf24de9e47ea316a315398e8027d198202d",
+        ("https://distfiles.alpinelinux.org/distfiles/v3.21/mimalloc-2.1.7.tar.gz",),
     ),
 )
 
@@ -98,7 +105,10 @@ def collect_runtime_notices(directory: Path, appdir: Path) -> None:
         "are preserved in the adjacent source archive. To relink, apply that patch, "
         "build static libfuse and squashfuse using scripts/common/install-dependencies.sh, "
         "then rebuild src/runtime with its Makefile and replace --runtime-file.\n"
-        "Alpine sources/patches are from the 3.21 branch at the runtime release date. "
+        "Versions of zlib, zstd, libfuse and squashfuse are observed in the binary "
+        "(and its .debug file); musl 1.2.5 and mimalloc 2.1.7 are reconstructed from "
+        "the Alpine 3.21 package records. Alpine sources/patches are from the "
+        "3.21-stable head (aports 8f01bd5a) on the runtime build day (2026-10-19). "
         "Upstream did not publish the exact resolved apk/image lock. These inputs are "
         "a reconstruction, not proof of byte-identical static dependency versions.\n"
     )

@@ -36,10 +36,14 @@ class ArchivePin:
     version: str
     url: str
     sha256: str
+    # Same bytes from other hosts, tried in order after ``url`` (the origin
+    # recorded in provenance). Every candidate is verified against ``sha256``.
+    fallback_urls: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
-        if not self.url.startswith("https://"):
-            raise ProvenanceError(f"{self.name}: pin URL must be https: {self.url}")
+        for url in (self.url, *self.fallback_urls):
+            if not url.startswith("https://"):
+                raise ProvenanceError(f"{self.name}: pin URL must be https: {url}")
         if not _SHA256_RE.match(self.sha256):
             raise ProvenanceError(f"{self.name}: pin sha256 malformed: {self.sha256}")
 
@@ -64,19 +68,25 @@ class DpkgPin:
 UBUNTU_IMAGE = "docker.io/library/ubuntu:24.04"
 UBUNTU_DIGEST = "sha256:f610ab94648195aa356059f5b41d6085c9d4d903c072430cdd1af7bdb646106b"
 
-# FreeRDP 3 client stack from Ubuntu 24.04 (noble updates/security).
-# Verified: all five candidates resolve to this exact version.
+# Immutable snapshot of the Ubuntu archive (snapshot.ubuntu.com) every dpkg
+# install and source lookup resolves against. The live archive removes
+# superseded versions, so exact pins are only reproducible from a snapshot.
+# Bump together with the pins below (and the workflow SNAPSHOT=).
+UBUNTU_SNAPSHOT_ID = "20261219T053113Z"
+
+# FreeRDP 3 client stack from Ubuntu 24.04 (noble updates/security,
+# USN-9414-1). Verified: all five candidates resolve to this exact version.
 FREERDP_DPKG_PINS = (
-    DpkgPin("freerdp3-x11", "3.32.1+dfsg-0ubuntu0.24.04.1"),
-    DpkgPin("freerdp3-wayland", "3.32.1+dfsg-0ubuntu0.24.04.1"),
-    DpkgPin("libfreerdp3-3", "3.32.1+dfsg-0ubuntu0.24.04.1"),
-    DpkgPin("libfreerdp-client3-3", "3.32.1+dfsg-0ubuntu0.24.04.1"),
-    DpkgPin("libwinpr3-3", "3.32.1+dfsg-0ubuntu0.24.04.1"),
+    DpkgPin("freerdp3-x11", "3.33.1+dfsg-0ubuntu0.24.04.1"),
+    DpkgPin("freerdp3-wayland", "3.33.1+dfsg-0ubuntu0.24.04.1"),
+    DpkgPin("libfreerdp3-3", "3.33.1+dfsg-0ubuntu0.24.04.1"),
+    DpkgPin("libfreerdp-client3-3", "3.33.1+dfsg-0ubuntu0.24.04.1"),
+    DpkgPin("libwinpr3-3", "3.33.1+dfsg-0ubuntu0.24.04.1"),
 )
 
-# The pinned base retains OpenSSL .15, whose source is no longer indexed.
-# Install .16 explicitly so conveyed binaries match the available exact source.
-SUPPORT_DPKG_PINS = (DpkgPin("libssl3t64", "3.0.13-0ubuntu3.16"),)
+# The pinned base image ships an older OpenSSL. Install the current security
+# update explicitly so conveyed binaries match the available exact source.
+SUPPORT_DPKG_PINS = (DpkgPin("libssl3t64", "3.0.13-0ubuntu3.18"),)
 
 APPIMAGETOOL_PIN = ArchivePin(
     name="appimagetool",
@@ -88,15 +98,26 @@ APPIMAGETOOL_PIN = ArchivePin(
     sha256="ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0",
 )
 
-# Type 2 runtime: the `continuous` release whose target commit is pinned.
+# Type 2 runtime: the `continuous` release asset built from this commit.
+# `continuous` moves, so the exact binary is hosted, together with its
+# corresponding sources and notices, as assets of the dedicated
+# `appimage-runtime-fedfad51` release of this repository and SHA256-verified
+# (the build never downloads it from the moving upstream release).
 # appimagetool is driven with --runtime-file so it never downloads a
 # floating runtime itself.
-TYPE2_RUNTIME_COMMIT = "8f39b89e2ac31e1640b3d3f7e9a5108e6ce805fa"
+TYPE2_RUNTIME_COMMIT = "fedfad51acc2860b2916a1eef32ba4a500ff31ef"
+TYPE2_RUNTIME_UPSTREAM_URL = (
+    "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64"
+)
+TYPE2_RUNTIME_RELEASE_URL = (
+    "https://github.com/kernalix7/winpodx/releases/download/"
+    "appimage-runtime-fedfad51/runtime-x86_64"
+)
 TYPE2_RUNTIME_PIN = ArchivePin(
     name="type2-runtime-x86_64",
     version=f"continuous@{TYPE2_RUNTIME_COMMIT}",
-    url=("https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64"),
-    sha256="156f4bdbde9c52d01814600013e0a273f0118dc2de98975f3c8c63427ec79074",
+    url=TYPE2_RUNTIME_RELEASE_URL,
+    sha256="617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46",
 )
 
 PYTHON_PIN = ArchivePin(
@@ -180,7 +201,7 @@ SOURCE_ARCHIVE_PINS = (
         url=(
             "https://github.com/AppImage/type2-runtime/archive/" + TYPE2_RUNTIME_COMMIT + ".tar.gz"
         ),
-        sha256="c449eb42c2190820872631f5e22f8e15b1e985a36dc4a9e2de3585bb7536c785",
+        sha256="e27ea3c837e9c660e1a9a2993b673ae93bbb53077330efba8654031e302d4e8e",
     ),
     ArchivePin(
         "libfuse-runtime-src",
@@ -219,7 +240,11 @@ def wheel_constraints() -> str:
 def as_dict() -> dict:
     """JSON-able snapshot of every pin (goes into PROVENANCE.json)."""
     return {
-        "ubuntu_base": {"image": UBUNTU_IMAGE, "digest": UBUNTU_DIGEST},
+        "ubuntu_base": {
+            "image": UBUNTU_IMAGE,
+            "digest": UBUNTU_DIGEST,
+            "snapshot": UBUNTU_SNAPSHOT_ID,
+        },
         "freerdp_dpkg": [{"package": p.package, "version": p.version} for p in FREERDP_DPKG_PINS],
         "support_dpkg": [{"package": p.package, "version": p.version} for p in SUPPORT_DPKG_PINS],
         "appimagetool": {
@@ -229,7 +254,9 @@ def as_dict() -> dict:
         },
         "type2_runtime": {
             "commit": TYPE2_RUNTIME_COMMIT,
-            "url": TYPE2_RUNTIME_PIN.url,
+            # `url` stays the upstream origin for existing readers.
+            "url": TYPE2_RUNTIME_UPSTREAM_URL,
+            "release_asset_url": TYPE2_RUNTIME_RELEASE_URL,
             "sha256": TYPE2_RUNTIME_PIN.sha256,
         },
         "python": {
@@ -241,7 +268,13 @@ def as_dict() -> dict:
         "wheel_pins": dict(WHEEL_PINS),
         "glibc_ceiling": ".".join(map(str, GLIBC_CEILING)),
         "source_archives": [
-            {"name": a.name, "version": a.version, "url": a.url, "sha256": a.sha256}
+            {
+                "name": a.name,
+                "version": a.version,
+                "url": a.url,
+                "sha256": a.sha256,
+                "fallback_urls": list(a.fallback_urls),
+            }
             for a in SOURCE_ARCHIVE_PINS
         ],
     }

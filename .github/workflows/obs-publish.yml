@@ -134,15 +134,18 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.tag }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
             tag="$TAG"
           else
-            # schedule: sweep the most recent published release.
-            tag=$(gh release list --repo "${{ github.repository }}" --limit 1 \
-                    --json tagName --jq '.[0].tagName' 2>/dev/null || echo "")
+            # Sweep stable application releases, not build-input releases or drafts.
+            releases=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100")
+            tag=$(jq -r 'add | map(select(
+                .published_at != null and (.draft | not) and (.prerelease | not)
+                and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))
+              )) | max_by(.published_at) | .tag_name // empty' <<< "$releases")
           fi
           if [ -z "$tag" ]; then
-            echo "No target tag (no releases yet?) — nothing to attach."
+            echo "No target tag (no stable application release yet?) — nothing to attach."
             echo "skip=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi

@@ -73,6 +73,7 @@ def _pins_section(pins: dict) -> list[str]:
     lines.append(
         f"  Ubuntu base image: {pins['ubuntu_base']['image']} {pins['ubuntu_base']['digest']}"
     )
+    lines.append(f"  Ubuntu archive snapshot: {pins['ubuntu_base']['snapshot']}")
     for archive in pins["source_archives"]:
         lines.append(f"  {archive['name']} {archive['version']}")
         lines.append(f"    {archive['url']}")
@@ -80,8 +81,11 @@ def _pins_section(pins: dict) -> list[str]:
     lines.append(f"  appimagetool {pins['appimagetool']['version']}: {pins['appimagetool']['url']}")
     lines.append(f"    sha256 {pins['appimagetool']['sha256']}")
     runtime = pins["type2_runtime"]
-    lines.append(f"  Type 2 runtime (commit {runtime['commit']}): {runtime['url']}")
+    lines.append(f"  Type 2 runtime (commit {runtime['commit']}): {runtime['release_asset_url']}")
     lines.append(f"    sha256 {runtime['sha256']}")
+    lines.append(
+        f"    upstream origin (moving 'continuous' release, not fetched): {runtime['url']}"
+    )
     python = pins["python"]
     lines.append(f"  Portable CPython {python['version']}: {python['url']}")
     lines.append(f"    sha256 {python['sha256']}")

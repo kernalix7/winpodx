@@ -20,6 +20,12 @@ fuse-overlayfs) is NOT bundled; the **container stack license
 directories below are not a license-text source for the current
 artifact**.
 
+The current (unreleased) recipe differs from that 0.12.0 candidate: it
+bundles FreeRDP 3.33.1 and OpenSSL 3.0.13-0ubuntu3.18 from a pinned Ubuntu
+archive snapshot. The [dedicated Type 2 runtime release](https://github.com/kernalix7/winpodx/releases/tag/appimage-runtime-fedfad51)
+hosts the binary, corresponding sources and notices; `../runtime/` holds
+documentation and notices only.
+
 ## Why these folders still exist
 
 The historical Fat AppImage pipeline (pre-0.6.0, retired) was based

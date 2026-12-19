@@ -84,6 +84,7 @@ include = [
     # Keep the workflows read by the packaging tests.
     "/.github/workflows/appimage-publish.yml",
     "/.github/workflows/arch-publish.yml",
+    "/.github/workflows/obs-publish.yml",
     "/pyproject.toml",
     "/flake.nix",
     "/flake.lock",

@@ -9,6 +9,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- AppImage 빌드가 계속 바뀌어 체크섬 검증을 깨뜨리던 `continuous` Type 2 런타임을 더 이상 내려받지 않습니다. 0700 추출 디렉터리 수정이 포함된 정확한 런타임 빌드(업스트림 커밋 `fedfad51`)을 이 저장소의 전용 릴리스에 두고 SHA256으로 검증하며, 정적 의존성 소스 고정(Alpine 3.21 aports)도 이에 맞게 갱신했습니다.
+- AppImage가 FreeRDP(`3.33.1+dfsg-0ubuntu0.24.04.1`, USN-9414-1)와 OpenSSL(`3.0.13-0ubuntu3.18`)의 최신 Ubuntu 보안 업데이트를 포함하도록 수정했습니다. 정확한 버전은 고정된 Ubuntu 아카이브 스냅샷에서 설치하며(스냅샷 TLS는 러너 CA 번들로 검증),, 라이브 아카이브에서 해당 버전이 대체되어도 빌드를 재현할 수 있습니다.
+- AppImage 대응 소스 다운로드(musl, zlib, zstd, mimalloc)가 기본 호스트 시간 초과 시 SHA256으로 검증되는 미러로 대체 수신합니다. Type 2 런타임과 대응 소스·고지문은 전용 `appimage-runtime-fedfad51` 릴리스의 에셋으로 게시되며, 빌드는 런타임을 SHA256으로 검증합니다.
+
 ## [0.13.0] - 2026-12-18
 
 네이티브 Wayland RemoteApp, 디스크 compaction, 더 안전한 업그레이드, 릴리즈 전 보안 강화를 반영했습니다.

@@ -274,14 +274,14 @@ APT_URIS = (
     "\n".join(
         [
             "'http://archive.ubuntu.com/ubuntu/pool/main/f/freerdp3/"
-            "freerdp3_3.32.1%2bdfsg.orig.tar.xz' freerdp3_3.32.1+dfsg.orig.tar.xz "
+            "freerdp3_3.33.1%2bdfsg.orig.tar.xz' freerdp3_3.33.1+dfsg.orig.tar.xz "
             "5377792 SHA512:" + "a" * 128,
             "'http://archive.ubuntu.com/ubuntu/pool/main/f/freerdp3/"
-            "freerdp3_3.32.1%2bdfsg-0ubuntu0.24.04.1.debian.tar.xz' "
-            "freerdp3_3.32.1+dfsg-0ubuntu0.24.04.1.debian.tar.xz 48168 SHA512:" + "b" * 128,
+            "freerdp3_3.33.1%2bdfsg-0ubuntu0.24.04.1.debian.tar.xz' "
+            "freerdp3_3.33.1+dfsg-0ubuntu0.24.04.1.debian.tar.xz 48168 SHA512:" + "b" * 128,
             "'http://archive.ubuntu.com/ubuntu/pool/main/f/freerdp3/"
-            "freerdp3_3.32.1%2bdfsg-0ubuntu0.24.04.1.dsc' "
-            "freerdp3_3.32.1+dfsg-0ubuntu0.24.04.1.dsc 3686 SHA512:" + "c" * 128,
+            "freerdp3_3.33.1%2bdfsg-0ubuntu0.24.04.1.dsc' "
+            "freerdp3_3.33.1+dfsg-0ubuntu0.24.04.1.dsc 3686 SHA512:" + "c" * 128,
         ]
     )
     + "\n"
@@ -316,7 +316,7 @@ def make_dpkg_root(
     (root / "var/lib/dpkg/status").write_text(
         "Package: freerdp3-x11\n"
         "Status: install ok installed\n"
-        "Version: 3.32.1+dfsg-0ubuntu0.24.04.1\n"
+        "Version: 3.33.1+dfsg-0ubuntu0.24.04.1\n"
         "Source: freerdp3\n\n"
         "Package: removed-pkg\n"
         "Status: deinstall ok config-files\n"
@@ -433,7 +433,7 @@ def test_parse_dpkg_status_extracts_installed_packages_only():
     status = dpkg.parse_dpkg_status(
         "Package: freerdp3-x11\n"
         "Status: install ok installed\n"
-        "Version: 3.32.1+dfsg-0ubuntu0.24.04.1\n"
+        "Version: 3.33.1+dfsg-0ubuntu0.24.04.1\n"
         "Source: freerdp3\n\n"
         "Package: removed-pkg\n"
         "Status: deinstall ok config-files\n"
@@ -441,9 +441,9 @@ def test_parse_dpkg_status_extracts_installed_packages_only():
     )
     assert set(status) == {"freerdp3-x11"}
     assert status["freerdp3-x11"] == {
-        "version": "3.32.1+dfsg-0ubuntu0.24.04.1",
+        "version": "3.33.1+dfsg-0ubuntu0.24.04.1",
         "source": "freerdp3",
-        "source_version": "3.32.1+dfsg-0ubuntu0.24.04.1",
+        "source_version": "3.33.1+dfsg-0ubuntu0.24.04.1",
     }
 
 
@@ -532,7 +532,7 @@ def test_collect_dpkg_provenance_maps_every_conveyed_file(tmp_path: Path):
     )
     assert set(packages) == {"freerdp3-x11"}
     record = packages["freerdp3-x11"]
-    assert record.version == "3.32.1+dfsg-0ubuntu0.24.04.1"
+    assert record.version == "3.33.1+dfsg-0ubuntu0.24.04.1"
     assert "Apache-2.0" in record.copyright_info.license_names
     assert record.source_archives["orig"]["checksum"] == "SHA512:" + "a" * 128
     assert len(files) == 2
@@ -622,7 +622,7 @@ def test_qt_version_from_libcore_blocks_ambiguous(tmp_path: Path):
 
 
 def test_parse_freerdp_version_extracts_and_blocks():
-    assert elf.parse_freerdp_version("This is FreeRDP version 3.32.1 (3.32.1)\n") == "3.32.1"
+    assert elf.parse_freerdp_version("This is FreeRDP version 3.33.1 (3.33.1)\n") == "3.33.1"
     with pytest.raises(pins.ProvenanceError, match="unverified version"):
         elf.parse_freerdp_version("no version here")
 
@@ -740,9 +740,10 @@ def test_pins_hold_the_verified_values():
     assert pins.UBUNTU_DIGEST == (
         "sha256:f610ab94648195aa356059f5b41d6085c9d4d903c072430cdd1af7bdb646106b"
     )
-    assert all(p.version == "3.32.1+dfsg-0ubuntu0.24.04.1" for p in pins.FREERDP_DPKG_PINS)
+    assert all(p.version == "3.33.1+dfsg-0ubuntu0.24.04.1" for p in pins.FREERDP_DPKG_PINS)
+    assert pins.UBUNTU_SNAPSHOT_ID == "20261219T053113Z"
     assert pins.APPIMAGETOOL_PIN.version == "1.9.1"
-    assert pins.TYPE2_RUNTIME_COMMIT == "8f39b89e2ac31e1640b3d3f7e9a5108e6ce805fa"
+    assert pins.TYPE2_RUNTIME_COMMIT == "fedfad51acc2860b2916a1eef32ba4a500ff31ef"
     assert pins.PYTHON_PIN.version == "3.11.17+20261009"
     assert pins.WHEEL_PINS == {
         "PySide6": "6.12.0",
@@ -764,8 +765,12 @@ def test_pins_hold_the_verified_values():
 def test_workflow_build_inputs_are_lockstep_with_pins():
     text = WORKFLOW.read_text(encoding="utf-8")
     assert pins.UBUNTU_DIGEST in text
+    assert f"SNAPSHOT={pins.UBUNTU_SNAPSHOT_ID}\n" in text
     assert pins.APPIMAGETOOL_PIN.sha256 in text
     assert pins.TYPE2_RUNTIME_PIN.sha256 in text
+    assert pins.TYPE2_RUNTIME_COMMIT in text
+    assert pins.TYPE2_RUNTIME_RELEASE_URL in text
+    assert "releases/download/continuous/runtime-x86_64" not in text
     assert pins.PYTHON_PIN.sha256 in text
     for pin in pins.FREERDP_DPKG_PINS:
         assert f"{pin.package}={pin.version}" in text
@@ -816,7 +821,7 @@ def toy_provenance() -> dict:
         "packages": [
             {
                 "package": "freerdp3-x11",
-                "version": "3.32.1+dfsg-0ubuntu0.24.04.1",
+                "version": "3.33.1+dfsg-0ubuntu0.24.04.1",
                 "source_package": "freerdp3",
                 "upstream_source": "https://github.com/FreeRDP/FreeRDP",
                 "licenses": ["Apache-2.0"],
@@ -828,7 +833,7 @@ def toy_provenance() -> dict:
                 "path": "usr/bin/xfreerdp3",
                 "sha256": "1" * 64,
                 "owner": "freerdp3-x11",
-                "version": "3.32.1+dfsg-0ubuntu0.24.04.1",
+                "version": "3.33.1+dfsg-0ubuntu0.24.04.1",
             }
         ],
     }
@@ -850,7 +855,7 @@ def toy_provenance() -> dict:
         pins.as_dict(),
         dpkg_data,
         wheels_data,
-        {"xfreerdp3_version": "3.32.1", "glibc_max": "2.38"},
+        {"xfreerdp3_version": "3.33.1", "glibc_max": "2.38"},
     )
 
 
@@ -858,7 +863,7 @@ def test_build_provenance_merges_all_sections():
     provenance = toy_provenance()
     assert provenance["schema"] == "winpodx-appimage-provenance/1"
     assert provenance["freerdp"]["conveyed_files"][0]["owner"] == "freerdp3-x11"
-    assert provenance["freerdp"]["xfreerdp3_version"] == "3.32.1"
+    assert provenance["freerdp"]["xfreerdp3_version"] == "3.33.1"
     assert provenance["freerdp"]["glibc"] == {"ceiling": "2.39", "max_referenced": "2.38"}
     assert provenance["python_runtime"]["qt_version"] == "6.12.0"
     assert provenance["build_inputs"]["ubuntu_base"]["digest"] == pins.UBUNTU_DIGEST
@@ -866,7 +871,7 @@ def test_build_provenance_merges_all_sections():
 
 def test_render_source_offer_lists_urls_checksums_and_replacement():
     offer = manifest.render_source_offer(toy_provenance())
-    assert "freerdp3_3.32.1%2bdfsg.orig.tar.xz" in offer
+    assert "freerdp3_3.33.1%2bdfsg.orig.tar.xz" in offer
     assert "SHA512:" + "a" * 128 in offer
     assert "qt-everywhere-src-6.12.0.tar.xz" in offer
     assert "pyside-setup-everywhere-src-6.12.0.tar.xz" in offer
@@ -1005,3 +1010,84 @@ def test_runtime_notices_reject_missing_static_dependency(tmp_path: Path, monkey
     # When / Then: the runtime's own MIT notice cannot hide a missing LGPL source.
     with pytest.raises(pins.ProvenanceError, match="runtime source missing: .*fuse.tar.gz"):
         runtime.collect_runtime_notices(tmp_path, tmp_path / "AppDir")
+
+
+def test_runtime_binary_is_not_in_the_tree_and_comes_from_the_release_asset():
+    root = REPO_ROOT / "packaging/appimage/runtime"
+    assert not (root / "runtime-x86_64").exists()
+    assert pins.TYPE2_RUNTIME_PIN.url == pins.TYPE2_RUNTIME_RELEASE_URL
+    assert "/appimage-runtime-fedfad51/" in pins.TYPE2_RUNTIME_RELEASE_URL
+    assert (root / "LICENSE").read_text(encoding="utf-8").startswith("MIT License")
+
+
+def test_vendored_runtime_ships_notices_and_source_note():
+    import provenance_runtime as runtime
+
+    root = REPO_ROOT / "packaging/appimage/runtime"
+    for relative in (
+        "notices/musl/COPYRIGHT",
+        "notices/zlib/LICENSE",
+        "notices/zstd/LICENSE",
+        "notices/libfuse/LGPL2.txt",
+        "notices/squashfuse/LICENSE",
+        "notices/mimalloc/LICENSE",
+    ):
+        assert (root / relative).is_file(), relative
+    note = (root / "SOURCES.md").read_text(encoding="utf-8")
+    assert pins.TYPE2_RUNTIME_COMMIT in note
+    runtime_pins = [p for p in pins.SOURCE_ARCHIVE_PINS if "runtime-src" in p.name]
+    for pin in (*runtime_pins, *runtime.RUNTIME_SOURCE_PINS):
+        assert pin.url in note and pin.sha256 in note, pin.name
+
+
+def test_build_inputs_record_release_asset_and_keep_upstream_url():
+    recorded = pins.as_dict()["type2_runtime"]
+    assert recorded["release_asset_url"] == pins.TYPE2_RUNTIME_RELEASE_URL
+    assert recorded["sha256"] == pins.TYPE2_RUNTIME_PIN.sha256
+    # Existing schema readers still find the upstream origin under ``url``.
+    assert recorded["url"] == pins.TYPE2_RUNTIME_UPSTREAM_URL
+    lines = manifest._pins_section(pins.as_dict())
+    assert any(pins.TYPE2_RUNTIME_RELEASE_URL in line for line in lines)
+
+
+def test_mirror_archive_falls_back_to_next_url_with_same_sha(tmp_path, monkeypatch):
+    import provenance_delivery as delivery
+
+    payload = b"source"
+    pin = pins.ArchivePin(
+        "x",
+        "1",
+        "https://primary.example/x-1.tar.gz",
+        _sha(payload),
+        ("https://bad.example/x-1.tar.gz", "https://mirror.example/x-1.tar.gz"),
+    )
+    tried = []
+
+    def fake_run(cmd, **_kwargs):
+        url, out = cmd[-3], Path(cmd[-1])
+        tried.append(url)
+        if "primary" in url:
+            raise subprocess.CalledProcessError(28, cmd)
+        out.write_bytes(b"tampered" if "bad" in url else payload)
+
+    monkeypatch.setattr(delivery.subprocess, "run", fake_run)
+    path = delivery.mirror_archive(pin, tmp_path)
+    assert path.name == "x-1.tar.gz" and path.read_bytes() == payload
+    assert tried == [pin.url, *pin.fallback_urls]
+    assert not list(tmp_path.glob("*.partial"))
+
+
+def test_mirror_archive_fails_closed_when_every_url_fails(tmp_path, monkeypatch):
+    import provenance_delivery as delivery
+
+    pin = pins.ArchivePin(
+        "x", "1", "https://a.example/x.tgz", _sha(b"ok"), ("https://b.example/x.tgz",)
+    )
+
+    def fake_run(cmd, **_kwargs):
+        Path(cmd[-1]).write_bytes(b"wrong")
+
+    monkeypatch.setattr(delivery.subprocess, "run", fake_run)
+    with pytest.raises(pins.ProvenanceError, match="no source URL served"):
+        delivery.mirror_archive(pin, tmp_path)
+    assert not (tmp_path / "x.tgz").exists()

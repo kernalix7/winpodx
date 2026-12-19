@@ -15,7 +15,7 @@ import provenance_pins as pins  # noqa: E402
 
 def test_support_pin_is_recorded_when_build_inputs_are_serialized() -> None:
     # Given: the binary version whose exact OpenSSL source is available.
-    expected = [{"package": "libssl3t64", "version": "3.0.13-0ubuntu3.16"}]
+    expected = [{"package": "libssl3t64", "version": "3.0.13-0ubuntu3.18"}]
     # When: build inputs are serialized for provenance.
     inputs = pins.as_dict()
     # Then: support pins are explicit, rather than inherited from the base image.
@@ -32,7 +32,7 @@ def test_support_pin_is_installed_when_native_workflow_runs() -> None:
     # When: exact package/version arguments are extracted from that command.
     installed = dict(re.findall(r"([\w-]+)=([^\s\\]+)", install))
     # Then: the available support pin is installed, in lockstep with recorded inputs.
-    assert installed.get("libssl3t64") == "3.0.13-0ubuntu3.16"
+    assert installed.get("libssl3t64") == "3.0.13-0ubuntu3.18"
     assert {pin.package: pin.version for pin in pins.SUPPORT_DPKG_PINS} == {
         "libssl3t64": installed["libssl3t64"]
     }
@@ -49,5 +49,5 @@ def test_freerdp_pins_are_preserved_when_support_packages_are_separate() -> None
     }
     # When: the FreeRDP pin set is read.
     actual = {pin.package: pin.version for pin in pins.FREERDP_DPKG_PINS}
-    # Then: no support package changes its semantics or FreeRDP 3.32.1 version.
-    assert actual == {package: "3.32.1+dfsg-0ubuntu0.24.04.1" for package in expected}
+    # Then: no support package changes its semantics or FreeRDP 3.33.1 version.
+    assert actual == {package: "3.33.1+dfsg-0ubuntu0.24.04.1" for package in expected}
