@@ -14,6 +14,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 - The AppImage build no longer downloads the moving `continuous` Type 2 runtime, whose binary changed and broke the checksum. The exact runtime build (upstream commit `fedfad51`, which includes the 0700 extraction-directory fix) is hosted on a dedicated release of this repository and verified by SHA256, and its static-dependency source pins (Alpine 3.21 aports) were updated to match.
 - The AppImage now bundles the current Ubuntu security updates for FreeRDP (`3.33.1+dfsg-0ubuntu0.24.04.1`, USN-9414-1) and OpenSSL (`3.0.13-0ubuntu3.18`). Exact versions are installed from a pinned Ubuntu archive snapshot (TLS verified with the runner's CA bundle), so the build stays reproducible when the live archive supersedes them.
 - Corresponding-source downloads for the AppImage (musl, zlib, zstd, mimalloc) now fall back to SHA256-verified mirrors when the primary host times out. The Type 2 runtime and its corresponding sources and notices are published as assets of the dedicated `appimage-runtime-fedfad51` release, and the build verifies the runtime by SHA256.
+- The Dashboard CPU gauge no longer shows values above 100% when it falls back to `podman stats`/`docker stats`, which report CPU relative to one host CPU. The fallback is now scaled to the pod's vCPU count, like the direct cgroup reading.
 
 ## [0.13.0] - 2026-12-18
 
