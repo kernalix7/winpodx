@@ -3,7 +3,7 @@
   "repository": "kernalix7/winpodx",
   "repositoryId": "1204405167",
   "repositoryCreatedAt": "2026-04-08",
-  "updatedAt": "2026-12-23T03:22:41.323Z",
+  "updatedAt": "2026-12-24T03:22:57.581Z",
   "observedFrom": "2026-09-02",
   "backfill": {
     "generatedAt": "2026-09-02T05:08:22.435Z",
@@ -1214,6 +1214,11 @@
     {
       "date": "2026-12-23",
       "count": 2200,
+      "source": "observed"
+    },
+    {
+      "date": "2026-12-24",
+      "count": 2201,
       "source": "observed"
     }
   ]
