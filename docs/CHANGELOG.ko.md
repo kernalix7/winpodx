@@ -9,6 +9,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 양쪽 README의 첫 이미지를 데모 스크린샷으로 바꾸고, KDE Plasma Wayland 데스크톱에서 WinPodX 자체 Windows 스타일 제목 표시줄로 다시 촬영했습니다. 대시보드 확대 화면은 캡션 링크로 계속 제공합니다.
+
 ### Fixed
 
 - AppImage 빌드가 계속 바뀌어 체크섬 검증을 깨뜨리던 `continuous` Type 2 런타임을 더 이상 내려받지 않습니다. 0700 추출 디렉터리 수정이 포함된 정확한 런타임 빌드(업스트림 커밋 `fedfad51`)을 이 저장소의 전용 릴리스에 두고 SHA256으로 검증하며, 정적 의존성 소스 고정(Alpine 3.21 aports)도 이에 맞게 갱신했습니다.
