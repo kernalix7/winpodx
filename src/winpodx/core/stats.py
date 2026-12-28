@@ -201,7 +201,13 @@ def _podman_stats_cpu_ram(cfg: Config) -> tuple[float | None, float | None, floa
     if not isinstance(row, dict):
         return None, None, None
 
-    cpu_pct = _parse_cpu_pct(row.get("CPUPerc") or row.get("CPU"))
+    # `stats` reports CPU% relative to one host CPU, so a busy multi-vCPU guest
+    # exceeds 100%. Normalize to the pod's vCPUs like the cgroup path does.
+    raw_cpu = _parse_cpu_pct(row.get("CPUPerc") or row.get("CPU"))
+    cpu_pct: float | None = None
+    if raw_cpu is not None:
+        cores = max(1, int(cfg.pod.cpu_cores))
+        cpu_pct = max(0.0, min(100.0, raw_cpu / cores))
     ram_pct = _parse_mem_pct(row.get("MemPerc") or row.get("Mem"))
 
     ram_used_gb: float | None = None

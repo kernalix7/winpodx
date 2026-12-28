@@ -78,9 +78,29 @@ def test_podman_stats_parses_docker_single_object(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(stats.subprocess, "run", fake_run)
 
     cpu, ram_used_gb, ram_pct = stats._podman_stats_cpu_ram(cfg)
-    assert cpu == pytest.approx(5.0)
+    # 5% of one host CPU on a 4-vCPU pod.
+    assert cpu == pytest.approx(1.25)
     assert ram_pct == pytest.approx(6.25)
     assert ram_used_gb == pytest.approx(0.5, abs=0.01)
+
+
+@pytest.mark.parametrize(("raw", "expected"), [("106%", 26.5), ("400%", 100.0), ("612.5%", 100.0)])
+def test_podman_stats_cpu_is_normalized_to_pod_vcpus(
+    monkeypatch: pytest.MonkeyPatch, raw: str, expected: float
+) -> None:
+    # `stats` CPU% exceeds 100 when several vCPUs are busy; the gauge must not.
+    cfg = _running_cfg()
+    stats_json = json.dumps([{"CPUPerc": raw, "MemUsage": "1GiB / 8GiB", "MemPerc": "12.5%"}])
+
+    def fake_run(cmd, **_kwargs):
+        if "ps" in cmd:
+            return _FakeProc(returncode=0, stdout="winpodx-windows\n")
+        return _FakeProc(returncode=0, stdout=stats_json)
+
+    monkeypatch.setattr(stats.subprocess, "run", fake_run)
+
+    cpu, _used, _pct = stats._podman_stats_cpu_ram(cfg)
+    assert cpu == pytest.approx(expected)
 
 
 def test_snapshot_all_none_when_probes_fail(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -325,7 +345,7 @@ def test_podman_stats_parses_podman_array_and_decimal_units(monkeypatch) -> None
 
     cpu, used, pct = stats._podman_stats_cpu_ram(cfg)
 
-    assert cpu == pytest.approx(2.5)
+    assert cpu == pytest.approx(2.5 / 4)
     assert used == pytest.approx(1.5 * 1000**3 / GIB)
     assert pct == pytest.approx(9.4)
 
