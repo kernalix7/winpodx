@@ -1428,5 +1428,9 @@
   "install Podman 4+ (your distro's 'podman' package) — the default backend": "기본 백엔드인 Podman 4 이상을 설치하세요 (배포판의 'podman' 패키지).",
   "usually a few min, up to ~30 min on a fresh install": "보통 몇 분, 새 설치 시 최대 약 30분",
   "usually ~1-2 min; 20-40 min on a fresh install (Windows download + setup)": "보통 약 1~2분, 새 설치 시 20~40분 (Windows 다운로드 및 설치)",
-  "All": "전체"
+  "All": "전체",
+  "  Windows storage: {path} (on pod host {host})": "  Windows 저장 공간: {path} (pod 호스트 {host})",
+  "A local Windows ISO cannot be staged on a remote pod; dockur will download Windows on {host} instead.": "로컬 Windows ISO는 원격 pod에 배치할 수 없습니다. 대신 dockur가 {host}에서 Windows를 다운로드합니다.",
+  "Cannot reach pod host {host} over ssh.": "ssh로 pod 호스트 {host}에 연결할 수 없습니다.",
+  "A local Windows ISO cannot be staged on a remote pod; let dockur download it on {host}, or place custom.iso in its storage directory.": "로컬 Windows ISO는 원격 pod에 배치할 수 없습니다. dockur가 {host}에서 다운로드하게 두거나, 해당 스토리지 디렉터리에 custom.iso를 두세요."
 }

@@ -10,7 +10,7 @@ import pytest
 from winpodx.backend.base import Backend, _container_uptime_secs, _parse_inspect_timestamp
 from winpodx.backend.docker import DockerBackend
 from winpodx.backend.manual import ManualBackend
-from winpodx.backend.podman import PodmanBackend, is_rootless_podman
+from winpodx.backend.podman import PodmanBackend, _is_rootless_cached, is_rootless_podman
 from winpodx.core.config import Config
 from winpodx.core.pod import PodState, start_pod
 
@@ -451,7 +451,7 @@ def test_backend_cannot_be_instantiated_directly():
     [("true\n", 0, True), ("false\n", 1000, False), ("unknown\n", 1000, True)],
 )
 def test_is_rootless_podman_uses_info_then_euid_fallback(stdout, euid, expected):
-    is_rootless_podman.cache_clear()
+    _is_rootless_cached.cache_clear()
     result = subprocess.CompletedProcess([], 0, stdout, "")
     with (
         patch("winpodx.backend.podman.subprocess.run", return_value=result) as mock_run,
@@ -464,17 +464,17 @@ def test_is_rootless_podman_uses_info_then_euid_fallback(stdout, euid, expected)
         "--format",
         "{{.Host.Security.Rootless}}",
     ]
-    is_rootless_podman.cache_clear()
+    _is_rootless_cached.cache_clear()
 
 
 def test_is_rootless_podman_falls_back_when_info_raises():
-    is_rootless_podman.cache_clear()
+    _is_rootless_cached.cache_clear()
     with (
         patch("winpodx.backend.podman.subprocess.run", side_effect=OSError),
         patch("winpodx.backend.podman.os.geteuid", return_value=0),
     ):
         assert is_rootless_podman() is False
-    is_rootless_podman.cache_clear()
+    _is_rootless_cached.cache_clear()
 
 
 def test_podman_start_builds_exact_streaming_command():
@@ -483,7 +483,7 @@ def test_podman_start_builds_exact_streaming_command():
     with (
         patch.object(backend, "_compose_cmd", return_value=["podman-compose", "-f", "c.yaml"]),
         patch.object(backend, "_run_streaming") as mock_stream,
-        patch("winpodx.backend.podman.host_env", return_value=clean_env),
+        patch("winpodx.core.pod.remote.host_env", return_value=clean_env),
     ):
         backend.start()
     mock_stream.assert_called_once_with(
@@ -583,7 +583,7 @@ def test_podman_uptime_delegates_exact_runtime_and_container_name():
     backend = PodmanBackend(cfg)
     with patch("winpodx.backend.podman._container_uptime_secs", return_value=45) as probe:
         assert backend.uptime_secs() == 45
-    probe.assert_called_once_with("podman", "custom-pod")
+    probe.assert_called_once_with("podman", "custom-pod", env=None)
 
 
 def test_docker_compose_and_uptime_commands_use_configured_paths():
@@ -594,7 +594,7 @@ def test_docker_compose_and_uptime_commands_use_configured_paths():
         assert backend._compose_cmd() == ["docker", "compose", "-f", "/cfg/compose.yaml"]
     with patch("winpodx.backend.docker._container_uptime_secs", return_value=46) as probe:
         assert backend.uptime_secs() == 46
-    probe.assert_called_once_with("docker", "custom-docker")
+    probe.assert_called_once_with("docker", "custom-docker", env=None)
 
 
 def test_docker_start_builds_exact_command_and_propagates_failures():
@@ -602,7 +602,7 @@ def test_docker_start_builds_exact_command_and_propagates_failures():
     completed = subprocess.CompletedProcess([], 0, "", "")
     with (
         patch.object(backend, "_compose_cmd", return_value=["docker", "compose", "-f", "c.yaml"]),
-        patch("winpodx.backend.docker.host_env", return_value={"PATH": "/usr/bin"}),
+        patch("winpodx.core.pod.remote.host_env", return_value={"PATH": "/usr/bin"}),
         patch("winpodx.backend.docker.subprocess.run", return_value=completed) as mock_run,
     ):
         backend.start()

@@ -22,9 +22,11 @@ from winpodx.core.devices import (
 )
 from winpodx.core.guest_disk import GUEST_SMB_PORT, SMB_HOST_PORT
 from winpodx.core.i18n import tr
+from winpodx.core.pod import remote
 from winpodx.core.pod.extra_ports import parse_extra_ports
 from winpodx.utils.btrfs import host_storage_is_ssd
 from winpodx.utils.paths import bundle_dir, config_dir
+from winpodx.utils.specs import TuningHostFacts
 
 # Two storage-volume modes are now supported (v0.4.x post-#122):
 #
@@ -100,19 +102,47 @@ _COMPOSE_PODMAN_EXTRAS = """\
       run.oci.keep_original_groups: "1"
 """
 
+# Remote pod: podman-compose drives the pod host's podman as a remote client,
+# which refuses `--group-add keep-groups` ("not supported in remote mode").
+# The crun annotation is what actually keeps the supplementary groups and
+# goes through fine, so a remote pod keeps it and drops the flag.
+_COMPOSE_PODMAN_REMOTE_EXTRAS = """\
+    annotations:
+      run.oci.keep_original_groups: "1"
+"""
+
 _COMPOSE_TEMPLATE_FOOTER = """\
     stop_grace_period: 2m
     restart: unless-stopped
 """
 
 
-def _build_compose_template(backend: str) -> str:
+def _build_compose_template(backend: str, *, remote_pod: bool = False) -> str:
     """Assemble the compose template string for the given backend."""
     template = _COMPOSE_TEMPLATE_BASE
     if backend == "podman":
-        template += _COMPOSE_PODMAN_EXTRAS
+        template += _COMPOSE_PODMAN_REMOTE_EXTRAS if remote_pod else _COMPOSE_PODMAN_EXTRAS
     template += _COMPOSE_TEMPLATE_FOOTER
     return template
+
+
+def _tuning_facts(cfg: Config) -> TuningHostFacts | None:
+    """Host facts ``detect_tuning_capability`` should use instead of /proc.
+
+    ``None`` for a local pod (probe this machine). For a remote pod the VM
+    runs on the pod host, so its CPU flags decide ``+invtsc`` and its kernel
+    decides io_uring; an unreachable host is an error, not a silent fall-back
+    to this machine's capabilities -- ``+invtsc`` on a CPU without it stops
+    QEMU at boot.
+    """
+    if not remote.is_remote(cfg):
+        return None
+    host = remote.tuning_host_facts(cfg)
+    if host is None:
+        raise remote.RemoteError(
+            f"cannot reach pod host {cfg.pod.ssh_host!r} over ssh to tune the VM for its CPU"
+        )
+    return host
 
 
 def _cpu_flags_for_host(cfg: Config | None = None) -> str:
@@ -156,17 +186,18 @@ def _cpu_flags_for_host(cfg: Config | None = None) -> str:
     * ``+vmx`` / ``+svm`` nested-virt (``VMX=Y`` env -- see
       :func:`_vmx_env_for_host`)
     """
-    if platform.machine() == "aarch64":
+    if cfg is None:
+        return "" if platform.machine() == "aarch64" else "arch_capabilities=off"
+    if _pod_host_machine(cfg) == "aarch64":
         return ""
 
     sub_flags: list[str] = ["arch_capabilities=off"]
 
-    if cfg is None:
-        return ",".join(sub_flags)
-
     from winpodx.utils.specs import detect_tuning_capability, recommend_tuning_profile
 
-    cap = detect_tuning_capability(vm_cpu_cores=cfg.pod.cpu_cores, vm_ram_gb=cfg.pod.ram_gb)
+    cap = detect_tuning_capability(
+        vm_cpu_cores=cfg.pod.cpu_cores, vm_ram_gb=cfg.pod.ram_gb, host_facts=_tuning_facts(cfg)
+    )
     profile = recommend_tuning_profile(cap, user_pref=cfg.pod.tuning_profile)
 
     if cap.invtsc:
@@ -258,7 +289,9 @@ def _vmx_env_for_host(cfg: Config | None = None) -> str:
 
     from winpodx.utils.specs import detect_tuning_capability, recommend_tuning_profile
 
-    cap = detect_tuning_capability(vm_cpu_cores=cfg.pod.cpu_cores, vm_ram_gb=cfg.pod.ram_gb)
+    cap = detect_tuning_capability(
+        vm_cpu_cores=cfg.pod.cpu_cores, vm_ram_gb=cfg.pod.ram_gb, host_facts=_tuning_facts(cfg)
+    )
     profile = recommend_tuning_profile(cap, user_pref=cfg.pod.tuning_profile)
     return "Y" if profile.apply_nested_virt else "N"
 
@@ -363,8 +396,13 @@ def _disk_rotation(cfg: Config) -> str | None:
     image's own default applies.
     """
     if cfg.pod.ssd is None:
+        from winpodx.core.pod import remote
         from winpodx.utils.paths import data_dir
 
+        if remote.is_remote(cfg):
+            # The storage is on the pod host; this machine can't stat it.
+            # Leave it to the base image or an explicit ``pod.ssd``.
+            return None
         target = Path(cfg.pod.storage_path).expanduser() if cfg.pod.storage_path else data_dir()
         detected = host_storage_is_ssd(target)
         if detected is None:
@@ -625,7 +663,9 @@ def _render_storage_blocks(cfg: Config) -> tuple[str, str]:
     if any(c in raw for c in "\n\r\"':") or "{" in raw or "}" in raw:
         return "volumes:\n  winpodx-data:\n", "winpodx-data:/storage:Z"
 
-    expanded = str(Path(raw).expanduser())
+    # ``~`` is the home of the machine podman runs on -- the pod host for a
+    # remote pod -- since that is where the bind source is created.
+    expanded = remote.server_path(cfg, raw)
     return "", f"{expanded}:/storage:Z"
 
 
@@ -718,6 +758,10 @@ def _extra_volumes_block(cfg: Config) -> str:
     Empty when USB is disabled or the host USB bus directory is unavailable.
     """
     if not getattr(cfg.pod, "usb_live", True):
+        return ""
+    if remote.is_remote(cfg):
+        # The bus that would be mounted is the pod host's, while the live
+        # USB relays that use it run here; nothing could reach a device.
         return ""
     if not Path("/dev/bus/usb").is_dir():
         logging.getLogger(__name__).warning(
@@ -873,10 +917,19 @@ def _disguise_disk_size(cfg: Config) -> str:
         return cur
 
 
+def _pod_host_machine(cfg: Config) -> str:
+    """``uname -m`` of the machine the container runs on (the pod host for a remote pod)."""
+    if not remote.is_remote(cfg):
+        return platform.machine()
+    snapshot = remote.facts(cfg)
+    return snapshot.machine if snapshot and snapshot.machine else platform.machine()
+
+
 def _build_compose_content(cfg: Config) -> str:
     """Build and return compose YAML content string for *cfg*."""
     password = cfg.rdp.password or generate_password()
-    template = _build_compose_template(cfg.pod.backend)
+    remote_pod = remote.is_remote(cfg)
+    template = _build_compose_template(cfg.pod.backend, remote_pod=remote_pod)
     top_volumes, storage_mount = _render_storage_blocks(cfg)
     extra_ports = parse_extra_ports(
         cfg.pod.extra_ports, rdp_port=cfg.rdp.port, vnc_port=cfg.pod.vnc_port
@@ -890,8 +943,13 @@ def _build_compose_content(cfg: Config) -> str:
     # (voltage/temp/fan/cache/slot/port descriptors) via `-smbios file=`. The
     # blob write + the arg are kept together here so the arg is only added when
     # the file actually landed (fail-safe — a missing file would abort boot).
+    # The payload is written here and read by the container there: the local
+    # dir is where the blob lands, the mount is the pod host's copy that
+    # stage_payload() syncs it to.
     oem_dir = _find_oem_dir()
+    oem_mount = remote.remote_oem_dir(cfg) if remote_pod else oem_dir
     qemu_args = _qemu_arguments_for_host(cfg)
+    machine = _pod_host_machine(cfg)
 
     # Anti-detection-patched QEMU image (#246, opt-in): at the max level, if the
     # user built + configured a custom image (packaging/qemu-disguise/), use it
@@ -901,7 +959,7 @@ def _build_compose_content(cfg: Config) -> str:
     image = cfg.pod.image
     if cfg.pod.disguise_max:
         disguise_img = cfg.pod.disguise_image.strip()
-        if not disguise_img and platform.machine() != "aarch64":
+        if not disguise_img and machine != "aarch64":
             # disguise_image not wired -- e.g. a GUI balanced<->max toggle that
             # cleared the pointer, or max set via `config set` (which doesn't
             # build/wire). Auto-resolve to the canonical patched-image tag if
@@ -919,7 +977,7 @@ def _build_compose_content(cfg: Config) -> str:
 
             validate_disguise_image(cfg)
             image = disguise_img
-    if cfg.pod.disguise_active and platform.machine() != "aarch64":
+    if cfg.pod.disguise_active and machine != "aarch64":
         blob_path = _write_disguise_smbios_blob(oem_dir)
         if blob_path:
             qemu_args = f"{qemu_args} -smbios file={blob_path}".strip()
@@ -1007,7 +1065,7 @@ def _build_compose_content(cfg: Config) -> str:
         timezone=_yaml_escape(_resolve_timezone_for_compose(cfg)),
         rdp_port=cfg.rdp.port,
         vnc_port=cfg.pod.vnc_port,
-        oem_dir=oem_dir,
+        oem_dir=oem_mount,
         top_volumes=top_volumes,
         storage_mount=storage_mount,
         cpu_flags=_cpu_flags_for_host(cfg),

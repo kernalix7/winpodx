@@ -20,6 +20,7 @@ from typing import Any
 from winpodx import __version__
 from winpodx.core.config import Config, check_session_budget
 from winpodx.core.pod import PodState, check_rdp_port, check_tcp_port, pod_status
+from winpodx.core.pod.remote import runtime_env
 from winpodx.utils.paths import bundle_dir
 
 log = logging.getLogger(__name__)
@@ -163,7 +164,13 @@ def _container_uptime(cfg: Config) -> str:
         cfg.pod.container_name,
     ]
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=_INSPECT_TIMEOUT)
+        result = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=_INSPECT_TIMEOUT,
+            env=runtime_env(cfg),
+        )
     except (FileNotFoundError, subprocess.TimeoutExpired):
         return ""
     if result.returncode != 0:

@@ -11,14 +11,52 @@ import time
 
 from winpodx.backend._hostenv import host_env
 from winpodx.backend.base import Backend, _container_uptime_secs
+from winpodx.core.config import Config
+from winpodx.core.pod.remote import runtime_env
 from winpodx.utils.paths import config_dir
 
 log = logging.getLogger(__name__)
 
 
-@functools.lru_cache(maxsize=1)
-def is_rootless_podman() -> bool:
-    """Return True when the host runs Podman in rootless mode.
+@functools.lru_cache(maxsize=4)
+def _is_rootless_cached(container_host: str | None, identity: str | None) -> bool:
+    """``podman info`` rootless probe, cached per podman endpoint.
+
+    Keyed on the ``CONTAINER_HOST`` / ``CONTAINER_SSHKEY`` pair so a remote
+    pod is answered by *its* podman -- rootless on the pod host is what
+    decides the network path -- while the local case stays one cached call.
+    """
+    base = host_env()
+    env = dict(base) if base is not None else dict(os.environ)
+    if container_host:
+        env["CONTAINER_HOST"] = container_host
+    if identity:
+        env["CONTAINER_SSHKEY"] = identity
+    try:
+        result = subprocess.run(
+            ["podman", "info", "--format", "{{.Host.Security.Rootless}}"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            env=env,
+        )
+        out = result.stdout.strip().lower()
+        if result.returncode == 0 and out in ("true", "false"):
+            return out == "true"
+    except (OSError, subprocess.SubprocessError):
+        pass
+    # Fallback when `podman info` is unavailable: on POSIX a non-root
+    # effective UID means the daemonless podman runs rootless. For a remote
+    # pod the uid here says nothing about the pod host; assume rootless, the
+    # common case for a personal server and the one that needs the passt
+    # network path.
+    if container_host:
+        return True
+    return getattr(os, "geteuid", lambda: 1)() != 0
+
+
+def is_rootless_podman(cfg: Config | None = None) -> bool:
+    """Return True when the podman that runs the container is rootless.
 
     Rootless Podman is the case that still needs winpodx to force dockur's
     ``NETWORK: "user"`` (passt) path. Dropping that force in 0.10.1 (#735)
@@ -31,26 +69,20 @@ def is_rootless_podman() -> bool:
 
     Primary signal is ``podman info``'s ``Host.Security.Rootless`` field
     ("true"/"false"). If that call fails (podman missing or erroring) we
-    fall back to the effective-UID heuristic: a non-zero euid means the
+    fall back to the effective-UID heuristic: a non-root euid means the
     daemonless podman is running rootless. The result cannot change within
     a single winpodx run, so it is cached.
+
+    ``cfg`` selects the podman: for a remote pod (``pod.ssh_host``) the
+    probe reaches the pod host's podman through the remote-client env from
+    :func:`winpodx.core.pod.remote.runtime_env`.
     """
-    try:
-        result = subprocess.run(
-            ["podman", "info", "--format", "{{.Host.Security.Rootless}}"],
-            capture_output=True,
-            text=True,
-            timeout=10,
-            env=host_env(),
-        )
-        out = result.stdout.strip().lower()
-        if result.returncode == 0 and out in ("true", "false"):
-            return out == "true"
-    except (OSError, subprocess.SubprocessError):
-        pass
-    # Fallback when `podman info` is unavailable: on POSIX a non-root
-    # effective UID means the daemonless podman runs rootless.
-    return getattr(os, "geteuid", lambda: 1)() != 0
+    if cfg is None:
+        return _is_rootless_cached(None, None)
+    from winpodx.core.pod.remote import remote_runtime_vars
+
+    extra = remote_runtime_vars(cfg)
+    return _is_rootless_cached(extra.get("CONTAINER_HOST"), extra.get("CONTAINER_SSHKEY"))
 
 
 class PodmanBackend(Backend):
@@ -108,17 +140,25 @@ class PodmanBackend(Backend):
         # the first-run dockur image pull (#288-class issue). Idle limit
         # 5min absorbs network blips while still failing cleanly on a
         # genuinely stalled pull.
+        from winpodx.core.pod.remote import explain_runtime_failure, stage_payload
+
+        # A remote pod reads /oem on the pod host: bring it in sync with the
+        # compose that was just generated against the local copy.
+        stage_payload(self.cfg)
         try:
             self._run_streaming(
                 [*self._compose_cmd(), "up", "-d"],
                 idle_limit=300,
                 hard_cap=4 * 3600,
                 description="podman compose up",
-                env=host_env(),
+                env=runtime_env(self.cfg),
             )
             log.info("Pod started (podman)")
         except subprocess.CalledProcessError as e:
             log.error("podman compose up failed: %s", e.stderr.strip() if e.stderr else "")
+            hint = explain_runtime_failure(e.stderr or "")
+            if hint:
+                log.error("%s", hint)
             raise
         except subprocess.TimeoutExpired:
             log.error("podman compose up went idle for >300s")
@@ -213,7 +253,7 @@ class PodmanBackend(Backend):
                 capture_output=True,
                 text=True,
                 timeout=180,
-                env=host_env(),
+                env=runtime_env(self.cfg),
             )
             if result.returncode != 0:
                 log.warning(
@@ -240,7 +280,7 @@ class PodmanBackend(Backend):
                 capture_output=True,
                 text=True,
                 timeout=15,
-                env=host_env(),
+                env=runtime_env(self.cfg),
             )
             if result.returncode != 0:
                 log.warning(
@@ -264,7 +304,9 @@ class PodmanBackend(Backend):
 
     def uptime_secs(self) -> int | None:
         """Seconds since the container was last started, or None on probe failure."""
-        return _container_uptime_secs("podman", self.cfg.pod.container_name)
+        return _container_uptime_secs(
+            "podman", self.cfg.pod.container_name, env=runtime_env(self.cfg)
+        )
 
     def get_ip(self) -> str:
         return self.cfg.rdp.ip or "127.0.0.1"

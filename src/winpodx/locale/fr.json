@@ -1426,5 +1426,9 @@
   "provision not supported for backend {backend} (podman/docker only).": "Le moteur {backend} ne prend pas en charge provision (Podman/Docker uniquement).",
   "provision: Windows guest did not become responsive in time. Re-run `winpodx provision` once `winpodx pod status` reports the pod is fully up.": "Configuration : le système invité Windows n’a pas répondu à temps. Relancez `winpodx provision` dès que `winpodx pod status` indique que le pod a complètement démarré.",
   "{error}": "{error}",
-  "All": "Toutes"
+  "All": "Toutes",
+  "  Windows storage: {path} (on pod host {host})": "  Stockage Windows : {path} (sur l'hôte de pod {host})",
+  "A local Windows ISO cannot be staged on a remote pod; dockur will download Windows on {host} instead.": "Impossible de déposer une image ISO Windows locale sur un pod distant ; dockur téléchargera Windows sur {host} à la place.",
+  "Cannot reach pod host {host} over ssh.": "Impossible de joindre l'hôte de pod {host} via ssh.",
+  "A local Windows ISO cannot be staged on a remote pod; let dockur download it on {host}, or place custom.iso in its storage directory.": "Impossible de déposer une image ISO Windows locale sur un pod distant ; laissez dockur la télécharger sur {host}, ou placez custom.iso dans son répertoire de stockage."
 }

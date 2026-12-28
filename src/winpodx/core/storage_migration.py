@@ -211,6 +211,14 @@ def plan_migration(cfg: Config, target: Path | None = None) -> MigrationPlan | s
     backend = cfg.pod.backend
     if backend not in ("podman", "docker"):
         return f"backend {backend!r} does not have named volumes; nothing to migrate"
+    from winpodx.core.pod.remote import is_remote
+
+    if is_remote(cfg):
+        return (
+            "storage migration is not supported for a remote pod: the named volume "
+            "lives on the pod host. Migrate it there, or set pod.storage_path to a "
+            "pod-host path and run `winpodx pod recreate`."
+        )
 
     resolved_volume = resolve_named_volume(backend)
     if resolved_volume is None:
@@ -349,6 +357,12 @@ def execute_migration(
     is only persisted after a successful copy + compose regenerate.
     """
     from winpodx.core.compose import generate_compose
+    from winpodx.core.pod.remote import is_remote
+
+    if is_remote(cfg):
+        return MigrationResult(
+            status="failed", detail="storage migration is not supported for a remote pod"
+        )
 
     log.info("storage migration starting: %s -> %s", plan.source_mountpoint, plan.target_path)
 

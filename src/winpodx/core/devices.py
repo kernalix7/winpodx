@@ -30,6 +30,7 @@ import shlex
 import subprocess
 from dataclasses import dataclass, field
 
+from winpodx.core.config import Config
 from winpodx.core.i18n import tr
 
 log = logging.getLogger(__name__)
@@ -634,7 +635,9 @@ def _hmp_raise_on_error(reply: str, action: str, dev: DeviceConfig) -> None:
         raise HmpError(f"{action} {dev.did} failed: {snippet}")
 
 
-def live_attach(backend: str, container: str, dev: DeviceConfig) -> None:
+def live_attach(
+    backend: str, container: str, dev: DeviceConfig, *, cfg: Config | None = None
+) -> None:
     """Live-attach a USB device to the running guest.
 
     Delegates to the **usbredir** path (``core.usbredir``): a host
@@ -650,7 +653,7 @@ def live_attach(backend: str, container: str, dev: DeviceConfig) -> None:
     from winpodx.core import usbredir
 
     log.info("usbredir live-attach usb %s", dev.did)
-    usbredir.attach(backend, container, dev)
+    usbredir.attach(backend, container, dev, cfg=cfg)
     log.info("usbredir live-attach usb %s ok", dev.did)
 
 

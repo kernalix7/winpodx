@@ -127,7 +127,7 @@ def test_compose_cpu_flags_x86_64(monkeypatch):
     monkeypatch.setattr(
         specs,
         "detect_tuning_capability",
-        lambda *, vm_cpu_cores, vm_ram_gb: specs.TuningCapability(
+        lambda *, vm_cpu_cores, vm_ram_gb, host_facts=None: specs.TuningCapability(
             invtsc=True,
             io_uring=True,
             hugepages_enabled=False,
@@ -304,7 +304,7 @@ def test_compose_cpu_flags_unknown_arch_falls_through_to_x86(monkeypatch):
     monkeypatch.setattr(
         specs,
         "detect_tuning_capability",
-        lambda *, vm_cpu_cores, vm_ram_gb: specs.TuningCapability(
+        lambda *, vm_cpu_cores, vm_ram_gb, host_facts=None: specs.TuningCapability(
             invtsc=True,
             io_uring=True,
             hugepages_enabled=False,
@@ -328,7 +328,7 @@ def test_compose_cpu_flags_invtsc_off_profile_does_not_append(monkeypatch):
     monkeypatch.setattr(
         specs,
         "detect_tuning_capability",
-        lambda *, vm_cpu_cores, vm_ram_gb: specs.TuningCapability(
+        lambda *, vm_cpu_cores, vm_ram_gb, host_facts=None: specs.TuningCapability(
             invtsc=True,
             io_uring=True,
             hugepages_enabled=False,
@@ -600,7 +600,7 @@ def test_compose_cpu_flags_invtsc_auto_profile_appends_when_supported(monkeypatc
     monkeypatch.setattr(
         specs,
         "detect_tuning_capability",
-        lambda *, vm_cpu_cores, vm_ram_gb: specs.TuningCapability(
+        lambda *, vm_cpu_cores, vm_ram_gb, host_facts=None: specs.TuningCapability(
             invtsc=True,
             io_uring=True,
             hugepages_enabled=False,
@@ -642,7 +642,7 @@ def test_compose_cpu_flags_invtsc_false_overrides_dockur(monkeypatch, profile):
     monkeypatch.setattr(
         specs,
         "detect_tuning_capability",
-        lambda *, vm_cpu_cores, vm_ram_gb: specs.TuningCapability(
+        lambda *, vm_cpu_cores, vm_ram_gb, host_facts=None: specs.TuningCapability(
             invtsc=False,
             io_uring=True,
             hugepages_enabled=False,
@@ -668,7 +668,7 @@ def test_compose_cpu_flags_aarch64_ignores_tuning_profile(monkeypatch):
     monkeypatch.setattr(
         specs,
         "detect_tuning_capability",
-        lambda *, vm_cpu_cores, vm_ram_gb: specs.TuningCapability(
+        lambda *, vm_cpu_cores, vm_ram_gb, host_facts=None: specs.TuningCapability(
             invtsc=True,
             io_uring=True,
             hugepages_enabled=False,
@@ -698,7 +698,7 @@ def test_compose_vmx_env_reflects_nested_virt(monkeypatch):
     monkeypatch.setattr(
         specs,
         "detect_tuning_capability",
-        lambda *, vm_cpu_cores, vm_ram_gb: specs.TuningCapability(
+        lambda *, vm_cpu_cores, vm_ram_gb, host_facts=None: specs.TuningCapability(
             invtsc=True,
             io_uring=True,
             hugepages_enabled=False,
@@ -728,7 +728,7 @@ def test_compose_287_workaround_no_longer_needed(monkeypatch):
     monkeypatch.setattr(
         specs,
         "detect_tuning_capability",
-        lambda *, vm_cpu_cores, vm_ram_gb: specs.TuningCapability(
+        lambda *, vm_cpu_cores, vm_ram_gb, host_facts=None: specs.TuningCapability(
             invtsc=True,
             io_uring=True,
             hugepages_enabled=False,

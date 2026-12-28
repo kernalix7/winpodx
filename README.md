@@ -88,7 +88,7 @@ Virtualization must be available before Windows can boot. These three checks cat
 
 **Hardware:** x86_64 or aarch64 with virtualization extensions, 8 GB RAM (12 GB recommended), and room for the 64 GB default Windows disk plus an installer ISO.
 
-**Software:** FreeRDP 3+ and Podman with a compose provider, or Docker. Rootless Podman also needs `/etc/subuid` and `/etc/subgid` entries. Run `winpodx setup-host` to fix the group and subuid setup in one prompt, and `winpodx doctor` any time to see what is still missing.
+**Software:** FreeRDP 3+ and Podman with a compose provider, or Docker. Rootless Podman also needs `/etc/subuid` and `/etc/subgid` entries. Run `winpodx setup-host` to fix the group and subuid setup in one prompt, and `winpodx doctor` any time to see what is still missing. The container can also run on another machine you can ssh into: set `pod.ssh_host` and WinPodX drives the pod there and forwards the apps here ([remote pod](docs/USAGE.md#running-the-pod-on-another-machine-remote-pod)).
 
 ## Install
 
@@ -178,7 +178,7 @@ The navigation pane is 320 px wide normally and collapses to a 48 px icon rail b
 | **App discovery** | Imports Start Menu-visible Win32 and UWP apps with their icons. Rescan with `winpodx app refresh` or from Applications. |
 | **Sharing** | Two-way clipboard, audio, printers, `\\tsclient\home`, removable media, and USB or PCI passthrough. |
 | **Reverse-open** | Linux apps appear in the Windows **Open with** menu and receive files back on the host through a controlled listener. |
-| **Pod operation** | Podman by default, with Docker and manual RDP supported. Auto-pauses when idle, recovers a stalled guest, rotates passwords, and grows the Windows disk. |
+| **Pod operation** | Podman by default, with Docker and manual RDP supported; the pod can run on a pod host over ssh (`pod.ssh_host`). Auto-pauses when idle, recovers a stalled guest, rotates passwords, and grows the Windows disk. |
 | **Privacy and tuning** | Optional Windows debloat, host-adaptive KVM tuning, DPI detection, an allowlist for FreeRDP flags, time sync, and bare-metal disguise (default: `balanced`). |
 | **Languages** | CLI, tray, and desktop app in English, Korean, Chinese, Japanese, German, French, and Italian. |
 

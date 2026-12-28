@@ -1426,5 +1426,9 @@
   "Windows-in-Docker base image (pulled from Docker Hub at runtime, not bundled)": "Windows-in-Docker のベースイメージ（実行時に Docker Hub から取得。同梱なし）",
   "Windows-on-ARM container image for aarch64 hosts (Pi 5, Ampere) — runtime-pulled": "aarch64 ホスト（Pi 5、Ampere）用の Windows-on-ARM コンテナイメージ（実行時に取得）",
   "freedesktop .desktop file parser for host-app discovery (optional, reverse-open extra)": "ホストアプリを検出するための freedesktop .desktop ファイルパーサー（オプション。reverse-open の追加依存関係）",
-  "All": "すべて"
+  "All": "すべて",
+  "  Windows storage: {path} (on pod host {host})": "  Windows ストレージ: {path}（pod ホスト {host}）",
+  "A local Windows ISO cannot be staged on a remote pod; dockur will download Windows on {host} instead.": "ローカルの Windows ISO をリモート pod に配置することはできません。代わりに dockur が {host} で Windows をダウンロードします。",
+  "Cannot reach pod host {host} over ssh.": "ssh 経由で pod ホスト {host} に接続できません。",
+  "A local Windows ISO cannot be staged on a remote pod; let dockur download it on {host}, or place custom.iso in its storage directory.": "ローカルの Windows ISO をリモート pod に配置することはできません。dockur に {host} でダウンロードさせるか、そのストレージ ディレクトリに custom.iso を置いてください。"
 }

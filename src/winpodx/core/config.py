@@ -386,6 +386,16 @@ class PodConfig:
     # Sanitised to "" or "user" in ``__post_init__`` -- the value reaches
     # compose.yaml, so it is never free-form.
     network: str = ""
+    # Remote pod: run the Windows container on another machine. "[user@]host[:port]"
+    # of a server reachable over ssh that has podman; the local podman CLI becomes
+    # a remote client of it (CONTAINER_HOST), compose / OEM bind mounts are
+    # rendered as server-side paths, and the guest's loopback ports (RDP, agent,
+    # SMB, VNC) are forwarded here through a managed ssh tunnel. Empty = local.
+    ssh_host: str = ""
+    # Private key for those ssh connections (podman remote, tunnel, rsync). Empty
+    # = ssh-agent / ~/.ssh/config; when the agent holds no identities winpodx
+    # falls back to the first existing ~/.ssh/id_ed25519|id_ecdsa|id_rsa.
+    ssh_identity: str = ""
     # v0.5.x: Windows installation language/region/keyboard settings.
     # Passed through to dockur's LANGUAGE, REGION, KEYBOARD env vars.
     #
@@ -629,6 +639,13 @@ class PodConfig:
         # the container as an unknown NETWORK value.
         _net = self.network.strip().lower() if isinstance(self.network, str) else ""
         self.network = _net if _net in ("", "user") else ""
+        # ssh_host / ssh_identity: normalise to "[user@]host[:port]" and a path.
+        # Both reach subprocess argv (ssh, rsync) and the CONTAINER_HOST URI, so
+        # anything but the strict shape coerces to "" (= local pod) instead of
+        # being handed to a shell.
+        self.ssh_host = _sanitise_ssh_host(self.ssh_host)
+        _ident = self.ssh_identity.strip() if isinstance(self.ssh_identity, str) else ""
+        self.ssh_identity = str(Path(_ident).expanduser()) if _ident else ""
         if self.home_share:
             try:
                 _hs_missing = not Path(self.home_share).expanduser().exists()
@@ -1013,6 +1030,8 @@ class Config:
                 "storage_path": self.pod.storage_path,
                 "home_share": self.pod.home_share,
                 "network": self.pod.network,
+                "ssh_host": self.pod.ssh_host,
+                "ssh_identity": self.pod.ssh_identity,
                 "language": self.pod.language,
                 "region": self.pod.region,
                 "keyboard": self.pod.keyboard,
@@ -1237,6 +1256,41 @@ _HOME_SHARE_DENY_ROOTS = (
     "/root",
     "/run",
 )
+
+# pod.ssh_host: "[user@]host[:port]" — a bare user or host name, an IPv6
+# literal in brackets, an optional port. Deliberately tight: the value goes
+# into ssh / rsync argv and the CONTAINER_HOST URI.
+_SSH_HOST_RE = re.compile(
+    r"^(?:(?P<user>[A-Za-z0-9][A-Za-z0-9._-]*)@)?"
+    r"(?P<host>\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9][A-Za-z0-9.-]*)"
+    r"(?::(?P<port>\d{1,5}))?$"
+)
+
+
+def _sanitise_ssh_host(value: Any) -> str:
+    """Normalise ``cfg.pod.ssh_host`` to ``[user@]host[:port]`` or ``""``.
+
+    Accepts a pasted ``ssh://user@host:port/run/user/1000/podman/podman.sock``
+    by stripping scheme and path, so the obvious copy-paste from the podman
+    docs does the right thing. Anything that isn't the strict shape -- shell
+    metacharacters, whitespace, an empty host, a port above 65535 -- coerces
+    to ``""`` (local pod) rather than reaching a subprocess.
+    """
+    if not isinstance(value, str):
+        return ""
+    text = value.strip()
+    if text.startswith("ssh://"):
+        text = text[len("ssh://") :]
+    text = text.split("/", 1)[0]
+    if not text:
+        return ""
+    match = _SSH_HOST_RE.match(text)
+    if match is None:
+        return ""
+    port = match.group("port")
+    if port is not None and not (1 <= int(port) <= 65535):
+        return ""
+    return text
 
 
 def _sanitise_home_share(value: Any) -> str:

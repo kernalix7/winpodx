@@ -163,9 +163,9 @@ def _podman_stats_cpu_ram(cfg: Config) -> tuple[float | None, float | None, floa
     if cli is None:
         return None, None, None
 
-    from winpodx.backend._hostenv import host_env
+    from winpodx.core.pod.remote import runtime_env
 
-    env = host_env()
+    env = runtime_env(cfg)
     base = cfg.pod.container_name
     container = _resolve_container_name(cli, base, env) or base
     try:
@@ -330,9 +330,9 @@ def _cgroup_cpu_ram(cfg: Config) -> tuple[float | None, float | None, float | No
     if cli is None:
         return None, None, None
 
-    from winpodx.backend._hostenv import host_env
+    from winpodx.core.pod.remote import runtime_env
 
-    env = host_env()
+    env = runtime_env(cfg)
     pid = _container_pid(cli, cfg, env)
     if pid is None:
         return None, None, None

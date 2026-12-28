@@ -7,6 +7,7 @@ import logging
 from collections.abc import Callable
 
 from winpodx.core.config import Config
+from winpodx.core.pod import tunnel
 from winpodx.core.pod.backend import PodState, PodStatus, get_backend
 from winpodx.core.pod.ports import check_host_ports, format_port_conflict_error
 
@@ -52,6 +53,10 @@ def start_pod(cfg: Config, *, on_warning: Callable[[str], None] | None = log.war
         return PodStatus(state=PodState.ERROR, error=str(e))
 
     if not already_up:
+        # A tunnel left over from a container that died on its own would
+        # hold the very ports this preflight bind-tests (#754); it is ours,
+        # and the container is down, so close it first.
+        tunnel.stop_tunnel(cfg)
         conflicts = check_host_ports(cfg)
         if conflicts:
             msg = format_port_conflict_error(conflicts)
@@ -63,6 +68,10 @@ def start_pod(cfg: Config, *, on_warning: Callable[[str], None] | None = log.war
     except Exception as e:
         log.error("Failed to start pod: %s", e)
         return PodStatus(state=PodState.ERROR, error=str(e))
+
+    # Remote pod: the container's loopback ports live on the pod host; bring
+    # them here before anything probes 127.0.0.1.
+    tunnel.ensure_tunnel(cfg, running=True)
 
     try:
         ready = backend.wait_for_ready(timeout=cfg.pod.boot_timeout)
@@ -83,4 +92,5 @@ def stop_pod(cfg: Config) -> PodStatus:
     except Exception as e:
         log.error("Failed to stop pod: %s", e)
         return PodStatus(state=PodState.ERROR, error=str(e))
+    tunnel.stop_tunnel(cfg)
     return PodStatus(state=PodState.STOPPED)

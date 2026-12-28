@@ -36,7 +36,7 @@ def _seed_host_values(monkeypatch, d) -> None:
     passes whatever the host reports without baking a real vendor into git."""
     monkeypatch.setattr(d, "_host_dmi", lambda n: "ACME" if n == "sys_vendor" else "")
     monkeypatch.setattr(d, "_host_disk_model", lambda: "ACME SSD 1TB")
-    monkeypatch.setattr(d, "_qemu_version", lambda backend, image: "10.0.8")
+    monkeypatch.setattr(d, "_qemu_version", lambda backend, image, **_k: "10.0.8")
 
 
 def test_build_image_uses_host_values_and_sets_config(monkeypatch, tmp_path):
@@ -249,7 +249,7 @@ def test_qemu_version_uses_exact_runtime_argv(monkeypatch):
             "dockur/windows:6.02",
             "--version",
         ],
-        "kwargs": {"capture_output": True, "text": True, "timeout": 120},
+        "kwargs": {"capture_output": True, "text": True, "timeout": 120, "env": None},
     }
 
 
@@ -289,7 +289,7 @@ def test_disguise_image_present_uses_fallback_backend_and_exact_argv(monkeypatch
     assert d.disguise_image_present(cfg) is True
     assert captured == {
         "cmd": ["podman", "image", "inspect", "winpodx-windows-disguise"],
-        "kwargs": {"capture_output": True, "text": True, "timeout": 30},
+        "kwargs": {"capture_output": True, "text": True, "timeout": 30, "env": None},
     }
 
     monkeypatch.setattr(
@@ -312,7 +312,7 @@ def test_build_disguise_image_constructs_exact_minimal_argv(monkeypatch, tmp_pat
     dockerfile = recipe / "Dockerfile"
     dockerfile.write_text("x", encoding="utf-8")
     monkeypatch.setattr(d, "_recipe_dir", lambda: recipe)
-    monkeypatch.setattr(d, "_qemu_version", lambda backend, image: "")
+    monkeypatch.setattr(d, "_qemu_version", lambda backend, image, **_k: "")
     monkeypatch.setattr(d, "_host_dmi", lambda name: "")
     monkeypatch.setattr(d, "_host_disk_model", lambda: "")
     captured = {}
@@ -344,6 +344,7 @@ def test_build_disguise_image_constructs_exact_minimal_argv(monkeypatch, tmp_pat
             "stderr": d.subprocess.STDOUT,
             "text": True,
             "bufsize": 1,
+            "env": None,
         },
     }
     assert cfg.pod.disguise_image == "winpodx-windows-disguise"
@@ -408,20 +409,20 @@ class TestDisguiseImageStaleness:
         return cfg
 
     def test_image_older_than_the_pin_is_stale(self, monkeypatch):
-        monkeypatch.setattr(disguise, "_image_label_version", lambda _b, _i: "5.16")
+        monkeypatch.setattr(disguise, "_image_label_version", lambda _b, _i, **_k: "5.16")
         monkeypatch.setattr(disguise, "pinned_dockur_version", lambda _c: "6.05")
 
         assert disguise.disguise_image_is_stale(self._cfg()) is True
 
     def test_image_matching_the_pin_is_current(self, monkeypatch):
-        monkeypatch.setattr(disguise, "_image_label_version", lambda _b, _i: "6.05")
+        monkeypatch.setattr(disguise, "_image_label_version", lambda _b, _i, **_k: "6.05")
         monkeypatch.setattr(disguise, "pinned_dockur_version", lambda _c: "6.05")
 
         assert disguise.disguise_image_is_stale(self._cfg()) is False
 
     def test_unknown_version_is_not_reported_as_stale(self, monkeypatch):
         # Never cry wolf: an unreadable label must not trigger a scary warning.
-        monkeypatch.setattr(disguise, "_image_label_version", lambda _b, _i: None)
+        monkeypatch.setattr(disguise, "_image_label_version", lambda _b, _i, **_k: None)
         monkeypatch.setattr(disguise, "pinned_dockur_version", lambda _c: "6.05")
 
         assert disguise.disguise_image_is_stale(self._cfg()) is None
@@ -436,7 +437,7 @@ class TestDisguiseImageStaleness:
     def test_pinned_version_is_read_off_the_pin_itself(self, monkeypatch):
         seen: list[str] = []
 
-        def _label(_backend, image):
+        def _label(_backend, image, **_k):
             seen.append(image)
             return "6.05"
 
@@ -449,7 +450,7 @@ class TestDisguiseImageStaleness:
 
     def test_a_versions_file_bump_alone_does_not_make_a_pinned_image_stale(self, monkeypatch):
         # Staleness reads the pin, so VERSIONS.txt moving alone changes nothing.
-        monkeypatch.setattr(disguise, "_image_label_version", lambda _b, _i: "6.05")
+        monkeypatch.setattr(disguise, "_image_label_version", lambda _b, _i, **_k: "6.05")
 
         assert disguise.disguise_image_is_stale(self._cfg()) is False
 
@@ -461,7 +462,7 @@ class TestStaleImageWarningOnMaxSwitch:
         cfg = object()
         monkeypatch.setattr(config_cmd, "tr", lambda s: s, raising=False)
         monkeypatch.setattr(disguise, "disguise_image_is_stale", lambda _c: stale)
-        monkeypatch.setattr(disguise, "_image_label_version", lambda _b, _i: "5.16")
+        monkeypatch.setattr(disguise, "_image_label_version", lambda _b, _i, **_k: "5.16")
         monkeypatch.setattr(disguise, "pinned_dockur_version", lambda _c: "6.05")
 
         class _Pod:

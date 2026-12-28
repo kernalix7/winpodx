@@ -13,6 +13,7 @@ from collections.abc import Callable
 from winpodx.cli.main import _emit_deprecation as _deprecate_pod
 from winpodx.core.config import Config
 from winpodx.core.i18n import tr
+from winpodx.core.pod.remote import runtime_env
 
 log = logging.getLogger(__name__)
 
@@ -1759,6 +1760,7 @@ def _wait_ready(
                 stdout=PIPE,
                 stderr=PIPE,
                 bufsize=0,
+                env=runtime_env(cfg),
             )
 
             # Rewrite dockur's container-internal VNC web URL to the host
@@ -2131,11 +2133,13 @@ def _recover_oem() -> None:
     import subprocess
     import time
 
+    from winpodx.core.pod.remote import runtime_env, stage_payload
     from winpodx.core.provisioner import _ensure_config
 
     cfg = _ensure_config()
     container = cfg.pod.container_name
     backend_name = cfg.pod.backend
+    env = runtime_env(cfg)
 
     if backend_name not in ("podman", "docker"):
         print(
@@ -2170,6 +2174,7 @@ def _recover_oem() -> None:
             capture_output=True,
             text=True,
             timeout=10,
+            env=env,
         )
     except subprocess.TimeoutExpired:
         print(tr("Error: '{cmd} ps' timed out (10s).").format(cmd=cmd))
@@ -2183,12 +2188,15 @@ def _recover_oem() -> None:
         )
         sys.exit(1)
 
+    # The container tars its own /oem; for a remote pod that is the pod host's copy.
+    stage_payload(cfg)
     print(tr("[WinPodX] Verifying /oem/install.bat exists inside container..."))
     try:
         check = subprocess.run(
             [cmd, "exec", container, "sh", "-c", "test -f /oem/install.bat"],
             capture_output=True,
             timeout=10,
+            env=env,
         )
     except subprocess.TimeoutExpired:
         print(tr("Error: container exec timed out (10s)."))
@@ -2228,6 +2236,7 @@ def _recover_oem() -> None:
             ],
             check=True,
             timeout=60,
+            env=env,
         )
     except subprocess.CalledProcessError as e:
         print(tr("Error: tar failed (rc={rc}).").format(rc=e.returncode))
@@ -2254,6 +2263,7 @@ def _recover_oem() -> None:
         ],
         capture_output=True,
         timeout=5,
+        env=env,
     )
     time.sleep(1)
     # `-d` detaches the exec so the server keeps running after we return.
@@ -2269,6 +2279,7 @@ def _recover_oem() -> None:
             ">/tmp/recover-oem-http.log 2>&1 &",
         ],
         timeout=10,
+        env=env,
     )
     time.sleep(2)
 

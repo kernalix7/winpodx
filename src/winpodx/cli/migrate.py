@@ -25,6 +25,7 @@ from typing import Literal, Optional
 
 from winpodx import __version__
 from winpodx.core.i18n import tr
+from winpodx.core.pod.remote import runtime_env
 from winpodx.utils.paths import config_dir
 
 # Marker-file hardening (Wave 2 audit L2): cap read size and regex-validate
@@ -395,7 +396,6 @@ def _detect_installed_version() -> Optional[str]:
     marker = _read_installed_version()
     if marker:
         return marker
-
     from winpodx.core.config import Config
 
     if Config.path().exists():
@@ -1203,6 +1203,7 @@ def _pod_is_running(cfg) -> bool:
             capture_output=True,
             text=True,
             timeout=5,
+            env=runtime_env(cfg),
         )
     except (subprocess.SubprocessError, FileNotFoundError):
         return False

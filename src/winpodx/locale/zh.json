@@ -1398,5 +1398,9 @@
   "install Docker Engine if you prefer the docker backend": "如需使用 Docker 后端，请安装 Docker Engine",
   "install FreeRDP 3+ (e.g. your distro's 'freerdp3' / 'freerdp' package)": "请安装 FreeRDP 3 或更高版本（例如发行版的 'freerdp3' / 'freerdp' 软件包）",
   "install Podman 4+ (your distro's 'podman' package) — the default backend": "请安装默认后端 Podman 4 或更高版本（使用发行版的 'podman' 软件包）",
-  "All": "全部"
+  "All": "全部",
+  "  Windows storage: {path} (on pod host {host})": "  Windows 存储位置：{path}（位于 pod 主机 {host}）",
+  "A local Windows ISO cannot be staged on a remote pod; dockur will download Windows on {host} instead.": "无法将本地 Windows ISO 放置到远程 pod；dockur 将改为在 {host} 上下载 Windows。",
+  "Cannot reach pod host {host} over ssh.": "无法通过 ssh 连接到 pod 主机 {host}。",
+  "A local Windows ISO cannot be staged on a remote pod; let dockur download it on {host}, or place custom.iso in its storage directory.": "无法将本地 Windows ISO 放置到远程 pod；请让 dockur 在 {host} 上下载，或将 custom.iso 放到其存储目录。"
 }

@@ -23,6 +23,7 @@ machine with 4 cores still gets "low" since CPU is the bottleneck.
 from __future__ import annotations
 
 import logging
+import math
 import os
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -129,6 +130,46 @@ class TuningCapability:
     # cmdline equivalent). Gates the +vmx/+svm CPU feature pass-through
     # and the hv-evmcs (Intel) optimisation.
     nested_kvm: bool = False
+
+
+@dataclass(frozen=True)
+class TuningHostFacts:
+    """Host facts for `detect_tuning_capability`, gathered elsewhere than /proc.
+
+    A remote pod's VM runs on the pod host, so the CPU flags that decide
+    ``+invtsc``, the kernel that decides io_uring, the RAM that decides
+    ``dedicated_host`` and the nested-KVM flag all have to be read there.
+    ``nested_kvm`` is False when unknown: a missed optimisation is harmless,
+    advertising ``+vmx`` to a host that lacks it is not.
+    """
+
+    cpu_flags: frozenset[str]
+    clocksource_is_tsc: bool
+    kernel_release: str
+    cpu_vendor: str
+    mem_total_gb: float
+    cpu_count: int
+    load1: float
+    nested_kvm: bool
+
+
+def _tuning_capability_from_facts(
+    host: TuningHostFacts, *, vm_cpu_cores: int, vm_ram_gb: int
+) -> TuningCapability:
+    flags = host.cpu_flags
+    kernel = _parse_kernel_version(host.kernel_release)
+    # Same "dedicated" rule as the local path: twice the VM's allocation
+    # free on both axes, idle CPU from the 1-minute load average.
+    idle_cpu = max(0, host.cpu_count - math.ceil(host.load1))
+    return TuningCapability(
+        invtsc=("constant_tsc" in flags) and ("nonstop_tsc" in flags) and host.clocksource_is_tsc,
+        io_uring=kernel is not None and (kernel[0], kernel[1]) >= (5, 6),
+        hugepages_enabled=False,
+        dedicated_host=idle_cpu >= vm_cpu_cores * 2 and host.mem_total_gb >= vm_ram_gb * 2,
+        kernel_version=kernel,
+        cpu_vendor=host.cpu_vendor,
+        nested_kvm=host.nested_kvm,
+    )
 
 
 @dataclass
@@ -239,17 +280,21 @@ def _read_cpu_vendor() -> str:
     return "unknown"
 
 
-def _read_kernel_version() -> tuple[int, int] | None:
-    try:
-        release = os.uname().release
-    except OSError:
-        return None
+def _parse_kernel_version(release: str) -> tuple[int, int] | None:
     head = release.split("-", 1)[0]
     parts = head.split(".")
     try:
         return (int(parts[0]), int(parts[1]))
     except (IndexError, ValueError):
         return None
+
+
+def _read_kernel_version() -> tuple[int, int] | None:
+    try:
+        release = os.uname().release
+    except OSError:
+        return None
+    return _parse_kernel_version(release)
 
 
 def _read_hugepages_total() -> int:
@@ -297,19 +342,31 @@ def _idle_cpu_count() -> int:
         load1, _, _ = os.getloadavg()
     except OSError:
         return cpu
-    import math
 
     used = math.ceil(load1)
     return max(0, cpu - used)
 
 
-def detect_tuning_capability(*, vm_cpu_cores: int, vm_ram_gb: int) -> TuningCapability:
+def detect_tuning_capability(
+    *,
+    vm_cpu_cores: int,
+    vm_ram_gb: int,
+    host_facts: TuningHostFacts | None = None,
+) -> TuningCapability:
     """Probe the host for everything `recommend_tuning_profile` needs.
 
     `vm_cpu_cores` / `vm_ram_gb` are the VM's allocation; we use them to
     decide whether the host can comfortably afford dedicated resources
     (`dedicated_host`). Other fields are pure host-side facts.
+
+    `host_facts` supplies those facts from somewhere other than this
+    machine's /proc and /sys -- the pod host of a remote pod -- and skips
+    every local probe when given.
     """
+    if host_facts is not None:
+        return _tuning_capability_from_facts(
+            host_facts, vm_cpu_cores=vm_cpu_cores, vm_ram_gb=vm_ram_gb
+        )
     flags = _read_cpuinfo_flags()
     invtsc = ("constant_tsc" in flags) and ("nonstop_tsc" in flags) and _host_clocksource_is_tsc()
     kernel = _read_kernel_version()

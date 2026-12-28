@@ -16,9 +16,11 @@ import glob
 import re
 import subprocess
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 from winpodx.core.i18n import tr
+from winpodx.core.pod.remote import runtime_env
 
 _DISGUISE_TAG = "winpodx-windows-disguise"
 
@@ -68,7 +70,7 @@ def _host_disk_model() -> str:
     return ""
 
 
-def _qemu_version(backend: str, image: str) -> str:
+def _qemu_version(backend: str, image: str, *, env: Mapping[str, str] | None = None) -> str:
     """Read the QEMU version inside the pinned dockur image (best-effort)."""
     try:
         out = subprocess.run(
@@ -76,6 +78,7 @@ def _qemu_version(backend: str, image: str) -> str:
             capture_output=True,
             text=True,
             timeout=120,
+            env=env,
         ).stdout
     except (OSError, subprocess.SubprocessError):
         return ""
@@ -96,10 +99,12 @@ def pinned_dockur_version(cfg) -> str | None:  # type: ignore[no-untyped-def]
     from winpodx.core.config import DOCKUR_IMAGE_PIN
 
     backend = cfg.pod.backend if cfg.pod.backend in ("podman", "docker") else "podman"
-    return _image_label_version(backend, cfg.pod.image or DOCKUR_IMAGE_PIN)
+    return _image_label_version(backend, cfg.pod.image or DOCKUR_IMAGE_PIN, env=runtime_env(cfg))
 
 
-def _image_label_version(backend: str, image: str) -> str | None:
+def _image_label_version(
+    backend: str, image: str, *, env: Mapping[str, str] | None = None
+) -> str | None:
     """``org.opencontainers.image.version`` of a local image, if readable."""
     try:
         proc = subprocess.run(
@@ -114,6 +119,7 @@ def _image_label_version(backend: str, image: str) -> str | None:
             capture_output=True,
             text=True,
             timeout=20,
+            env=env,
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -137,7 +143,7 @@ def disguise_image_is_stale(cfg) -> bool | None:  # type: ignore[no-untyped-def]
             return None
         tag = _DISGUISE_TAG
     backend = cfg.pod.backend if cfg.pod.backend in ("podman", "docker") else "podman"
-    built_on = _image_label_version(backend, tag)
+    built_on = _image_label_version(backend, tag, env=runtime_env(cfg))
     expected = pinned_dockur_version(cfg)
     if not built_on or not expected:
         return None
@@ -158,6 +164,7 @@ def disguise_image_present(cfg) -> bool:  # type: ignore[no-untyped-def]
                 capture_output=True,
                 text=True,
                 timeout=30,
+                env=runtime_env(cfg),
             ).returncode
             == 0
         )
@@ -195,7 +202,7 @@ def build_disguise_image(cfg, *, on_line=None, should_cancel=None) -> bool:  # t
 
     backend = cfg.pod.backend if cfg.pod.backend in ("podman", "docker") else "podman"
     pin = cfg.pod.image or DOCKUR_IMAGE_PIN
-    qver = _qemu_version(backend, pin) or "10.0.8"
+    qver = _qemu_version(backend, pin, env=runtime_env(cfg)) or "10.0.8"
     vendor = _host_dmi("sys_vendor") or _host_dmi("bios_vendor")
     disk = _host_disk_model()
 
@@ -221,7 +228,12 @@ def build_disguise_image(cfg, *, on_line=None, should_cancel=None) -> bool:  # t
     )
     try:
         proc = subprocess.Popen(
-            cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+            env=runtime_env(cfg),
         )
     except (OSError, subprocess.SubprocessError) as exc:
         _emit(f"disguise build: failed to start ({exc})")

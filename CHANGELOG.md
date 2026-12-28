@@ -9,6 +9,10 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ## [Unreleased]
 
+### Added
+
+- **Remote pod: run the Windows container on another machine over ssh.** `pod.ssh_host = "[user@]host[:port]"` keeps everything on this host — RemoteApp windows, desktop entries, `\\tsclient\home`, clipboard, audio, tray, GUI — while the container runs on a pod host with nothing beyond podman and sshd. Every container-runtime call runs with `CONTAINER_HOST` (podman here is a remote client of the pod host's; the variable is injected into those calls only, so your own podman stays local). The guest's loopback ports (RDP, agent, SMB, VNC) are forwarded here through a managed `ssh -N -L` tunnel that exists only while the container runs, so `pod start`'s local port check never trips over it. The OEM payload is rsynced to the pod host before every container (re)start, compose is tuned from the pod host's CPU/kernel/RAM, bind mounts are rendered as pod-host paths, the port preflight checks both machines, and `setup`'s preflight reads RAM, `/dev/kvm`, virtualization and free space there. With an empty ssh-agent WinPodX picks the default key the pod host accepts (`pod.ssh_identity` overrides), and `doctor` reports the pod host separately, including the `known_hosts` fix for podman's ssh client when OpenSSH 10 has written a post-quantum host-key line it cannot parse. USB/PCI passthrough, storage migration, grow-disk/auto-grow and local-ISO staging refuse for a remote pod rather than acting on the wrong machine; the GUI's own container queries still look at the local runtime for now.
+
 ### Changed
 
 - Both READMEs now open with the demo screenshot, retaken on a KDE Plasma Wayland desktop with WinPodX's built-in Windows-style title bar. The Dashboard close-up stays linked from the caption.

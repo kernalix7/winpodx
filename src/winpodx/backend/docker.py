@@ -7,8 +7,8 @@ import logging
 import subprocess
 import time
 
-from winpodx.backend._hostenv import host_env
 from winpodx.backend.base import Backend, _container_uptime_secs
+from winpodx.core.pod.remote import runtime_env, stage_payload
 from winpodx.utils.paths import config_dir
 
 log = logging.getLogger(__name__)
@@ -31,6 +31,8 @@ class DockerBackend(Backend):
         # on slow connections doesn't fail. Docker doesn't need the
         # activity-based wrapper because the docker daemon handles its
         # own pull progress; only the wall-clock timeout is at risk.
+        # A remote pod reads /oem on the pod host; sync it first.
+        stage_payload(self.cfg)
         try:
             subprocess.run(
                 [*self._compose_cmd(), "up", "-d"],
@@ -38,7 +40,7 @@ class DockerBackend(Backend):
                 capture_output=True,
                 text=True,
                 timeout=4 * 3600,
-                env=host_env(),
+                env=runtime_env(self.cfg),
             )
             log.info("Pod started (docker)")
         except subprocess.CalledProcessError as e:
@@ -60,7 +62,7 @@ class DockerBackend(Backend):
                 capture_output=True,
                 text=True,
                 timeout=180,
-                env=host_env(),
+                env=runtime_env(self.cfg),
             )
             if result.returncode != 0:
                 log.warning(
@@ -87,7 +89,7 @@ class DockerBackend(Backend):
                 capture_output=True,
                 text=True,
                 timeout=15,
-                env=host_env(),
+                env=runtime_env(self.cfg),
             )
             if result.returncode != 0:
                 log.warning(
@@ -111,7 +113,9 @@ class DockerBackend(Backend):
 
     def uptime_secs(self) -> int | None:
         """Seconds since the container was last started, or None on probe failure."""
-        return _container_uptime_secs("docker", self.cfg.pod.container_name)
+        return _container_uptime_secs(
+            "docker", self.cfg.pod.container_name, env=runtime_env(self.cfg)
+        )
 
     def get_ip(self) -> str:
         return self.cfg.rdp.ip or "127.0.0.1"

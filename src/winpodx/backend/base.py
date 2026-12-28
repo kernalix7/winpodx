@@ -9,6 +9,7 @@ import logging
 import re
 import subprocess
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 
 from winpodx.backend._hostenv import host_env
 from winpodx.core.config import Config
@@ -85,10 +86,15 @@ def _container_name_candidates(name: str) -> tuple[str, str, str]:
     return name, f"winpodx_{name}", f"winpodx_{name}_1"
 
 
-def _container_uptime_secs(cli: str, name: str) -> int | None:
+def _container_uptime_secs(
+    cli: str, name: str, *, env: Mapping[str, str] | None = None
+) -> int | None:
     """Probe ``<cli> inspect`` for container uptime, in seconds, or None.
 
     ``cli`` is the binary (``podman`` or ``docker``); ``name`` is the
+    container name; ``env`` is the subprocess environment (the remote-client
+    vars for a remote pod, ``host_env()`` otherwise).
+
     container name we expect (cfg.pod.container_name). We also try the
     two common compose-prefixed variants because podman-compose 1.x
     sometimes overrides the explicit ``container_name:`` with the
@@ -110,7 +116,7 @@ def _container_uptime_secs(cli: str, name: str) -> int | None:
     # (``systemd-run`` / ``netavark`` / ``aardvark-dns``) load HOST libs and
     # not the bundled libcrypto / libssl. Outside an AppImage ``host_env()``
     # returns None -> inherit current env (byte-for-byte unchanged).
-    env = host_env()
+    env = env if env is not None else host_env()
     for candidate in candidates:
         try:
             result = subprocess.run(

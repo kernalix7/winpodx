@@ -342,6 +342,7 @@ def test_backend_exec_uses_specific_backend_argv(monkeypatch: pytest.MonkeyPatch
         capture_output=True,
         text=True,
         timeout=7,
+        env=None,
     )
 
 

@@ -42,6 +42,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from winpodx.core.i18n import tr
+from winpodx.core.pod.remote import runtime_env
 
 # Oldest FreeRDP 3.x without the RemoteApp/RAIL window-mapping bugs that leave
 # an app connected but its window never shown (#546). 3.5.x and earlier are
@@ -173,6 +174,7 @@ def _collect_findings(*, quick: bool, do_fix: bool) -> list[Finding]:
     findings.append(_check_rootless_subid())
     findings.append(_check_compose_provider())
     findings.extend(_check_container_backend())
+    findings.extend(_check_remote_pod())
     findings.append(_check_host_ports())
     findings.append(_check_config_state())
     findings.append(_check_pending_setup())
@@ -366,6 +368,15 @@ def _check_x11(quick: bool = False) -> Finding:
 
 
 def _check_kvm() -> Finding:
+    from winpodx.core.config import Config
+    from winpodx.core.pod import remote
+
+    try:
+        cfg = Config.load()
+    except Exception:  # noqa: BLE001 — config issues are reported by their own check
+        cfg = None
+    if cfg is not None and remote.is_remote(cfg):
+        return _check_pod_host_kvm(cfg)
     # Delegate to winpodx.utils.deps.check_kvm so doctor keys off the same
     # /dev/kvm signal as the setup wizard + GUI Quick Start.
     from winpodx.utils.deps import check_kvm
@@ -400,7 +411,14 @@ def _check_rootless_subid() -> Finding | None:
     try:
         from winpodx.core.config import Config
 
-        if Config.load().pod.backend != "podman":
+        cfg = Config.load()
+        if cfg.pod.backend != "podman":
+            return None
+        from winpodx.core.pod import remote
+
+        if remote.is_remote(cfg):
+            # /etc/subuid on the pod host can't be read from here; rootless
+            # podman there answering the backend probe is the real test.
             return None
     except Exception:  # noqa: BLE001 — config issues are reported by their own check
         return None
@@ -518,6 +536,157 @@ def _check_container_backend() -> list[Finding]:
     return [Finding("ok", f"backend {backend!r} at {path}")]
 
 
+def _check_pod_host_kvm(cfg) -> Finding:
+    """`/dev/kvm` + virtualization on the pod host of a remote pod."""
+    from winpodx.core.pod import remote
+
+    snapshot = remote.facts(cfg)
+    if snapshot is None:
+        return Finding("warn", "pod host not reachable over ssh — /dev/kvm not probed")
+    if not snapshot.dev_kvm_present:
+        return Finding(
+            "fail",
+            f"/dev/kvm not present on pod host {cfg.pod.ssh_host}",
+            detail="Hardware virtualization is disabled or the kvm module is not loaded there.",
+            suggestion=(
+                f"On {cfg.pod.ssh_host}: load the kvm module and enable VT-x / AMD-V (SVM) "
+                "in its firmware."
+            ),
+        )
+    if not snapshot.dev_kvm_readable:
+        return Finding(
+            "fail",
+            f"/dev/kvm on pod host {cfg.pod.ssh_host} is not readable by the ssh user",
+            suggestion=(
+                f"On {cfg.pod.ssh_host}: add the user to the kvm group or grant read/write "
+                "on /dev/kvm."
+            ),
+        )
+    if not snapshot.virtualization:
+        return Finding(
+            "fail",
+            f"CPU virtualization (vmx/svm) not reported on pod host {cfg.pod.ssh_host}",
+            suggestion="Enable VT-x / AMD-V (SVM) in the pod host's firmware.",
+        )
+    return Finding("ok", f"/dev/kvm present and usable on pod host {cfg.pod.ssh_host}")
+
+
+def _check_remote_pod() -> list[Finding]:
+    """Remote pod: ssh reachability, podman as a remote client, identity, tunnel."""
+    from winpodx.core.config import Config
+    from winpodx.core.pod import remote, tunnel
+
+    try:
+        cfg = Config.load()
+    except Exception:  # noqa: BLE001
+        return []
+    if cfg.pod.backend not in ("podman", "docker") or not remote.is_remote(cfg):
+        return []
+    findings: list[Finding] = []
+    target = remote.ssh_target(cfg)
+    destination = target.destination if target else cfg.pod.ssh_host
+
+    snapshot = remote.facts(cfg)
+    if snapshot is None:
+        hint = ""
+        try:
+            probe = remote.run_ssh(cfg, "true", timeout=15)
+            hint = remote.explain_runtime_failure(probe.stderr) or probe.stderr.strip()
+        except Exception as e:  # noqa: BLE001 — never let a probe crash doctor
+            hint = str(e)
+        findings.append(
+            Finding(
+                "fail",
+                f"pod host {destination} not reachable over ssh",
+                detail=hint or "BatchMode ssh (key auth, known host) failed.",
+                suggestion=(
+                    f"Connect once by hand (`ssh {destination}`), or set "
+                    "`winpodx config set pod.ssh_identity <key file>`."
+                ),
+            )
+        )
+        return findings
+    findings.append(
+        Finding(
+            "ok",
+            f"pod host {destination} reachable ({snapshot.machine}, "
+            f"{snapshot.mem_total_gb:.0f} GiB RAM, uid {snapshot.uid})",
+        )
+    )
+
+    identity = remote.ssh_identity(cfg)
+    findings.append(
+        Finding(
+            "ok" if identity else "warn",
+            f"ssh identity: {identity}" if identity else "ssh identity: ssh-agent only",
+            detail=""
+            if identity
+            else (
+                "podman's ssh client uses agent keys alone unless CONTAINER_SSHKEY is set "
+                "and no default key was accepted; set pod.ssh_identity if podman cannot "
+                "authenticate."
+            ),
+        )
+    )
+
+    runtime = shutil.which(cfg.pod.backend)
+    if runtime is not None:
+        proc = None
+        hint = ""
+        try:
+            proc = subprocess.run(
+                [runtime, "ps", "--all", "--quiet"],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+                env=runtime_env(cfg),
+            )
+        except (OSError, subprocess.TimeoutExpired) as e:
+            hint = str(e)
+        if proc is None:
+            findings.append(
+                Finding("fail", f"{cfg.pod.backend} did not answer for the pod host", detail=hint)
+            )
+        elif proc.returncode != 0:
+            findings.append(
+                Finding(
+                    "fail",
+                    f"{cfg.pod.backend} cannot reach the pod host's runtime",
+                    detail=remote.explain_runtime_failure(proc.stderr) or proc.stderr.strip(),
+                )
+            )
+        else:
+            findings.append(
+                Finding("ok", f"{cfg.pod.backend} talks to {destination} as a remote client")
+            )
+
+    if _pod_running(cfg):
+        if tunnel.tunnel_alive(cfg):
+            findings.append(
+                Finding(
+                    "ok",
+                    "ssh tunnel up — " + ", ".join(str(p) for p in tunnel.forwarded_ports(cfg)),
+                )
+            )
+        else:
+            tail = ""
+            try:
+                lines = tunnel.log_file(cfg).read_text(encoding="utf-8", errors="replace")
+                tail = "\n".join(lines.splitlines()[-5:])
+            except OSError:
+                pass
+            findings.append(
+                Finding(
+                    "warn",
+                    "pod running on the pod host but the local ssh tunnel is not up",
+                    detail=tail,
+                    suggestion="Run `winpodx pod status` (it re-establishes the tunnel).",
+                )
+            )
+    return findings
+
+
 def _check_host_ports() -> Finding | None:
     """#754: winpodx's required host ports (RDP/VNC/agent/SMB) held by something else.
 
@@ -609,6 +778,7 @@ def _check_container_health() -> list[Finding]:
             text=True,
             timeout=10,
             check=False,
+            env=runtime_env(cfg),
         )
     except (FileNotFoundError, subprocess.TimeoutExpired):
         return [
@@ -899,6 +1069,7 @@ def _pod_running(cfg) -> bool:
             text=True,
             timeout=10,
             check=False,
+            env=runtime_env(cfg),
         )
     except (FileNotFoundError, subprocess.TimeoutExpired):
         return False
