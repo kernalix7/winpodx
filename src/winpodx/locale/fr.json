@@ -1430,5 +1430,15 @@
   "  Windows storage: {path} (on pod host {host})": "  Stockage Windows : {path} (sur l'hôte de pod {host})",
   "A local Windows ISO cannot be staged on a remote pod; dockur will download Windows on {host} instead.": "Impossible de déposer une image ISO Windows locale sur un pod distant ; dockur téléchargera Windows sur {host} à la place.",
   "Cannot reach pod host {host} over ssh.": "Impossible de joindre l'hôte de pod {host} via ssh.",
-  "A local Windows ISO cannot be staged on a remote pod; let dockur download it on {host}, or place custom.iso in its storage directory.": "Impossible de déposer une image ISO Windows locale sur un pod distant ; laissez dockur la télécharger sur {host}, ou placez custom.iso dans son répertoire de stockage."
+  "A local Windows ISO cannot be staged on a remote pod; let dockur download it on {host}, or place custom.iso in its storage directory.": "Impossible de déposer une image ISO Windows locale sur un pod distant ; laissez dockur la télécharger sur {host}, ou placez custom.iso dans son répertoire de stockage.",
+  "  Nettoyage du montage bind {path} sur l'hôte de pod {host} ...": "  Wiping bind-mount under {path} on pod host {host} ...",
+  "  AVERTISSEMENT : impossible de lancer le nettoyage sur {host} : {error}": "  WARNING: wipe on {host} failed to run: {error}",
+  "  AVERTISSEMENT : le nettoyage sur {host} a renvoyé {rc} : {stderr}": "  WARNING: wipe on {host} returned {rc}: {stderr}",
+  "  Wiping bind-mount under {path} on pod host {host} ...": "  Nettoyage du montage bind {path} sur l'hôte de pod {host} ...",
+  "  WARNING: wipe on {host} failed to run: {error}": "  AVERTISSEMENT : impossible de lancer le nettoyage sur {host} : {error}",
+  "  WARNING: wipe on {host} returned {rc}: {stderr}": "  AVERTISSEMENT : le nettoyage sur {host} a renvoyé {rc} : {stderr}",
+  "named volume": "volume nommé",
+  "The Windows container runs on pod host {host}; kvm group, subuid/subgid and module loading are checked there, not on this machine.": "Le conteneur Windows s'exécute sur l'hôte de pod {host} ; le groupe kvm, les entrées subuid/subgid et le chargement des modules sont vérifiés là-bas, pas sur cette machine.",
+  "Device passthrough is not available for a remote pod; the USB and PCI buses the container sees are on {host}.": "La passthrough de périphériques n'est pas disponible pour un pod distant ; les bus USB et PCI que voit le conteneur sont sur {host}.",
+  "Pod host: {cpu} threads, {ram} GB RAM. Recommended: {label} ({cores} cores, {vm_ram} GB).": "Hôte de pod : {cpu} threads, {ram} Go de RAM. Recommandé : {label} ({cores} cœurs, {vm_ram} Go)."
 }

@@ -85,6 +85,22 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    try:
+        from winpodx.core.config import Config
+
+        cfg = Config.load()
+    except Exception:  # noqa: BLE001 — a broken config is reported by setup / doctor
+        cfg = None
+    if cfg is not None and getattr(cfg.pod, "ssh_host", ""):
+        # kvm group, subuid/subgid and module loading matter where the
+        # container runs; with a remote pod that is another machine.
+        print(
+            f"The Windows container runs on {cfg.pod.ssh_host} (pod.ssh_host). Host "
+            "preparation -- kvm group, subuid/subgid, module loading -- applies to that "
+            "machine, not this one; nothing to do here. `winpodx doctor` checks the pod host."
+        )
+        return 0
+
     state = detect_host_state()
     _print_status(state)
 

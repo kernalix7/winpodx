@@ -1402,5 +1402,15 @@
   "  Windows storage: {path} (on pod host {host})": "  Windows 存储位置：{path}（位于 pod 主机 {host}）",
   "A local Windows ISO cannot be staged on a remote pod; dockur will download Windows on {host} instead.": "无法将本地 Windows ISO 放置到远程 pod；dockur 将改为在 {host} 上下载 Windows。",
   "Cannot reach pod host {host} over ssh.": "无法通过 ssh 连接到 pod 主机 {host}。",
-  "A local Windows ISO cannot be staged on a remote pod; let dockur download it on {host}, or place custom.iso in its storage directory.": "无法将本地 Windows ISO 放置到远程 pod；请让 dockur 在 {host} 上下载，或将 custom.iso 放到其存储目录。"
+  "A local Windows ISO cannot be staged on a remote pod; let dockur download it on {host}, or place custom.iso in its storage directory.": "无法将本地 Windows ISO 放置到远程 pod；请让 dockur 在 {host} 上下载，或将 custom.iso 放到其存储目录。",
+  "  正在清空 pod 主机 {host} 上的绑定挂载 {path} ...": "  Wiping bind-mount under {path} on pod host {host} ...",
+  "  警告：无法在 {host} 上执行清空：{error}": "  WARNING: wipe on {host} failed to run: {error}",
+  "  警告：{host} 上的清空返回 {rc}：{stderr}": "  WARNING: wipe on {host} returned {rc}: {stderr}",
+  "  Wiping bind-mount under {path} on pod host {host} ...": "  正在清空 pod 主机 {host} 上的绑定挂载 {path} ...",
+  "  WARNING: wipe on {host} failed to run: {error}": "  警告：无法在 {host} 上执行清空：{error}",
+  "  WARNING: wipe on {host} returned {rc}: {stderr}": "  警告：{host} 上的清空返回 {rc}：{stderr}",
+  "named volume": "命名卷",
+  "The Windows container runs on pod host {host}; kvm group, subuid/subgid and module loading are checked there, not on this machine.": "Windows 容器运行在 pod 主机 {host} 上；kvm 组、subuid/subgid 和模块加载是在该主机上检查的，而不是本机。",
+  "Device passthrough is not available for a remote pod; the USB and PCI buses the container sees are on {host}.": "远程 pod 不支持设备直通；容器看到的 USB 和 PCI 总线位于 {host}。",
+  "Pod host: {cpu} threads, {ram} GB RAM. Recommended: {label} ({cores} cores, {vm_ram} GB).": "Pod 主机：{cpu} 线程，{ram} GB 内存。推荐：{label}（{cores} 核，{vm_ram} GB）。"
 }

@@ -624,7 +624,13 @@ class PodConfig:
         # leave the original string in place for the caller to expand.
         # Anything outside the allowlist or matching a denylist is
         # silently coerced to "" — back to named-volume mode.
-        self.storage_path = _sanitise_storage_path(self.storage_path)
+        # ssh_host first: it decides whether storage_path is a pod-host path.
+        self.ssh_host = _sanitise_ssh_host(self.ssh_host)
+        _ident = self.ssh_identity.strip() if isinstance(self.ssh_identity, str) else ""
+        self.ssh_identity = str(Path(_ident).expanduser()) if _ident else ""
+        self.storage_path = _sanitise_storage_path(
+            self.storage_path, remote_pod=bool(self.ssh_host)
+        )
         # home_share (#758): keep empty (share the whole $HOME) or coerce to a
         # safe absolute string. Unlike storage_path this is a DENYLIST, not an
         # allowlist — the whole point is to pick an arbitrary readable folder
@@ -639,13 +645,8 @@ class PodConfig:
         # the container as an unknown NETWORK value.
         _net = self.network.strip().lower() if isinstance(self.network, str) else ""
         self.network = _net if _net in ("", "user") else ""
-        # ssh_host / ssh_identity: normalise to "[user@]host[:port]" and a path.
-        # Both reach subprocess argv (ssh, rsync) and the CONTAINER_HOST URI, so
-        # anything but the strict shape coerces to "" (= local pod) instead of
-        # being handed to a shell.
-        self.ssh_host = _sanitise_ssh_host(self.ssh_host)
-        _ident = self.ssh_identity.strip() if isinstance(self.ssh_identity, str) else ""
-        self.ssh_identity = str(Path(_ident).expanduser()) if _ident else ""
+        # ssh_host / ssh_identity were normalised before storage_path (they
+        # decide whose path that is); nothing further here.
         if self.home_share:
             try:
                 _hs_missing = not Path(self.home_share).expanduser().exists()
@@ -1142,7 +1143,29 @@ def _coerce_positive_int_list(value: Any, *, default: list[int]) -> list[int]:
     return out
 
 
-def _sanitise_storage_path(value: Any) -> str:
+# Pod-host storage paths (``pod.ssh_host`` set) can't be checked against this
+# machine's home, so they get a denylist instead of an allowlist: the system
+# roots no Windows disk should ever live under. ``/var/lib/winpodx`` is carved
+# out of ``/var`` as it is locally.
+_POD_HOST_STORAGE_DENY_ROOTS = (
+    "/",
+    "/bin",
+    "/boot",
+    "/dev",
+    "/etc",
+    "/lib",
+    "/lib64",
+    "/proc",
+    "/root",
+    "/run",
+    "/sbin",
+    "/sys",
+    "/usr",
+    "/var",
+)
+
+
+def _sanitise_storage_path(value: Any, *, remote_pod: bool = False) -> str:
     """Coerce an untrusted ``cfg.pod.storage_path`` value to a safe string.
 
     Returns either the original string (when it passes all checks) or
@@ -1203,6 +1226,20 @@ def _sanitise_storage_path(value: Any) -> str:
     resolved_str = str(resolved)
     if resolved_str == "/":
         return ""
+
+    if remote_pod:
+        # A pod-host path: this machine's home can't vouch for it and the pod
+        # host's layout is unknown here, so the allowlist below is replaced by
+        # the system-roots denylist. ``~`` stays un-expanded for compose to
+        # resolve on the pod host.
+        for root in _POD_HOST_STORAGE_DENY_ROOTS:
+            if resolved_str == root or resolved_str.startswith(root + "/"):
+                if resolved_str == "/var/lib/winpodx" or resolved_str.startswith(
+                    "/var/lib/winpodx/"
+                ):
+                    break
+                return ""
+        return raw
 
     # Allowlist gate. The path must be under one of these explicit
     # roots. Anything else is rejected — there's no separate denylist

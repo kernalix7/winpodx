@@ -329,8 +329,8 @@ def _qemu_arguments_for_host(cfg: Config | None = None) -> str:
     # the guest so Win32_ComputerSystem / the SMBIOS tables report a genuine
     # bare-metal identity instead of QEMU / SeaBIOS. x86 only (dockur owns the
     # aarch64 firmware).
-    if cfg.pod.disguise_active and platform.machine() != "aarch64":
-        extra_args += _disguise_smbios_args()
+    if cfg.pod.disguise_active and _pod_host_machine(cfg) != "aarch64":
+        extra_args += _disguise_smbios_args(cfg)
 
     # Synthetic-sensor SSDT (#246): inject a thermal zone so the guest exposes
     # MSAcpi_ThermalZoneTemperature / ThermalZoneInformation (al-khaser's
@@ -411,7 +411,7 @@ def _disk_rotation(cfg: Config) -> str | None:
     return _DISK_ROTATION_SSD if cfg.pod.ssd else _DISK_ROTATION_HDD
 
 
-def _host_dmi_field(name: str) -> str | None:
+def _host_dmi_field(name: str, cfg: Config | None = None) -> str | None:
     """Read one ``/sys/class/dmi/id/<name>`` field if it is safe to embed.
 
     Returns ``None`` when the field is unreadable (e.g. inside a container with
@@ -423,10 +423,15 @@ def _host_dmi_field(name: str) -> str | None:
     UUID / asset-tag fields are never read (root-only, and reading them would
     leak the host serial and perturb the digital-licence hash).
     """
-    try:
-        val = (Path("/sys/class/dmi/id") / name).read_text(encoding="utf-8").strip()
-    except OSError:
-        return None
+    if cfg is not None and remote.is_remote(cfg):
+        # The VM runs on the pod host; its identity is what the guest should mirror.
+        snapshot = remote.facts(cfg)
+        val = snapshot.dmi.get(name, "") if snapshot is not None else ""
+    else:
+        try:
+            val = (Path("/sys/class/dmi/id") / name).read_text(encoding="utf-8").strip()
+        except OSError:
+            return None
     if not val or not all(c.isalnum() or c in "._/+-" for c in val):
         return None
     return val
@@ -454,7 +459,7 @@ def _smbios_safe(val: str | None) -> str | None:
     return token or None
 
 
-def _host_cpu_smbios() -> tuple[str | None, str | None]:
+def _host_cpu_smbios(cfg: Config | None = None) -> tuple[str | None, str | None]:
     """Read the host CPU vendor + model from ``/proc/cpuinfo`` for SMBIOS type 4.
 
     QEMU's default type-4 (processor) structure reports ``QEMU`` as the
@@ -467,6 +472,11 @@ def _host_cpu_smbios() -> tuple[str | None, str | None]:
     """
     vendor: str | None = None
     model: str | None = None
+    if cfg is not None and remote.is_remote(cfg):
+        snapshot = remote.facts(cfg)
+        if snapshot is None:
+            return None, None
+        return _smbios_safe(snapshot.cpu_vendor_id), _smbios_safe(snapshot.cpu_model)
     try:
         text = Path("/proc/cpuinfo").read_text(encoding="utf-8")
     except OSError:
@@ -481,7 +491,7 @@ def _host_cpu_smbios() -> tuple[str | None, str | None]:
     return _smbios_safe(vendor), _smbios_safe(model)
 
 
-def _disguise_smbios_args() -> list[str]:
+def _disguise_smbios_args(cfg: Config | None = None) -> list[str]:
     """`-smbios` args mirroring the host's real (shell-safe) DMI fields (#246).
 
     Overrides QEMU's default SMBIOS (which leaks ``QEMU`` / ``SeaBIOS``) with
@@ -490,14 +500,14 @@ def _disguise_smbios_args() -> list[str]:
     characters is omitted, and an empty result (no DMI on this host) leaves
     QEMU's defaults untouched.
     """
-    sys_vendor = _host_dmi_field("sys_vendor")
-    product = _host_dmi_field("product_name")
-    board_vendor = _host_dmi_field("board_vendor")
-    board = _host_dmi_field("board_name")
-    bios_vendor = _host_dmi_field("bios_vendor")
-    bios_version = _host_dmi_field("bios_version")
-    bios_date = _host_dmi_field("bios_date")
-    chassis_vendor = _host_dmi_field("chassis_vendor")
+    sys_vendor = _host_dmi_field("sys_vendor", cfg)
+    product = _host_dmi_field("product_name", cfg)
+    board_vendor = _host_dmi_field("board_vendor", cfg)
+    board = _host_dmi_field("board_name", cfg)
+    bios_vendor = _host_dmi_field("bios_vendor", cfg)
+    bios_version = _host_dmi_field("bios_version", cfg)
+    bios_date = _host_dmi_field("bios_date", cfg)
+    chassis_vendor = _host_dmi_field("chassis_vendor", cfg)
 
     args: list[str] = []
     t0 = []
@@ -529,7 +539,7 @@ def _disguise_smbios_args() -> list[str]:
     # "pc-q35-<ver>", both VM tells (al-khaser's qemu_firmware_SMBIOS flags the
     # literal "QEMU"). Override with the host CPU's vendor + model so the
     # processor structure reads as a real CPU.
-    cpu_manufacturer, cpu_version = _host_cpu_smbios()
+    cpu_manufacturer, cpu_version = _host_cpu_smbios(cfg)
     t4 = []
     if cpu_manufacturer:
         t4.append(f"manufacturer={cpu_manufacturer}")

@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
 from winpodx.core import devices as D
 from winpodx.core.config import Config
 from winpodx.core.i18n import tr
+from winpodx.core.pod import remote
 from winpodx.gui import theme as theme_mod
 from winpodx.gui._dialog_chrome import ChromeDialog
 from winpodx.gui._main_window_devices_cards import DevicesCardsMixin
@@ -213,6 +214,18 @@ class DevicesMixin(DevicesCardsMixin):
         from winpodx.cli.device import _enumerate_host, _guest_running
 
         cfg = Config.load()
+        if remote.is_remote(cfg):
+            # The buses the container sees are the pod host's; attaching from
+            # here is refused by the CLI, so don't offer it.
+            self._clear_column(self._dev_usb_col)
+            self._clear_column(self._dev_pci_col)
+            self._clear_column(self._dev_guest_col)
+            notice = tr(
+                "Device passthrough is not available for a remote pod; the USB and PCI buses "
+                "the container sees are on {host}."
+            ).format(host=cfg.pod.ssh_host)
+            self._dev_usb_col.addWidget(self._empty_label(notice))
+            return
         assigned = {d.key: d for d in D.parse_entries(cfg.pod.devices)}
         try:
             hosts = _enumerate_host()

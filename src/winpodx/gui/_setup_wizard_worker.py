@@ -93,27 +93,32 @@ class PkexecWorker(QObject):
 
     finished = Signal(object, str)
 
-    def __init__(self, state: HostState) -> None:
+    def __init__(self, state: HostState, cfg: Config | None = None) -> None:
         super().__init__()
         self._state = state
+        self._cfg = cfg
+
+    def _detect(self) -> HostState:
+        from winpodx.setup_wizard.host_state import detect_host_state, host_state_for
+
+        return detect_host_state() if self._cfg is None else host_state_for(self._cfg)
 
     def run(self) -> None:
         """Apply fixable items, then re-detect. ``finished(state, error)``."""
-        from winpodx.setup_wizard.host_state import detect_host_state
         from winpodx.setup_wizard.pkexec import apply_via_pkexec
 
         try:
             apply_via_pkexec(self._state)
         except PkexecUnavailable as exc:
-            self.finished.emit(detect_host_state(), str(exc))
+            self.finished.emit(self._detect(), str(exc))
             return
         except PkexecAuthDenied as exc:
-            self.finished.emit(detect_host_state(), str(exc))
+            self.finished.emit(self._detect(), str(exc))
             return
         except PkexecScriptFailed as exc:
-            self.finished.emit(detect_host_state(), str(exc))
+            self.finished.emit(self._detect(), str(exc))
             return
         except Exception as exc:  # noqa: BLE001 — boundary: page must stay up
-            self.finished.emit(detect_host_state(), str(exc))
+            self.finished.emit(self._detect(), str(exc))
             return
-        self.finished.emit(detect_host_state(), "")
+        self.finished.emit(self._detect(), "")

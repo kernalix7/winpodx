@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from winpodx.core.i18n import tr
+from winpodx.core.pod import remote
 from winpodx.gui import theme as theme_mod
 from winpodx.gui._main_window_info_cards import _InfoCardsMixin
 from winpodx.gui._main_window_secondary_style import (
@@ -237,7 +238,11 @@ class InfoPageMixin(_InfoCardsMixin):
         conf = info.get("config", {})
         cfg_rows = [
             (tr("Path"), str(conf.get("path", ""))),
-            (tr("Backend"), str(conf.get("backend", ""))),
+            (
+                tr("Backend"),
+                str(conf.get("backend", ""))
+                + (f" @ {self.cfg.pod.ssh_host}" if remote.is_remote(self.cfg) else ""),
+            ),
             (tr("IP"), f"{conf.get('ip', '')}:{conf.get('port', '')}"),
             (tr("User"), str(conf.get("user", ""))),
             (tr("Scale"), f"{conf.get('scale', '')}%"),

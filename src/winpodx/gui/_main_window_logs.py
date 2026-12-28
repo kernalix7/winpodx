@@ -25,6 +25,7 @@ from PySide6.QtWidgets import QWidget
 
 from winpodx.core.config import Config
 from winpodx.core.i18n import tr
+from winpodx.core.pod.remote import runtime_env
 from winpodx.gui._main_window_logs_ui import build_logs_page, restyle_logs
 from winpodx.gui.theme import C
 
@@ -113,6 +114,7 @@ class LogsMixin:
                 stderr=subprocess.PIPE,
                 text=True,
                 bufsize=1,
+                env=runtime_env(self.cfg),
             )
         except (FileNotFoundError, OSError) as e:
             self._log_append(f"Could not start tail: {e}", C.RED)
@@ -359,6 +361,7 @@ class LogsMixin:
                 stderr=subprocess.PIPE,
                 text=True,
                 bufsize=1,
+                env=runtime_env(self.cfg),
             )
         except (FileNotFoundError, OSError) as e:
             self._log_append(f"[RAW] pod tail unavailable: {e}", C.YELLOW)

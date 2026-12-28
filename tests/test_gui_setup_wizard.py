@@ -72,7 +72,7 @@ def _fail_fixable() -> HostState:
 def _patch_detect(monkeypatch: pytest.MonkeyPatch, detect) -> None:
     from winpodx.setup_wizard.host_state import PreflightIssue, PreflightReport
 
-    monkeypatch.setattr("winpodx.gui._setup_wizard_prereq.detect_host_state", detect)
+    monkeypatch.setattr("winpodx.gui._setup_wizard_prereq.host_state_for", lambda cfg: detect())
     monkeypatch.setattr("winpodx.setup_wizard.host_state.detect_host_state", detect)
     monkeypatch.setattr(
         "winpodx.gui._setup_wizard_prereq.inspect_preflight",
@@ -305,7 +305,7 @@ def test_prerequisites_select_docker_when_podman_is_unavailable(monkeypatch, tmp
             "docker": DepCheck("docker", True),
         },
     )
-    monkeypatch.setattr("winpodx.gui._setup_wizard_prereq.detect_host_state", _ok_state)
+    monkeypatch.setattr("winpodx.gui._setup_wizard_prereq.host_state_for", lambda cfg: _ok_state())
     seen = []
     monkeypatch.setattr(
         "winpodx.gui._setup_wizard_prereq.inspect_preflight",

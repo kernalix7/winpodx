@@ -549,7 +549,7 @@ def test_compose_disguise_smbios_mirrors_host_dmi(monkeypatch):
         "bios_date": "01/01/2020",
         "chassis_vendor": "ACME",
     }
-    monkeypatch.setattr(_compose_module, "_host_dmi_field", lambda n: dmi.get(n))
+    monkeypatch.setattr(_compose_module, "_host_dmi_field", lambda n, *a, **k: dmi.get(n))
     cfg = _cfg()
     cfg.pod.disguise_level = "balanced"
     content = _build_compose_content(cfg)
@@ -566,7 +566,7 @@ def test_compose_disguise_smbios_skips_unsafe_dmi(monkeypatch):
     # real _host_dmi_field safety filter (drop values with unsafe chars).
     dmi = {"sys_vendor": "ACME", "product_name": "Generic Model 9000"}
 
-    def fake(n):
+    def fake(n, *a, **k):
         v = dmi.get(n)
         return v if (v and all(c.isalnum() or c in "._/+-" for c in v)) else None
 
@@ -582,7 +582,7 @@ def test_compose_disguise_off_emits_no_smbios(monkeypatch):
     """disguise off (explicit) → no host-DMI `-smbios` override."""
     monkeypatch.setattr(_compose_module.platform, "machine", lambda: "x86_64")
     monkeypatch.setattr(_config_module.platform, "machine", lambda: "x86_64")
-    monkeypatch.setattr(_compose_module, "_host_dmi_field", lambda n: "ACME")
+    monkeypatch.setattr(_compose_module, "_host_dmi_field", lambda n, *a, **k: "ACME")
     cfg = _cfg()  # _cfg() sets disguise_level = "off"
     content = _build_compose_content(cfg)
     assert "-smbios" not in content

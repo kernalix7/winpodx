@@ -907,12 +907,27 @@ def _prompt_storage_and_iso(
     )
     selected_storage = storage_answer or storage_arg
     selected_iso = iso_answer or iso_arg
+    from winpodx.core.pod import remote
+
+    remote_pod = remote.is_remote(cfg)
     try:
-        target = Path(selected_storage).expanduser() if selected_storage else None
-        iso_path = Path(selected_iso).expanduser() if selected_iso else None
+        if remote_pod:
+            # A pod-host path: nothing on this machine to expand or validate.
+            target = Path(selected_storage) if selected_storage else None
+            iso_path = None
+        else:
+            target = Path(selected_storage).expanduser() if selected_storage else None
+            iso_path = Path(selected_iso).expanduser() if selected_iso else None
     except (OSError, RuntimeError) as exc:
         print(tr("Invalid storage or ISO path: {error}").format(error=exc))
         raise SystemExit(1) from exc
+    if remote_pod and selected_iso:
+        print(
+            tr(
+                "A local Windows ISO cannot be staged on a remote pod; dockur will download "
+                "Windows on {host} instead."
+            ).format(host=cfg.pod.ssh_host)
+        )
 
     print(tr("\nStorage / Windows ISO review:"))
     print(tr("  Storage: {path}").format(path=target or storage_default))
@@ -935,11 +950,18 @@ def _prompt_storage_and_iso(
     if validation_storage is None and existing is None:
         validation_storage = default_target_path()
 
-    try:
-        validate_storage_choices(validation_storage, iso_path, existing=existing)
-    except StorageValidationError as exc:
-        _report_storage_validation_error(exc)
-        raise SystemExit(1) from exc
+    if remote_pod:
+        print(
+            tr("  Windows storage: {path} (on pod host {host})").format(
+                path=validation_storage or tr("named volume"), host=cfg.pod.ssh_host
+            )
+        )
+    else:
+        try:
+            validate_storage_choices(validation_storage, iso_path, existing=existing)
+        except StorageValidationError as exc:
+            _report_storage_validation_error(exc)
+            raise SystemExit(1) from exc
 
     if _ask(tr("Proceed with these choices? (Y/n): "), default="y").lower() not in (
         "y",
@@ -1378,14 +1400,19 @@ def handle_setup(
         # so defaults match the user's machine instead of always being
         # 4-core / 4 GB. Non-interactive mode applies the recommendation
         # directly; interactive mode shows it as the suggested default.
+        from winpodx.core.pod import remote
         from winpodx.utils.specs import detect_host_specs, recommend_tier
 
-        host = detect_host_specs()
-        tier = recommend_tier(host)
+        # Size the VM for the machine that will run it: this one, or the pod host.
+        host = remote.host_specs(cfg) if remote.is_remote(cfg) else detect_host_specs()
+        tier = recommend_tier(host) if host is not None else None
         if non_interactive:
-            cfg.pod.cpu_cores = tier.cpu_cores
-            cfg.pod.ram_gb = tier.ram_gb
+            if tier is not None:
+                cfg.pod.cpu_cores = tier.cpu_cores
+                cfg.pod.ram_gb = tier.ram_gb
             apply_setup_presets(cfg, args)
+        elif tier is None:
+            print(tr("Cannot reach pod host {host} over ssh.").format(host=cfg.pod.ssh_host))
         else:
             print(
                 tr(

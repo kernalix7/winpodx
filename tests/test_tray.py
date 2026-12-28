@@ -394,7 +394,9 @@ def test_devices_submenu_rebuilds_and_toggles_live_device(tray_runtime) -> None:
 
     expected = DeviceConfig("usb", "1234:5678", "Webcam")
     assert tray_runtime.assign.call_args_list == [call(tray_runtime.cfg, expected)]
-    assert tray_runtime.attach.call_args_list == [call("podman", "winpodx", expected)]
+    assert tray_runtime.attach.call_args_list == [
+        call("podman", "winpodx", expected, cfg=tray_runtime.cfg)
+    ]
     assert tray_runtime.unassign.call_args_list == [call(tray_runtime.cfg, expected)]
     assert tray_runtime.detach.call_args_list == [call("podman", "winpodx", expected)]
 

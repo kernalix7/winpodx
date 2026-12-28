@@ -118,7 +118,7 @@ def _host_ram_gib_for(cfg: Config) -> float:
     return snapshot.mem_total_gb if snapshot is not None else float("inf")
 
 
-def _host_state_for(cfg: Config) -> HostState:
+def host_state_for(cfg: Config) -> HostState:
     """HostState of the machine the container runs on.
 
     For a remote pod the device facts come from the ssh probe. Group and
@@ -367,7 +367,7 @@ def inspect_preflight(
 
         rootless = is_rootless_podman(cfg)
     facts = PreflightFacts(
-        _host_state_for(cfg),
+        host_state_for(cfg),
         _cpu_virtualization_for(cfg),
         _host_ram_gib_for(cfg),
         free_gb,

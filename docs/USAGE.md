@@ -88,7 +88,7 @@ Then run `winpodx setup` as usual (or `winpodx pod start`, then `winpodx provisi
 
 ### Not supported for a remote pod
 
-USB/PCI passthrough and live USB (`device attach`), `setup --migrate-storage`, `install grow-disk` and disk auto-grow (both sized against this machine's free space), and staging a local Windows ISO with `--win-iso` (dockur downloads it on the pod host instead). Each refuses with a message rather than acting on the wrong machine. The GUI's own container queries still look at the local runtime for now.
+USB/PCI passthrough and live USB (`device attach`), `setup --migrate-storage`, `install grow-disk` and disk auto-grow (both sized against this machine's free space), and staging a local Windows ISO with `--win-iso` (dockur downloads it on the pod host instead). Each refuses with a message rather than acting on the wrong machine. The GUI follows the same config: its pod-log tails, dashboard and Info page talk to the pod host, the setup wizard sizes and checks the pod host (and offers no local fix for it), and the Devices page explains why passthrough is unavailable. The wizard has no field for `pod.ssh_host` itself — set it with `winpodx config set pod.ssh_host …` first.
 
 ## CLI reference
 
@@ -298,6 +298,13 @@ snapshot command. For a cold backup:
    older installation uses a Podman named volume, you can first run
    `winpodx setup --migrate-storage`, then stop the VM again. For a Docker
    named volume, use the stopped-volume procedure below instead.
+
+   For a remote pod (`pod.ssh_host`), the disk, firmware state and OEM payload
+   are on the pod host: copy `~/.local/share/winpodx` and `~/.config/winpodx/oem`
+   there (after `winpodx pod stop`, which stops the container on the pod host).
+   The same two directories on this machine hold only app definitions, icons and
+   reverse-open state, and still belong in the backup. Storage migration between
+   layouts is not available for a remote pod.
 3. Copy the storage to a private backup on a filesystem that supports sparse
    files, using e.g. `rsync -aS` or GNU `cp -a --sparse=always`. Keep the
    backup encrypted or otherwise protected: it contains Windows data,
