@@ -13,6 +13,7 @@ from collections.abc import Callable
 from winpodx.cli.main import _emit_deprecation as _deprecate_pod
 from winpodx.core.config import Config
 from winpodx.core.i18n import tr
+from winpodx.core.pod.remote import runtime_env
 
 log = logging.getLogger(__name__)
 
@@ -1097,7 +1098,7 @@ def _wipe_pod_storage(
                 "-c",
                 "find /storage -mindepth 1 -maxdepth 1 ! -name '*.iso' -exec rm -rf {} +",
             ]
-            result = sp.run(cmd, capture_output=True, text=True, timeout=300)
+            result = sp.run(cmd, capture_output=True, text=True, timeout=300, env=runtime_env(cfg))
             if result.returncode == 0:
                 print(_report(tr("  Wiped volume {volume} (ISO kept).").format(volume=volume_name)))
             else:
@@ -1110,7 +1111,7 @@ def _wipe_pod_storage(
                 )
             return
         cmd = [backend, "volume", "rm", "-f", volume_name]
-        result = sp.run(cmd, capture_output=True, text=True, timeout=60)
+        result = sp.run(cmd, capture_output=True, text=True, timeout=60, env=runtime_env(cfg))
         if result.returncode == 0:
             print(_report(tr("  Removed volume {volume}.").format(volume=volume_name)))
         else:
@@ -1125,6 +1126,12 @@ def _wipe_pod_storage(
                         )
                     )
                 )
+        return
+
+    from winpodx.core.pod import remote
+
+    if remote.is_remote(cfg):
+        _wipe_pod_storage_on_pod_host(cfg, raw_storage, keep_iso=keep_iso, report=_report)
         return
 
     bind_path = Path(raw_storage).expanduser()
@@ -1169,6 +1176,61 @@ def _wipe_pod_storage(
                     "on the next install."
                 )
             )
+        )
+
+
+def _wipe_pod_storage_on_pod_host(
+    cfg, raw_storage: str, *, keep_iso: bool, report: Callable[[str], str]
+) -> None:  # type: ignore[no-untyped-def]
+    """Empty the storage directory on the pod host of a remote pod.
+
+    Same contract as the local bind-mount branch: the directory itself
+    survives, ``*.iso`` survives with *keep_iso*, nothing else does. The
+    path is a pod-host path (``~`` is the pod host's home), reached over the
+    same ssh connection everything else uses.
+    """
+    import shlex
+    import subprocess
+
+    from winpodx.core.pod import remote
+
+    target = remote.server_path(cfg, raw_storage)
+    print(
+        report(
+            tr("  Wiping bind-mount under {path} on pod host {host} ...").format(
+                path=target, host=cfg.pod.ssh_host
+            )
+        )
+    )
+    script = (
+        f"d={shlex.quote(target)}\n"
+        '[ -d "$d" ] || { echo absent; exit 0; }\n'
+        'find "$d" -mindepth 1 -maxdepth 1'
+        + (" ! -name '*.iso'" if keep_iso else "")
+        + " -exec rm -rf {} +\n"
+    )
+    try:
+        proc = remote.run_ssh(cfg, "sh", "-s", stdin=script, timeout=900)
+    except (OSError, subprocess.SubprocessError) as e:
+        print(
+            report(
+                tr("  WARNING: wipe on {host} failed to run: {error}").format(
+                    host=cfg.pod.ssh_host, error=e
+                )
+            )
+        )
+        return
+    if proc.returncode != 0:
+        print(
+            report(
+                tr("  WARNING: wipe on {host} returned {rc}: {stderr}").format(
+                    host=cfg.pod.ssh_host, rc=proc.returncode, stderr=proc.stderr.strip()
+                )
+            )
+        )
+    elif proc.stdout.strip().endswith("absent"):
+        print(
+            report(tr("  Bind-mount path {path} is absent; nothing to wipe.").format(path=target))
         )
 
 
@@ -1759,6 +1821,7 @@ def _wait_ready(
                 stdout=PIPE,
                 stderr=PIPE,
                 bufsize=0,
+                env=runtime_env(cfg),
             )
 
             # Rewrite dockur's container-internal VNC web URL to the host
@@ -2131,11 +2194,13 @@ def _recover_oem() -> None:
     import subprocess
     import time
 
+    from winpodx.core.pod.remote import runtime_env, stage_payload
     from winpodx.core.provisioner import _ensure_config
 
     cfg = _ensure_config()
     container = cfg.pod.container_name
     backend_name = cfg.pod.backend
+    env = runtime_env(cfg)
 
     if backend_name not in ("podman", "docker"):
         print(
@@ -2170,6 +2235,7 @@ def _recover_oem() -> None:
             capture_output=True,
             text=True,
             timeout=10,
+            env=env,
         )
     except subprocess.TimeoutExpired:
         print(tr("Error: '{cmd} ps' timed out (10s).").format(cmd=cmd))
@@ -2183,12 +2249,15 @@ def _recover_oem() -> None:
         )
         sys.exit(1)
 
+    # The container tars its own /oem; for a remote pod that is the pod host's copy.
+    stage_payload(cfg)
     print(tr("[WinPodX] Verifying /oem/install.bat exists inside container..."))
     try:
         check = subprocess.run(
             [cmd, "exec", container, "sh", "-c", "test -f /oem/install.bat"],
             capture_output=True,
             timeout=10,
+            env=env,
         )
     except subprocess.TimeoutExpired:
         print(tr("Error: container exec timed out (10s)."))
@@ -2228,6 +2297,7 @@ def _recover_oem() -> None:
             ],
             check=True,
             timeout=60,
+            env=env,
         )
     except subprocess.CalledProcessError as e:
         print(tr("Error: tar failed (rc={rc}).").format(rc=e.returncode))
@@ -2254,6 +2324,7 @@ def _recover_oem() -> None:
         ],
         capture_output=True,
         timeout=5,
+        env=env,
     )
     time.sleep(1)
     # `-d` detaches the exec so the server keeps running after we return.
@@ -2269,6 +2340,7 @@ def _recover_oem() -> None:
             ">/tmp/recover-oem-http.log 2>&1 &",
         ],
         timeout=10,
+        env=env,
     )
     time.sleep(2)
 

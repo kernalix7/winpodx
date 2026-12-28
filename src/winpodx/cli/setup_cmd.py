@@ -20,6 +20,8 @@ from winpodx.core.compose import generate_compose as _generate_compose
 from winpodx.core.compose import generate_password as _generate_password
 from winpodx.core.config import Config
 from winpodx.core.i18n import tr
+from winpodx.core.pod.remote import runtime_env
+from winpodx.core.storage_migration import DEFAULT_STORAGE_RELPATH
 from winpodx.utils.agent_token import ensure_agent_token, stage_token_to_oem
 from winpodx.utils.compat import import_winapps_config
 from winpodx.utils.deps import check_all, find_podman_compose
@@ -214,6 +216,7 @@ def _update_image_pin() -> int:
         subprocess.run(
             [backend, "pull", upstream_tag],
             check=True,
+            env=runtime_env(cfg),
         )
     except subprocess.CalledProcessError as e:
         print(tr("FAIL: pull exit={rc}").format(rc=e.returncode))
@@ -236,6 +239,7 @@ def _update_image_pin() -> int:
             check=True,
             capture_output=True,
             text=True,
+            env=runtime_env(cfg),
         )
     except subprocess.CalledProcessError as e:
         print(
@@ -457,6 +461,21 @@ def _decide_storage_mode(
     # --storage-path if given, else the per-user default), create the
     # directory, and disable CoW if it's on btrfs BEFORE the volume gets
     # populated by the next compose-up.
+    from winpodx.core.pod import remote
+
+    if remote.is_remote(cfg):
+        # The disk lives on the pod host: nothing to inspect or create here,
+        # and ``~`` is resolved there when compose is generated.
+        if explicit_target is None:
+            cfg.pod.storage_path = "~/" + DEFAULT_STORAGE_RELPATH
+        else:
+            cfg.pod.storage_path = str(explicit_target)
+        print(
+            tr("  Windows storage: {path} (on pod host {host})").format(
+                path=cfg.pod.storage_path, host=cfg.pod.ssh_host
+            )
+        )
+        return None
     target = explicit_target if explicit_target is not None else default_target_path()
     try:
         occupied = target.exists() and (not target.is_dir() or any(target.iterdir()))
@@ -512,6 +531,17 @@ def _stage_win_iso(cfg: Config, iso_path: str | None) -> list[str] | None:
     import shutil
     import subprocess
 
+    from winpodx.core.pod import remote
+
+    if remote.is_remote(cfg):
+        warning = [
+            tr(
+                "A local Windows ISO cannot be staged on a remote pod; dockur will "
+                "download Windows on {host} instead."
+            ).format(host=cfg.pod.ssh_host)
+        ]
+        _print_prominent_warning(warning)
+        return warning
     src = Path(iso_path).expanduser()
     if not src.is_file():
         print(tr("--win-iso: no such file: {path}").format(path=src))
@@ -639,6 +669,7 @@ def _container_exists_on_backend(cfg: Config) -> bool:
             text=True,
             timeout=10,
             check=False,
+            env=runtime_env(cfg),
         )
     except (OSError, subprocess.TimeoutExpired):
         return False
@@ -876,12 +907,27 @@ def _prompt_storage_and_iso(
     )
     selected_storage = storage_answer or storage_arg
     selected_iso = iso_answer or iso_arg
+    from winpodx.core.pod import remote
+
+    remote_pod = remote.is_remote(cfg)
     try:
-        target = Path(selected_storage).expanduser() if selected_storage else None
-        iso_path = Path(selected_iso).expanduser() if selected_iso else None
+        if remote_pod:
+            # A pod-host path: nothing on this machine to expand or validate.
+            target = Path(selected_storage) if selected_storage else None
+            iso_path = None
+        else:
+            target = Path(selected_storage).expanduser() if selected_storage else None
+            iso_path = Path(selected_iso).expanduser() if selected_iso else None
     except (OSError, RuntimeError) as exc:
         print(tr("Invalid storage or ISO path: {error}").format(error=exc))
         raise SystemExit(1) from exc
+    if remote_pod and selected_iso:
+        print(
+            tr(
+                "A local Windows ISO cannot be staged on a remote pod; dockur will download "
+                "Windows on {host} instead."
+            ).format(host=cfg.pod.ssh_host)
+        )
 
     print(tr("\nStorage / Windows ISO review:"))
     print(tr("  Storage: {path}").format(path=target or storage_default))
@@ -904,11 +950,18 @@ def _prompt_storage_and_iso(
     if validation_storage is None and existing is None:
         validation_storage = default_target_path()
 
-    try:
-        validate_storage_choices(validation_storage, iso_path, existing=existing)
-    except StorageValidationError as exc:
-        _report_storage_validation_error(exc)
-        raise SystemExit(1) from exc
+    if remote_pod:
+        print(
+            tr("  Windows storage: {path} (on pod host {host})").format(
+                path=validation_storage or tr("named volume"), host=cfg.pod.ssh_host
+            )
+        )
+    else:
+        try:
+            validate_storage_choices(validation_storage, iso_path, existing=existing)
+        except StorageValidationError as exc:
+            _report_storage_validation_error(exc)
+            raise SystemExit(1) from exc
 
     if _ask(tr("Proceed with these choices? (Y/n): "), default="y").lower() not in (
         "y",
@@ -1347,14 +1400,19 @@ def handle_setup(
         # so defaults match the user's machine instead of always being
         # 4-core / 4 GB. Non-interactive mode applies the recommendation
         # directly; interactive mode shows it as the suggested default.
+        from winpodx.core.pod import remote
         from winpodx.utils.specs import detect_host_specs, recommend_tier
 
-        host = detect_host_specs()
-        tier = recommend_tier(host)
+        # Size the VM for the machine that will run it: this one, or the pod host.
+        host = remote.host_specs(cfg) if remote.is_remote(cfg) else detect_host_specs()
+        tier = recommend_tier(host) if host is not None else None
         if non_interactive:
-            cfg.pod.cpu_cores = tier.cpu_cores
-            cfg.pod.ram_gb = tier.ram_gb
+            if tier is not None:
+                cfg.pod.cpu_cores = tier.cpu_cores
+                cfg.pod.ram_gb = tier.ram_gb
             apply_setup_presets(cfg, args)
+        elif tier is None:
+            print(tr("Cannot reach pod host {host} over ssh.").format(host=cfg.pod.ssh_host))
         else:
             print(
                 tr(
@@ -1625,11 +1683,11 @@ def _recreate_container(cfg: Config) -> None:
     """
     import subprocess as sp
 
-    from winpodx.backend._hostenv import host_env
+    from winpodx.core.pod.remote import runtime_env, stage_payload
 
     compose_path = config_dir() / "compose.yaml"
     backend = cfg.pod.backend
-    env = host_env()
+    env = runtime_env(cfg)
 
     compose_cmd: list[str] | None = None
     if backend == "podman":
@@ -1720,6 +1778,8 @@ def _recreate_container(cfg: Config) -> None:
                     rc=down.returncode, stderr=stderr
                 )
             )
+    # Remote pod: compose up reads /oem on the pod host; sync it first.
+    stage_payload(cfg)
     timeout_text = _compose_timeout_text(compose_timeout)
     print(
         tr(

@@ -29,6 +29,7 @@ from uuid import uuid4
 
 from winpodx.core.agent import AGENT_PORT
 from winpodx.core.config import Config
+from winpodx.core.pod.remote import RemoteError, stage_payload
 
 log = logging.getLogger(__name__)
 
@@ -229,7 +230,15 @@ def _backend_exec(
     cmd = cfg.pod.backend
     if cmd not in ("podman", "docker") or not shutil.which(cmd):
         raise GuestSyncError(f"backend {cmd!r} not available for guest sync")
-    return subprocess.run([cmd, *args], capture_output=True, text=True, timeout=timeout)
+    from winpodx.core.pod.remote import runtime_env
+
+    return subprocess.run(
+        [cmd, *args],
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        env=runtime_env(cfg),
+    )
 
 
 class GuestSyncError(Exception):
@@ -365,6 +374,13 @@ def sync_guest(cfg: Config, *, force: bool = False) -> dict[str, str]:
         return {"sync": "skipped (guest already current)"}
 
     results: dict[str, str] = {}
+
+    # The OEM server below tars the container's /oem; for a remote pod that is
+    # the pod host's copy, so bring it in sync with this host's first.
+    try:
+        stage_payload(cfg)
+    except RemoteError as e:
+        return {"sync": f"failed: {e}"}
 
     # 1. Deliver refreshed /oem into the guest.
     try:

@@ -57,6 +57,39 @@ There is no supported `winpodx guest setup` command for an existing PC or VM. `w
 
 For now, use the RDP desktop path above. WinPodX does not install the guest agent, register reverse-open or file associations, add Defender exclusions, or configure RemoteApp or multi-session support on that machine. Do not expose the managed VM's plain-HTTP agent port on a LAN or the internet as a workaround. For these integrations, use a WinPodX-managed Windows VM; support for provisioning an existing guest is tracked in [#431](https://github.com/kernalix7/winpodx/issues/431).
 
+## Running the pod on another machine (remote pod)
+
+Set `pod.ssh_host` to a server you can reach over ssh and the Windows container runs there instead of on this machine. Everything else stays here: RemoteApp windows, desktop entries, `\\tsclient\home` sharing, clipboard, audio, the tray, the GUI. The server needs nothing beyond podman and sshd.
+
+```toml
+[pod]
+backend = "podman"
+ssh_host = "gdorn@algorthas.local"     # "[user@]host[:port]"; a pasted ssh://… URL is accepted too
+# ssh_identity = "~/.ssh/id_ed25519"   # optional, see "Keys" below
+```
+
+Then run `winpodx setup` as usual (or `winpodx pod start`, then `winpodx provision`). `winpodx doctor` reports each piece separately: the pod host's `/dev/kvm`, ssh reachability, whether podman reaches the pod host, and the tunnel.
+
+### What each side needs
+
+| | This machine | Pod host |
+|---|---|---|
+| Packages | ssh, podman, podman-compose, FreeRDP 3 | sshd, podman |
+| Access | key-based ssh login that works without a prompt (`ssh <host>`) | your public key in `~/.ssh/authorized_keys`; KVM (`/dev/kvm`); rootless podman with subuid/subgid entries |
+| Disk | nothing | room for the Windows disk (64 GB by default) and the ISO download |
+
+### How it works
+
+- **Control plane.** Every `podman` / `podman-compose` call runs with `CONTAINER_HOST=ssh://<host>`, so this machine's podman acts as a remote client of the pod host's. The variable is injected into those calls only; your own `podman` keeps talking to the local runtime.
+- **Data plane.** RDP (3390), the guest agent (8765), SMB (4445) and VNC (8007) are published on the pod host's loopback only. WinPodX keeps an `ssh -N -L` tunnel alive that maps them onto this machine's loopback while the container runs, and closes it when the container stops, so `pod start`'s local port check never trips over its own tunnel. `~/.ssh/config` applies to that connection (ControlMaster, ProxyJump, …).
+- **Payload.** The OEM payload (agent, rdprrap, token, SMBIOS blob) is generated here and read by the container there, so it is rsynced to `~/.config/winpodx/oem` on the pod host before every container (re)start, including after a winpodx upgrade.
+- **Host facts.** Compose is tuned from the pod host's CPU, kernel and RAM (one ssh probe); bind mounts are rendered as pod-host paths (`~` is the pod host's home, an absolute `pod.storage_path` is a pod-host path); `setup`'s preflight reads RAM, `/dev/kvm`, virtualization and free space there; and the port preflight checks both machines. `pod.usb_live` is ignored (the USB bus on the pod host is not the one your devices are on).
+- **Keys.** podman's built-in ssh client honours neither `~/.ssh/config` nor anything beyond the keys already in `ssh-agent`: with an empty agent it needs `CONTAINER_SSHKEY`, so WinPodX uses `pod.ssh_identity` when set, otherwise the first default key in `~/.ssh` that the pod host accepts. OpenSSH 10 writes post-quantum host-key lines (`ssh-mldsa44-ed25519`) that podman's client cannot parse; if podman fails with `unknown key algorithm`, doctor names the offending `known_hosts` line and the fix: `ssh-keygen -R <host>` and `UpdateHostKeys no` for that host in `~/.ssh/config`.
+
+### Not supported for a remote pod
+
+USB/PCI passthrough and live USB (`device attach`), `setup --migrate-storage`, `install grow-disk` and disk auto-grow (both sized against this machine's free space), and staging a local Windows ISO with `--win-iso` (dockur downloads it on the pod host instead). Each refuses with a message rather than acting on the wrong machine. The GUI follows the same config: its pod-log tails, dashboard and Info page talk to the pod host, the setup wizard sizes and checks the pod host (and offers no local fix for it), and the Devices page explains why passthrough is unavailable. The wizard has no field for `pod.ssh_host` itself — set it with `winpodx config set pod.ssh_host …` first.
+
 ## CLI reference
 
 ```bash
@@ -265,6 +298,13 @@ snapshot command. For a cold backup:
    older installation uses a Podman named volume, you can first run
    `winpodx setup --migrate-storage`, then stop the VM again. For a Docker
    named volume, use the stopped-volume procedure below instead.
+
+   For a remote pod (`pod.ssh_host`), the disk, firmware state and OEM payload
+   are on the pod host: copy `~/.local/share/winpodx` and `~/.config/winpodx/oem`
+   there (after `winpodx pod stop`, which stops the container on the pod host).
+   The same two directories on this machine hold only app definitions, icons and
+   reverse-open state, and still belong in the backup. Storage migration between
+   layouts is not available for a remote pod.
 3. Copy the storage to a private backup on a filesystem that supports sparse
    files, using e.g. `rsync -aS` or GNU `cp -a --sparse=always`. Keep the
    backup encrypted or otherwise protected: it contains Windows data,

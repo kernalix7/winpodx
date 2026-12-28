@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from winpodx.core.agent import AGENT_PORT
 from winpodx.core.config import Config
 from winpodx.core.guest_disk import SMB_HOST_PORT
-from winpodx.core.pod.extra_ports import parse_extra_ports
+from winpodx.core.pod.extra_ports import PortForward, parse_extra_ports
 
 # Matches the owning-process name out of `ss -H -tlnp` output, e.g.:
 #   LISTEN 0 511 127.0.0.1:3390 0.0.0.0:* users:(("gnome-remote-desktop",pid=1234,fd=7))
@@ -113,9 +113,10 @@ def check_host_ports(cfg: Config) -> list[PortConflict]:
     for port, label in _required_ports(cfg):
         if _port_in_use(port):
             conflicts.append(PortConflict(port=port, label=label, owner=_owner_hint(port)))
-    for forward in parse_extra_ports(
+    forwards = parse_extra_ports(
         cfg.pod.extra_ports, rdp_port=cfg.rdp.port, vnc_port=cfg.pod.vnc_port
-    ):
+    )
+    for forward in forwards:
         for port in range(forward.host_start, forward.host_end + 1):
             if _port_in_use(port, protocol=forward.protocol, bind=forward.host_bind):
                 conflicts.append(
@@ -127,7 +128,35 @@ def check_host_ports(cfg: Config) -> list[PortConflict]:
                         protocol=forward.protocol,
                     )
                 )
+    conflicts.extend(_pod_host_port_conflicts(cfg, forwards))
     return conflicts
+
+
+def _pod_host_port_conflicts(cfg: Config, forwards: list[PortForward]) -> list[PortConflict]:
+    """Same preflight on the pod host of a remote pod.
+
+    compose publishes these loopback ports wherever the container runs; a
+    busy one on the pod host fails ``compose up`` exactly like a busy one
+    here fails the tunnel. Only TCP (the probe is ``ss -tln``); an
+    unreachable host or a missing ``ss`` yields nothing, so this can only
+    ever add a diagnosis, never block a start on its own.
+    """
+    from winpodx.core.pod import remote
+
+    if not remote.is_remote(cfg):
+        return []
+    wanted: list[tuple[int, str]] = list(_required_ports(cfg))
+    wanted.extend(
+        (port, f"extra TCP {forward.canonical()}")
+        for forward in forwards
+        if forward.protocol == "tcp"
+        for port in range(forward.host_start, forward.host_end + 1)
+    )
+    taken = set(remote.occupied_ports(cfg, [port for port, _ in wanted]))
+    bind = f"pod host {cfg.pod.ssh_host}"
+    return [
+        PortConflict(port=port, label=label, bind=bind) for port, label in wanted if port in taken
+    ]
 
 
 def format_port_conflict_error(conflicts: list[PortConflict]) -> str:

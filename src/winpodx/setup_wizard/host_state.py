@@ -104,9 +104,62 @@ def inspect_ram_preflight(cfg: Config) -> PreflightReport:
     if cfg.pod.backend not in ("podman", "docker"):
         return PreflightReport(())
 
+    return assess_host_ram(_host_ram_gib_for(cfg), cfg.pod.ram_gb)
+
+
+def _host_ram_gib_for(cfg: Config) -> float:
+    """``MemTotal`` of the machine the VM runs on: the pod host for a remote pod."""
+    from winpodx.core.pod import remote
     from winpodx.utils.specs import detect_host_ram_gib
 
-    return assess_host_ram(detect_host_ram_gib(), cfg.pod.ram_gb)
+    if not remote.is_remote(cfg):
+        return detect_host_ram_gib()
+    snapshot = remote.facts(cfg)
+    return snapshot.mem_total_gb if snapshot is not None else float("inf")
+
+
+def host_state_for(cfg: Config) -> HostState:
+    """HostState of the machine the container runs on.
+
+    For a remote pod the device facts come from the ssh probe. Group and
+    subid facts can't be checked there without a shell as that user's
+    login, and are moot once ``/dev/kvm`` is readable and rootless podman
+    already answers (the backend check covers the latter) -- so they are
+    reported as satisfied rather than guessed at.
+    """
+    from winpodx.core.pod import remote
+
+    if not remote.is_remote(cfg):
+        return detect_host_state()
+    snapshot = remote.facts(cfg)
+    if snapshot is None:
+        return HostState(
+            in_kvm_group=False,
+            kvm_group_exists=False,
+            dev_kvm_present=False,
+            dev_kvm_readable=False,
+            subuid_configured=False,
+            subgid_configured=False,
+            kvm_module_persistent=False,
+        )
+    return HostState(
+        in_kvm_group=snapshot.dev_kvm_readable,
+        kvm_group_exists=True,
+        dev_kvm_present=snapshot.dev_kvm_present,
+        dev_kvm_readable=snapshot.dev_kvm_readable,
+        subuid_configured=True,
+        subgid_configured=True,
+        kvm_module_persistent=snapshot.dev_kvm_present,
+    )
+
+
+def _cpu_virtualization_for(cfg: Config) -> bool:
+    from winpodx.core.pod import remote
+
+    if not remote.is_remote(cfg):
+        return _cpu_virtualization_available()
+    snapshot = remote.facts(cfg)
+    return snapshot.virtualization if snapshot is not None else False
 
 
 def assess_preflight(facts: PreflightFacts) -> PreflightReport:
@@ -200,12 +253,12 @@ def inspect_preflight(
 ) -> PreflightReport:
     """Read-only probe for setup and a restored Windows guest's first boot."""
     from winpodx.core.storage_migration import (
+        DEFAULT_STORAGE_RELPATH,
         default_target_path,
         get_volume_mountpoint,
         resolve_named_volume,
     )
     from winpodx.utils.deps import check_all, check_backend_daemon, check_compose_provider
-    from winpodx.utils.specs import detect_host_ram_gib
 
     checks = deps if deps is not None else check_all()
     backend = cfg.pod.backend
@@ -214,15 +267,38 @@ def inspect_preflight(
             PreflightFacts(detect_host_state(), True, 8, 100, 0, 0, backend, checks, True, False)
         )
     dep = checks.get(backend)
+    from winpodx.core.pod import remote
+    from winpodx.core.pod.remote import runtime_env
+
+    if remote.is_remote(cfg) and remote.facts(cfg) is None:
+        return PreflightReport(
+            (
+                PreflightIssue(
+                    "ssh",
+                    tr("Cannot reach pod host {host} over ssh.").format(host=cfg.pod.ssh_host),
+                    False,
+                ),
+            ),
+            (),
+        )
     if dep is not None and dep.found and dep.daemon_reachable is None:
-        reachable, hint = check_backend_daemon(backend)
+        reachable, hint = check_backend_daemon(backend, env=runtime_env(cfg))
         dep = type(dep)(dep.name, dep.found, dep.path, hint or dep.note, reachable)
         checks = {**checks, backend: dep}
 
     extra: list[PreflightIssue] = []
     volume: str | None = None
-    target = Path(cfg.pod.storage_path).expanduser() if cfg.pod.storage_path else None
-    if target is None:
+    if cfg.pod.storage_path:
+        # A server path for a remote pod; ``~`` is the pod host's home.
+        target = Path(remote.server_path(cfg, cfg.pod.storage_path))
+    else:
+        target = None
+    if target is None and remote.is_remote(cfg):
+        # Named volume on the pod host: its storage is whatever filesystem
+        # that podman's graphroot sits on, best approximated by the pod
+        # host's own home; no volume inspection from here.
+        target = Path(remote.server_path(cfg, "~/" + DEFAULT_STORAGE_RELPATH))
+    elif target is None:
         volume = resolve_named_volume(backend) if dep is not None and dep.found else None
         mount = get_volume_mountpoint(backend, volume) if volume is not None else None
         if volume is not None and mount is None:
@@ -237,6 +313,18 @@ def inspect_preflight(
             )
         target = Path(mount) if mount is not None else storage_path or default_target_path()
     iso_gb = 0.0
+    if iso_path and remote.is_remote(cfg):
+        extra.append(
+            PreflightIssue(
+                "iso",
+                tr(
+                    "A local Windows ISO cannot be staged on a remote pod; let dockur "
+                    "download it on {host}, or place custom.iso in its storage directory."
+                ).format(host=cfg.pod.ssh_host),
+                False,
+            )
+        )
+        iso_path = None
     if iso_path:
         source = Path(iso_path).expanduser()
         try:
@@ -255,7 +343,12 @@ def inspect_preflight(
     free_gb = float("inf")
     if not any(issue.key == "disk" for issue in extra):
         try:
-            free_gb = _storage_free_gb(target)
+            if remote.is_remote(cfg):
+                free_gb = remote.storage_free_gb(cfg, str(target))
+                if free_gb is None:
+                    free_gb = float("inf")
+            else:
+                free_gb = _storage_free_gb(target)
         except OSError:
             extra.append(
                 PreflightIssue(
@@ -272,11 +365,11 @@ def inspect_preflight(
     if backend == "podman" and dep is not None and dep.found and dep.daemon_reachable is not False:
         from winpodx.backend.podman import is_rootless_podman
 
-        rootless = is_rootless_podman()
+        rootless = is_rootless_podman(cfg)
     facts = PreflightFacts(
-        detect_host_state(),
-        _cpu_virtualization_available(),
-        detect_host_ram_gib(),
+        host_state_for(cfg),
+        _cpu_virtualization_for(cfg),
+        _host_ram_gib_for(cfg),
         free_gb,
         disk_gb,
         iso_gb + download_gb,

@@ -151,6 +151,17 @@ def _resolve(did: str, type_hint: str | None) -> tuple[D.DeviceConfig, D.HostDev
 
 def _attach(args: argparse.Namespace) -> None:
     cfg = Config.load()
+    from winpodx.core.pod import remote
+
+    if remote.is_remote(cfg):
+        # `device list` enumerates this host's buses, but the container's
+        # /dev/bus/usb and VFIO nodes would be the pod host's.
+        print(
+            f"Device passthrough is not supported for a remote pod (pod.ssh_host="
+            f"{cfg.pod.ssh_host!r}): attach the device on the pod host instead.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
     dc, host = _resolve(args.id, getattr(args, "type", None))
     dc_parsed = D.parse_entry(dc.to_entry())
     if dc_parsed is None:
@@ -235,7 +246,7 @@ def _apply_usb_attach(cfg: Config, dc: D.DeviceConfig) -> None:
         return
     print("  Live-attaching via usbredir (you may be prompted for your password) …")
     try:
-        D.live_attach(cfg.pod.backend, cfg.pod.container_name, dc)
+        D.live_attach(cfg.pod.backend, cfg.pod.container_name, dc, cfg=cfg)
         print("  Redirected into the running guest (live, no restart).")
     except D.HmpError as e:
         print(f"  Live attach FAILED: {e}")

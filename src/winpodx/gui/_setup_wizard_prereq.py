@@ -17,13 +17,14 @@ from PySide6.QtWidgets import (
 from winpodx.backend.select import choose_backend
 from winpodx.core.config import Config
 from winpodx.core.i18n import tr
+from winpodx.core.pod import remote
 from winpodx.gui import theme
 from winpodx.gui._main_window_secondary_style import apply_w11_button
 from winpodx.gui._settings_card import make_settings_card, make_settings_group
 from winpodx.gui._setup_wizard_model import SetupAnswers, prereq_specs
 from winpodx.gui._setup_wizard_worker import PkexecWorker
 from winpodx.gui._widget_helpers import make_warning_callout
-from winpodx.setup_wizard.host_state import HostState, detect_host_state, inspect_preflight
+from winpodx.setup_wizard.host_state import HostState, host_state_for, inspect_preflight
 from winpodx.utils.deps import check_all
 
 
@@ -62,7 +63,7 @@ class PrerequisitesPage(QWidget):
         else:
             self._cfg = Config()
             self._cfg.pod.backend = choose_backend(deps=check_all())
-        self._state = detect_host_state()
+        self._state = host_state_for(self._cfg)
         self._storage_path: Path | None = None
         self._iso_path: str | None = None
         self._revision = 0
@@ -183,8 +184,19 @@ class PrerequisitesPage(QWidget):
             )
         if self._x11_note:
             self._callout_host.addWidget(make_warning_callout(self._x11_note))
+        if remote.is_remote(self._cfg):
+            # Nothing here can be fixed with a local pkexec prompt: the kvm
+            # group, subuid entries and module loading live on the pod host.
+            self._callout_host.addWidget(
+                make_warning_callout(
+                    tr(
+                        "The Windows container runs on pod host {host}; kvm group, subuid/subgid "
+                        "and module loading are checked there, not on this machine."
+                    ).format(host=self._cfg.pod.ssh_host)
+                )
+            )
         fixable = any(issue.fixable for issue in self._report.failures)
-        self._fix_btn.setVisible(fixable)
+        self._fix_btn.setVisible(fixable and not remote.is_remote(self._cfg))
         self._fix_btn.setEnabled(fixable and self._thread is None)
         if "in_kvm_group" in blocking:
             self._hint.setText(
@@ -203,7 +215,7 @@ class PrerequisitesPage(QWidget):
             return
         self._fix_btn.setEnabled(False)
         thread = QThread(self)
-        worker = PkexecWorker(self._state)
+        worker = PkexecWorker(self._state, self._cfg)
         worker.moveToThread(thread)
         thread.started.connect(worker.run)
         worker.finished.connect(self._on_fix_finished)

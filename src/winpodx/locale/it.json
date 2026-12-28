@@ -1426,5 +1426,19 @@
   "provision not supported for backend {backend} (podman/docker only).": "La configurazione iniziale non è supportata dal backend {backend} (solo Podman e Docker).",
   "provision: Windows guest did not become responsive in time. Re-run `winpodx provision` once `winpodx pod status` reports the pod is fully up.": "Configurazione iniziale: il guest Windows non ha risposto in tempo. Riesegui `winpodx provision` quando `winpodx pod status` indica che il pod è completamente avviato.",
   "{error}": "{error}",
-  "All": "Tutte"
+  "All": "Tutte",
+  "  Windows storage: {path} (on pod host {host})": "  Archiviazione Windows: {path} (sull'host del pod {host})",
+  "A local Windows ISO cannot be staged on a remote pod; dockur will download Windows on {host} instead.": "Impossibile depositare una ISO di Windows locale su un pod remoto; dockur scaricherà Windows su {host}.",
+  "Cannot reach pod host {host} over ssh.": "Impossibile raggiungere l'host del pod {host} via ssh.",
+  "A local Windows ISO cannot be staged on a remote pod; let dockur download it on {host}, or place custom.iso in its storage directory.": "Impossibile depositare una ISO di Windows locale su un pod remoto; lascia che dockur la scarichi su {host}, oppure metti custom.iso nella sua directory di archiviazione.",
+  "  Eliminazione del bind mount {path} sull'host del pod {host} ...": "  Wiping bind-mount under {path} on pod host {host} ...",
+  "  ATTENZIONE: impossibile eseguire l'eliminazione su {host}: {error}": "  WARNING: wipe on {host} failed to run: {error}",
+  "  ATTENZIONE: l'eliminazione su {host} ha restituito {rc}: {stderr}": "  WARNING: wipe on {host} returned {rc}: {stderr}",
+  "  Wiping bind-mount under {path} on pod host {host} ...": "  Eliminazione del bind mount {path} sull'host del pod {host} ...",
+  "  WARNING: wipe on {host} failed to run: {error}": "  ATTENZIONE: impossibile eseguire l'eliminazione su {host}: {error}",
+  "  WARNING: wipe on {host} returned {rc}: {stderr}": "  ATTENZIONE: l'eliminazione su {host} ha restituito {rc}: {stderr}",
+  "named volume": "volume con nome",
+  "The Windows container runs on pod host {host}; kvm group, subuid/subgid and module loading are checked there, not on this machine.": "Il contenitore Windows gira sull'host del pod {host}; gruppo kvm, subuid/subgid e caricamento dei moduli vengono verificati lì, non su questa macchina.",
+  "Device passthrough is not available for a remote pod; the USB and PCI buses the container sees are on {host}.": "Il passthrough dei dispositivi non è disponibile per un pod remoto; i bus USB e PCI visti dal contenitore si trovano su {host}.",
+  "Pod host: {cpu} threads, {ram} GB RAM. Recommended: {label} ({cores} cores, {vm_ram} GB).": "Host del pod: {cpu} thread, {ram} GB di RAM. Consigliato: {label} ({cores} core, {vm_ram} GB)."
 }

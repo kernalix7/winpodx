@@ -194,7 +194,7 @@ def test_podman_container_state_passes_host_env_inside_appimage():
     backend = PodmanBackend(cfg)
 
     sentinel_env = {"PATH": "/usr/bin"}
-    with patch("winpodx.backend.podman.host_env", return_value=sentinel_env):
+    with patch("winpodx.core.pod.remote.host_env", return_value=sentinel_env):
         with patch("winpodx.backend.podman.subprocess.run") as mock_run:
             mock_run.return_value.returncode = 0
             mock_run.return_value.stdout = "running\n"

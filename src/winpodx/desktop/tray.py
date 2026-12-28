@@ -870,7 +870,7 @@ def run_tray() -> None:
                 if checked:
                     D.assign_device(cfg, dc)
                     if running:
-                        D.live_attach(cfg.pod.backend, cfg.pod.container_name, dc)
+                        D.live_attach(cfg.pod.backend, cfg.pod.container_name, dc, cfg=cfg)
                 else:
                     D.unassign_device(cfg, dc)
                     if running:

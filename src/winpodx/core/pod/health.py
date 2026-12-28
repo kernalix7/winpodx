@@ -143,7 +143,7 @@ def recover_rdp_if_needed(cfg: Config, *, max_attempts: int = 3) -> bool:
     # runtime directly. ``host_env()`` still strips ``${APPDIR}`` from
     # ``LD_LIBRARY_PATH`` so the host runtime + the host helpers it spawns
     # load HOST libs. ``host_env()`` is a no-op outside an AppImage.
-    from winpodx.backend._hostenv import host_env
+    from winpodx.core.pod.remote import runtime_env
 
     runtime = "podman" if backend == "podman" else "docker"
     try:
@@ -152,7 +152,7 @@ def recover_rdp_if_needed(cfg: Config, *, max_attempts: int = 3) -> bool:
             capture_output=True,
             text=True,
             timeout=60,
-            env=host_env(),
+            env=runtime_env(cfg),
         )
     except (FileNotFoundError, subprocess.TimeoutExpired) as e:
         log.warning("RDP recovery: pod restart failed: %s", e)

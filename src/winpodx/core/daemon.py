@@ -44,11 +44,13 @@ def _run_container_cmd(
     not the bundled libcrypto / libssl. Outside an AppImage ``host_env()``
     is a no-op (``env=None`` -> inherit).
     """
-    from winpodx.backend._hostenv import host_env
+    from winpodx.core.pod.remote import runtime_env
 
     backend = cfg.pod.backend
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=host_env())
+        return subprocess.run(
+            cmd, capture_output=True, text=True, timeout=timeout, env=runtime_env(cfg)
+        )
     except FileNotFoundError:
         log.warning("Container runtime %s not found in PATH", backend)
         return None

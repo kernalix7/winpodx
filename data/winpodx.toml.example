@@ -49,6 +49,12 @@ keyboard = "en-US"        # keyboard layout; e.g. "es-ES", "fr-FR", "de-DE"
 timezone = ""             # "" = follow the host timezone
 tuning_profile = "auto"   # auto | performance | safe | off | manual
 usb_live = true           # optional /dev/bus/usb bind; skipped with a warning when absent
+# ssh_host = ""           # "[user@]host[:port]" of a pod host reached over ssh: the Windows
+                          # container runs there (podman here becomes a remote client, the
+                          # guest's loopback ports are forwarded here through a managed ssh
+                          # tunnel). Empty = run the container on this machine.
+# ssh_identity = ""       # private key for those ssh connections; empty = ssh-agent, else the
+                          # first default ~/.ssh/id_* key the pod host accepts
 # devices = []            # passthrough device ids (managed by `winpodx device`)
 # disguise_level = "balanced"  # bare-metal mode: off | balanced (default, free hiding) | max (Hyper-V off, slower). Nvidia code-43 / VM-hostile apps; not an anti-cheat bypass (#246)
 

@@ -721,9 +721,9 @@ def test_preflight_uses_podman_runtime_mode_for_subid_requirements(
         "freerdp": DepCheck("freerdp", True),
         "podman": DepCheck("podman", True, daemon_reachable=True if probed else None),
     }
-    monkeypatch.setattr("winpodx.backend.podman.is_rootless_podman", lambda: False)
+    monkeypatch.setattr("winpodx.backend.podman.is_rootless_podman", lambda cfg=None: False)
     assert host_state.inspect_preflight(cfg, deps=deps).ready
 
-    monkeypatch.setattr("winpodx.backend.podman.is_rootless_podman", lambda: True)
+    monkeypatch.setattr("winpodx.backend.podman.is_rootless_podman", lambda cfg=None: True)
     report = host_state.inspect_preflight(cfg, deps=deps)
     assert {item.key for item in report.failures} == {"subuid_configured", "subgid_configured"}

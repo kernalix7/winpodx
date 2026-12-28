@@ -83,6 +83,7 @@ from PySide6.QtWidgets import (
 )
 
 from winpodx.core.i18n import tr
+from winpodx.core.pod.remote import runtime_env
 from winpodx.gui import theme
 from winpodx.gui._dialog_chrome import ChromeDialog
 from winpodx.gui._widget_helpers import BusyDialog
@@ -675,6 +676,7 @@ class BringUpProgressDialog(ChromeDialog):
                 stderr=subprocess.STDOUT,
                 text=True,
                 bufsize=1,
+                env=runtime_env(self._cfg),
             )
         except (FileNotFoundError, OSError) as e:
             self.pod_log_view.appendPlainText(tr("(pod tail unavailable: {error})").format(error=e))
@@ -1077,6 +1079,7 @@ class BringUpMixin:
                 capture_output=True,
                 text=True,
                 timeout=5,
+                env=runtime_env(cfg),
             )
         except (OSError, subprocess.SubprocessError):
             return None, None, False

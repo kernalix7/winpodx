@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import os
 import shutil
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -86,7 +87,9 @@ def check_kvm() -> DepCheck:
     )
 
 
-def check_backend_daemon(cmd: str, *, timeout: float = 8.0) -> tuple[bool, str]:
+def check_backend_daemon(
+    cmd: str, *, timeout: float = 8.0, env: Mapping[str, str] | None = None
+) -> tuple[bool, str]:
     """Probe whether the backend can actually access its container runtime.
 
     ``shutil.which`` only proves the CLI is installed — not that the daemon is
@@ -114,6 +117,7 @@ def check_backend_daemon(cmd: str, *, timeout: float = 8.0) -> tuple[bool, str]:
             text=True,
             timeout=timeout,
             check=False,
+            env=env,
         )
     except (OSError, subprocess.TimeoutExpired):
         if cmd == "podman":

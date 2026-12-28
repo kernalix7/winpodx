@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from winpodx.core.config import WIN_VERSION_LABELS
+from winpodx.core.config import WIN_VERSION_LABELS, Config
 from winpodx.core.i18n import tr
 from winpodx.gui import theme
 from winpodx.gui._main_window_settings_locale import (
@@ -68,7 +68,9 @@ class ConfigurationPage(QWidget):
             initial.disk_size,
         )
         self._user = QLineEdit(initial.rdp_user)
-        self._host = QLabel(host_spec_summary())
+        # The wizard has no pod-host field; it sizes for the machine the
+        # existing config (if any) runs the container on.
+        self._host = QLabel(host_spec_summary(Config.load() if Config.path().exists() else None))
         self._host.setWordWrap(True)
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)

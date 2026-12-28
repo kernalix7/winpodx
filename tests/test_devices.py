@@ -373,7 +373,7 @@ def test_live_attach_delegates_to_usbredir(monkeypatch):
     from winpodx.core import usbredir
 
     calls: list = []
-    monkeypatch.setattr(usbredir, "attach", lambda be, c, dev: calls.append((be, c, dev.did)))
+    monkeypatch.setattr(usbredir, "attach", lambda be, c, dev, **_k: calls.append((be, c, dev.did)))
     D.live_attach("podman", "winpodx-windows", D.DeviceConfig("usb", "1234:5678", "Dongle"))
     assert calls == [("podman", "winpodx-windows", "1234:5678")]
 
@@ -381,7 +381,7 @@ def test_live_attach_delegates_to_usbredir(monkeypatch):
 def test_live_attach_propagates_usbredir_error(monkeypatch):
     from winpodx.core import usbredir
 
-    def boom(be, c, dev):
+    def boom(be, c, dev, **_k):
         raise D.HmpError("usbredirect not found")
 
     monkeypatch.setattr(usbredir, "attach", boom)

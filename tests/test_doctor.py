@@ -846,3 +846,120 @@ def test_missing_x11_is_advisory_and_does_not_fail_a_healthy_install(monkeypatch
         for finding in findings
         if finding["severity"] != "ok"
     ] == [("warn", None)]
+
+
+class TestRemotePod:
+    """Remote pod (``pod.ssh_host``): pod-host checks replace the local ones."""
+
+    def _cfg(self, **pod):
+        from winpodx.core.config import Config
+
+        cfg = Config()
+        cfg.pod.backend = "podman"
+        cfg.pod.ssh_host = "pods@example.com"
+        for key, value in pod.items():
+            setattr(cfg.pod, key, value)
+        cfg.pod.__post_init__()
+        return cfg
+
+    def _facts(self, **overrides):
+        from winpodx.core.pod.remote import RemoteFacts
+
+        base = dict(
+            home="/srv/pods",
+            uid=1001,
+            machine="x86_64",
+            kernel="6.8.0",
+            mem_total_kb=32 * 1024**2,
+            cpu_count=8,
+            load1=0.5,
+            cpu_flags=frozenset({"vmx"}),
+            cpu_vendor="intel",
+            clocksource="tsc",
+            virtualization=True,
+            dev_kvm_present=True,
+            dev_kvm_readable=True,
+            nested_kvm=True,
+            has_ss=True,
+        )
+        base.update(overrides)
+        return RemoteFacts(**base)
+
+    def _remote(self, monkeypatch, cfg):
+        from winpodx.core.pod import remote
+
+        monkeypatch.setattr("winpodx.core.config.Config.load", classmethod(lambda cls: cfg))
+        monkeypatch.setattr(remote, "_agent_has_identities", lambda: True)
+        return remote
+
+    def test_unreachable_pod_host_is_one_failure_with_the_ssh_hint(self, monkeypatch):
+        import subprocess
+
+        remote = self._remote(monkeypatch, self._cfg())
+        monkeypatch.setattr(remote, "facts", lambda _c: None)
+        stderr = (
+            "Error: unable to connect to Podman socket: knownhosts: /nope:53: "
+            "ssh: unknown key algorithm: ssh-mldsa44-ed25519"
+        )
+        monkeypatch.setattr(
+            remote,
+            "run_ssh",
+            lambda *a, **k: subprocess.CompletedProcess([], 255, "", stderr),
+        )
+        findings = doctor._check_remote_pod()
+        assert len(findings) == 1
+        assert findings[0].severity == "fail"
+        assert "pods@example.com not reachable" in findings[0].title
+        assert "ssh-keygen -R" in findings[0].detail
+
+    def test_reachable_pod_host_reports_identity_remote_client_and_idle_tunnel(self, monkeypatch):
+        import subprocess
+
+        remote = self._remote(monkeypatch, self._cfg())
+        monkeypatch.setattr(remote, "facts", lambda _c: self._facts())
+        monkeypatch.setattr(remote, "ssh_identity", lambda _c: "/keys/pod")
+        monkeypatch.setattr(doctor.shutil, "which", lambda _n: "/usr/bin/podman")
+        seen: dict[str, object] = {}
+
+        def fake_run(argv, **kwargs):
+            seen["env"] = kwargs.get("env")
+            return subprocess.CompletedProcess(argv, 0, "abc\n", "")
+
+        monkeypatch.setattr(doctor.subprocess, "run", fake_run)
+        monkeypatch.setattr(doctor, "_pod_running", lambda cfg: False)
+        findings = doctor._check_remote_pod()
+        assert [f.severity for f in findings] == ["ok", "ok", "ok"]
+        assert "reachable" in findings[0].title
+        assert findings[1].title.endswith("/keys/pod")
+        assert "remote client" in findings[2].title
+        assert seen["env"]["CONTAINER_HOST"] == "ssh://pods@example.com"
+
+    def test_running_pod_without_tunnel_warns_with_the_log_tail(self, monkeypatch, tmp_path):
+        import os
+
+        from winpodx.core.pod import tunnel
+
+        remote = self._remote(monkeypatch, self._cfg())
+        monkeypatch.setattr(remote, "facts", lambda _c: self._facts())
+        monkeypatch.setattr(remote, "ssh_identity", lambda _c: None)
+        monkeypatch.setattr(doctor.shutil, "which", lambda _n: None)
+        monkeypatch.setattr(doctor, "_pod_running", lambda cfg: True)
+        monkeypatch.setattr(tunnel, "tunnel_alive", lambda cfg: False)
+        monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+        tunnel.log_file(self._cfg()).parent.mkdir(parents=True, exist_ok=True)
+        tunnel.log_file(self._cfg()).write_text("bind: Address already in use\n")
+        findings = doctor._check_remote_pod()
+        warn = findings[-1]
+        assert warn.severity == "warn" and "tunnel is not up" in warn.title
+        assert "Address already in use" in warn.detail
+        monkeypatch.setattr(tunnel, "tunnel_alive", lambda cfg: True)
+        assert doctor._check_remote_pod()[-1].severity == "ok"
+        assert os.environ.get("XDG_STATE_HOME") == str(tmp_path)
+
+    def test_kvm_check_reads_the_pod_host(self, monkeypatch):
+        remote = self._remote(monkeypatch, self._cfg())
+        monkeypatch.setattr(remote, "facts", lambda _c: self._facts(dev_kvm_present=False))
+        f = _check_kvm()
+        assert f.severity == "fail" and "pod host pods@example.com" in f.title
+        monkeypatch.setattr(remote, "facts", lambda _c: self._facts())
+        assert _check_kvm().severity == "ok"

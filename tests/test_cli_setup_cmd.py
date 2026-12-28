@@ -1139,7 +1139,7 @@ def test_update_image_pin_uses_exact_x86_ghcr_repository(backend: str) -> None:
 
     assert result == 0
     assert run.call_args_list[0] == call(
-        [backend, "pull", "ghcr.io/dockur/windows:latest"], check=True
+        [backend, "pull", "ghcr.io/dockur/windows:latest"], check=True, env=None
     )
     assert run.call_args_list[1].args[0][3] == "ghcr.io/dockur/windows:latest"
     assert cfg.pod.image == ghcr_pin
@@ -1175,7 +1175,7 @@ def test_update_image_pin_uses_exact_arm_ghcr_repository() -> None:
 
     assert result == 0
     assert run.call_args_list[0] == call(
-        ["podman", "pull", "ghcr.io/dockur/windows-arm:latest"], check=True
+        ["podman", "pull", "ghcr.io/dockur/windows-arm:latest"], check=True, env=None
     )
     assert run.call_args_list[1].args[0][3] == "ghcr.io/dockur/windows-arm:latest"
     assert cfg.pod.image == ghcr_pin

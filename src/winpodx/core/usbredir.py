@@ -43,6 +43,7 @@ import threading
 import time
 from pathlib import Path
 
+from winpodx.core.config import Config
 from winpodx.core.devices import (
     DeviceConfig,
     HmpError,
@@ -237,11 +238,22 @@ def is_attached(dev: DeviceConfig) -> bool:
     return _proc_alive(state.get("relay_pid"))
 
 
-def attach(backend: str, container: str, dev: DeviceConfig) -> None:
+def attach(backend: str, container: str, dev: DeviceConfig, *, cfg: Config | None = None) -> None:
     """Start a live usbredir session redirecting *dev* into the running guest.
 
     Raises :class:`HmpError` on any failure (after cleaning up partial state).
     """
+    if cfg is not None:
+        from winpodx.core.pod.remote import is_remote
+
+        if is_remote(cfg):
+            # usbredirect runs here and feeds a relay into the container's
+            # loopback over `podman exec`; for a remote pod that netns is the
+            # pod host's, and the USB bus the device is on is this host's.
+            raise HmpError(
+                "USB passthrough is not supported for a remote pod "
+                f"(pod.ssh_host={cfg.pod.ssh_host!r})"
+            )
     if dev.dtype != "usb":
         raise HmpError(f"usbredir attach only supports USB devices, not {dev.dtype!r}")
     if is_attached(dev):

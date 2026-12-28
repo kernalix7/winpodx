@@ -149,7 +149,7 @@ def test_disguise_smbios_args_type4_present(monkeypatch):
     monkeypatch.setattr(
         _compose_module,
         "_host_cpu_smbios",
-        lambda: ("GenuineIntel", "Intel-Core-i7-8550U"),
+        lambda *a, **k: ("GenuineIntel", "Intel-Core-i7-8550U"),
     )
     args = _disguise_smbios_args()
     type4_values = [
@@ -165,9 +165,9 @@ def test_disguise_smbios_args_no_qemu_in_any_value(monkeypatch):
     monkeypatch.setattr(
         _compose_module,
         "_host_cpu_smbios",
-        lambda: ("GenuineIntel", "Intel-Core-i7-8550U"),
+        lambda *a, **k: ("GenuineIntel", "Intel-Core-i7-8550U"),
     )
-    monkeypatch.setattr(_compose_module, "_host_dmi_field", lambda name: None)
+    monkeypatch.setattr(_compose_module, "_host_dmi_field", lambda name, *a, **k: None)
     args = _disguise_smbios_args()
     for elem in args:
         assert "QEMU" not in elem, f"element {elem!r} contains 'QEMU'"

@@ -9,6 +9,7 @@ from enum import Enum
 
 from winpodx.backend.base import Backend
 from winpodx.core.config import Config
+from winpodx.core.pod import tunnel
 from winpodx.core.pod.health import check_rdp_port
 
 log = logging.getLogger(__name__)
@@ -87,6 +88,9 @@ def pod_status(cfg: Config) -> PodStatus:
         return PodStatus(state=PodState.ERROR, error=str(e))
 
     if not running:
+        # No container on the pod host: make sure no stale forward holds
+        # the local ports the next start has to bind.
+        tunnel.ensure_tunnel(cfg, running=False)
         return PodStatus(state=PodState.STOPPED)
 
     try:
@@ -94,6 +98,10 @@ def pod_status(cfg: Config) -> PodStatus:
             return PodStatus(state=PodState.PAUSED, ip=cfg.rdp.ip)
     except Exception as e:  # pragma: no cover - defensive
         log.debug("is_paused probe failed: %s", e)
+
+    # Remote pod: RDP answers on the pod host's loopback; the tunnel is what
+    # makes it 127.0.0.1 here. Cheap no-op for a local pod.
+    tunnel.ensure_tunnel(cfg, running=True)
 
     rdp_ok = check_rdp_port(cfg.rdp.ip, cfg.rdp.port)
     if rdp_ok:

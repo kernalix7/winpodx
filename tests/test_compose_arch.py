@@ -127,7 +127,7 @@ def test_compose_cpu_flags_x86_64(monkeypatch):
     monkeypatch.setattr(
         specs,
         "detect_tuning_capability",
-        lambda *, vm_cpu_cores, vm_ram_gb: specs.TuningCapability(
+        lambda *, vm_cpu_cores, vm_ram_gb, host_facts=None: specs.TuningCapability(
             invtsc=True,
             io_uring=True,
             hugepages_enabled=False,
@@ -304,7 +304,7 @@ def test_compose_cpu_flags_unknown_arch_falls_through_to_x86(monkeypatch):
     monkeypatch.setattr(
         specs,
         "detect_tuning_capability",
-        lambda *, vm_cpu_cores, vm_ram_gb: specs.TuningCapability(
+        lambda *, vm_cpu_cores, vm_ram_gb, host_facts=None: specs.TuningCapability(
             invtsc=True,
             io_uring=True,
             hugepages_enabled=False,
@@ -328,7 +328,7 @@ def test_compose_cpu_flags_invtsc_off_profile_does_not_append(monkeypatch):
     monkeypatch.setattr(
         specs,
         "detect_tuning_capability",
-        lambda *, vm_cpu_cores, vm_ram_gb: specs.TuningCapability(
+        lambda *, vm_cpu_cores, vm_ram_gb, host_facts=None: specs.TuningCapability(
             invtsc=True,
             io_uring=True,
             hugepages_enabled=False,
@@ -549,7 +549,7 @@ def test_compose_disguise_smbios_mirrors_host_dmi(monkeypatch):
         "bios_date": "01/01/2020",
         "chassis_vendor": "ACME",
     }
-    monkeypatch.setattr(_compose_module, "_host_dmi_field", lambda n: dmi.get(n))
+    monkeypatch.setattr(_compose_module, "_host_dmi_field", lambda n, *a, **k: dmi.get(n))
     cfg = _cfg()
     cfg.pod.disguise_level = "balanced"
     content = _build_compose_content(cfg)
@@ -566,7 +566,7 @@ def test_compose_disguise_smbios_skips_unsafe_dmi(monkeypatch):
     # real _host_dmi_field safety filter (drop values with unsafe chars).
     dmi = {"sys_vendor": "ACME", "product_name": "Generic Model 9000"}
 
-    def fake(n):
+    def fake(n, *a, **k):
         v = dmi.get(n)
         return v if (v and all(c.isalnum() or c in "._/+-" for c in v)) else None
 
@@ -582,7 +582,7 @@ def test_compose_disguise_off_emits_no_smbios(monkeypatch):
     """disguise off (explicit) → no host-DMI `-smbios` override."""
     monkeypatch.setattr(_compose_module.platform, "machine", lambda: "x86_64")
     monkeypatch.setattr(_config_module.platform, "machine", lambda: "x86_64")
-    monkeypatch.setattr(_compose_module, "_host_dmi_field", lambda n: "ACME")
+    monkeypatch.setattr(_compose_module, "_host_dmi_field", lambda n, *a, **k: "ACME")
     cfg = _cfg()  # _cfg() sets disguise_level = "off"
     content = _build_compose_content(cfg)
     assert "-smbios" not in content
@@ -600,7 +600,7 @@ def test_compose_cpu_flags_invtsc_auto_profile_appends_when_supported(monkeypatc
     monkeypatch.setattr(
         specs,
         "detect_tuning_capability",
-        lambda *, vm_cpu_cores, vm_ram_gb: specs.TuningCapability(
+        lambda *, vm_cpu_cores, vm_ram_gb, host_facts=None: specs.TuningCapability(
             invtsc=True,
             io_uring=True,
             hugepages_enabled=False,
@@ -642,7 +642,7 @@ def test_compose_cpu_flags_invtsc_false_overrides_dockur(monkeypatch, profile):
     monkeypatch.setattr(
         specs,
         "detect_tuning_capability",
-        lambda *, vm_cpu_cores, vm_ram_gb: specs.TuningCapability(
+        lambda *, vm_cpu_cores, vm_ram_gb, host_facts=None: specs.TuningCapability(
             invtsc=False,
             io_uring=True,
             hugepages_enabled=False,
@@ -668,7 +668,7 @@ def test_compose_cpu_flags_aarch64_ignores_tuning_profile(monkeypatch):
     monkeypatch.setattr(
         specs,
         "detect_tuning_capability",
-        lambda *, vm_cpu_cores, vm_ram_gb: specs.TuningCapability(
+        lambda *, vm_cpu_cores, vm_ram_gb, host_facts=None: specs.TuningCapability(
             invtsc=True,
             io_uring=True,
             hugepages_enabled=False,
@@ -698,7 +698,7 @@ def test_compose_vmx_env_reflects_nested_virt(monkeypatch):
     monkeypatch.setattr(
         specs,
         "detect_tuning_capability",
-        lambda *, vm_cpu_cores, vm_ram_gb: specs.TuningCapability(
+        lambda *, vm_cpu_cores, vm_ram_gb, host_facts=None: specs.TuningCapability(
             invtsc=True,
             io_uring=True,
             hugepages_enabled=False,
@@ -728,7 +728,7 @@ def test_compose_287_workaround_no_longer_needed(monkeypatch):
     monkeypatch.setattr(
         specs,
         "detect_tuning_capability",
-        lambda *, vm_cpu_cores, vm_ram_gb: specs.TuningCapability(
+        lambda *, vm_cpu_cores, vm_ram_gb, host_facts=None: specs.TuningCapability(
             invtsc=True,
             io_uring=True,
             hugepages_enabled=False,

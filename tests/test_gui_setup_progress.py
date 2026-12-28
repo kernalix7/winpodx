@@ -80,7 +80,7 @@ def _ok_state() -> HostState:
 
 
 def _patch_detect(monkeypatch: pytest.MonkeyPatch, detect) -> None:
-    monkeypatch.setattr("winpodx.gui._setup_wizard_prereq.detect_host_state", detect)
+    monkeypatch.setattr("winpodx.gui._setup_wizard_prereq.host_state_for", lambda cfg: detect())
     monkeypatch.setattr("winpodx.setup_wizard.host_state.detect_host_state", detect)
 
 

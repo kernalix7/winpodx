@@ -386,6 +386,16 @@ class PodConfig:
     # Sanitised to "" or "user" in ``__post_init__`` -- the value reaches
     # compose.yaml, so it is never free-form.
     network: str = ""
+    # Remote pod: run the Windows container on another machine. "[user@]host[:port]"
+    # of a server reachable over ssh that has podman; the local podman CLI becomes
+    # a remote client of it (CONTAINER_HOST), compose / OEM bind mounts are
+    # rendered as server-side paths, and the guest's loopback ports (RDP, agent,
+    # SMB, VNC) are forwarded here through a managed ssh tunnel. Empty = local.
+    ssh_host: str = ""
+    # Private key for those ssh connections (podman remote, tunnel, rsync). Empty
+    # = ssh-agent / ~/.ssh/config; when the agent holds no identities winpodx
+    # falls back to the first existing ~/.ssh/id_ed25519|id_ecdsa|id_rsa.
+    ssh_identity: str = ""
     # v0.5.x: Windows installation language/region/keyboard settings.
     # Passed through to dockur's LANGUAGE, REGION, KEYBOARD env vars.
     #
@@ -614,7 +624,13 @@ class PodConfig:
         # leave the original string in place for the caller to expand.
         # Anything outside the allowlist or matching a denylist is
         # silently coerced to "" — back to named-volume mode.
-        self.storage_path = _sanitise_storage_path(self.storage_path)
+        # ssh_host first: it decides whether storage_path is a pod-host path.
+        self.ssh_host = _sanitise_ssh_host(self.ssh_host)
+        _ident = self.ssh_identity.strip() if isinstance(self.ssh_identity, str) else ""
+        self.ssh_identity = str(Path(_ident).expanduser()) if _ident else ""
+        self.storage_path = _sanitise_storage_path(
+            self.storage_path, remote_pod=bool(self.ssh_host)
+        )
         # home_share (#758): keep empty (share the whole $HOME) or coerce to a
         # safe absolute string. Unlike storage_path this is a DENYLIST, not an
         # allowlist — the whole point is to pick an arbitrary readable folder
@@ -629,6 +645,8 @@ class PodConfig:
         # the container as an unknown NETWORK value.
         _net = self.network.strip().lower() if isinstance(self.network, str) else ""
         self.network = _net if _net in ("", "user") else ""
+        # ssh_host / ssh_identity were normalised before storage_path (they
+        # decide whose path that is); nothing further here.
         if self.home_share:
             try:
                 _hs_missing = not Path(self.home_share).expanduser().exists()
@@ -1013,6 +1031,8 @@ class Config:
                 "storage_path": self.pod.storage_path,
                 "home_share": self.pod.home_share,
                 "network": self.pod.network,
+                "ssh_host": self.pod.ssh_host,
+                "ssh_identity": self.pod.ssh_identity,
                 "language": self.pod.language,
                 "region": self.pod.region,
                 "keyboard": self.pod.keyboard,
@@ -1123,7 +1143,29 @@ def _coerce_positive_int_list(value: Any, *, default: list[int]) -> list[int]:
     return out
 
 
-def _sanitise_storage_path(value: Any) -> str:
+# Pod-host storage paths (``pod.ssh_host`` set) can't be checked against this
+# machine's home, so they get a denylist instead of an allowlist: the system
+# roots no Windows disk should ever live under. ``/var/lib/winpodx`` is carved
+# out of ``/var`` as it is locally.
+_POD_HOST_STORAGE_DENY_ROOTS = (
+    "/",
+    "/bin",
+    "/boot",
+    "/dev",
+    "/etc",
+    "/lib",
+    "/lib64",
+    "/proc",
+    "/root",
+    "/run",
+    "/sbin",
+    "/sys",
+    "/usr",
+    "/var",
+)
+
+
+def _sanitise_storage_path(value: Any, *, remote_pod: bool = False) -> str:
     """Coerce an untrusted ``cfg.pod.storage_path`` value to a safe string.
 
     Returns either the original string (when it passes all checks) or
@@ -1185,6 +1227,20 @@ def _sanitise_storage_path(value: Any) -> str:
     if resolved_str == "/":
         return ""
 
+    if remote_pod:
+        # A pod-host path: this machine's home can't vouch for it and the pod
+        # host's layout is unknown here, so the allowlist below is replaced by
+        # the system-roots denylist. ``~`` stays un-expanded for compose to
+        # resolve on the pod host.
+        for root in _POD_HOST_STORAGE_DENY_ROOTS:
+            if resolved_str == root or resolved_str.startswith(root + "/"):
+                if resolved_str == "/var/lib/winpodx" or resolved_str.startswith(
+                    "/var/lib/winpodx/"
+                ):
+                    break
+                return ""
+        return raw
+
     # Allowlist gate. The path must be under one of these explicit
     # roots. Anything else is rejected — there's no separate denylist
     # because "not in allowlist" already covers it. Allowlist:
@@ -1237,6 +1293,41 @@ _HOME_SHARE_DENY_ROOTS = (
     "/root",
     "/run",
 )
+
+# pod.ssh_host: "[user@]host[:port]" — a bare user or host name, an IPv6
+# literal in brackets, an optional port. Deliberately tight: the value goes
+# into ssh / rsync argv and the CONTAINER_HOST URI.
+_SSH_HOST_RE = re.compile(
+    r"^(?:(?P<user>[A-Za-z0-9][A-Za-z0-9._-]*)@)?"
+    r"(?P<host>\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9][A-Za-z0-9.-]*)"
+    r"(?::(?P<port>\d{1,5}))?$"
+)
+
+
+def _sanitise_ssh_host(value: Any) -> str:
+    """Normalise ``cfg.pod.ssh_host`` to ``[user@]host[:port]`` or ``""``.
+
+    Accepts a pasted ``ssh://user@host:port/run/user/1000/podman/podman.sock``
+    by stripping scheme and path, so the obvious copy-paste from the podman
+    docs does the right thing. Anything that isn't the strict shape -- shell
+    metacharacters, whitespace, an empty host, a port above 65535 -- coerces
+    to ``""`` (local pod) rather than reaching a subprocess.
+    """
+    if not isinstance(value, str):
+        return ""
+    text = value.strip()
+    if text.startswith("ssh://"):
+        text = text[len("ssh://") :]
+    text = text.split("/", 1)[0]
+    if not text:
+        return ""
+    match = _SSH_HOST_RE.match(text)
+    if match is None:
+        return ""
+    port = match.group("port")
+    if port is not None and not (1 <= int(port) <= 65535):
+        return ""
+    return text
 
 
 def _sanitise_home_share(value: Any) -> str:

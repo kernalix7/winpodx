@@ -58,6 +58,7 @@ from winpodx.core.agent import (
     AgentTimeoutError,
 )
 from winpodx.core.config import Config
+from winpodx.core.pod import remote
 from winpodx.utils.paths import runtime_dir, state_dir
 
 log = logging.getLogger(__name__)
@@ -1085,6 +1086,11 @@ def grow_disk(
 
     if cfg.pod.backend not in ("podman", "docker"):
         raise DiskError(f"grow-disk only supports podman/docker, not {cfg.pod.backend!r}")
+    if remote.is_remote(cfg):
+        raise DiskError(
+            "grow-disk is not supported for a remote pod: it sizes the grow against "
+            "free space on this host, not the pod host's storage."
+        )
 
     old_size = cfg.pod.disk_size
     # compute_grow_target enforces the effective cap (explicit disk_max_size
@@ -1146,7 +1152,9 @@ def maybe_autogrow(cfg: Config) -> bool:
     a live RemoteApp session. The grow is sized to restore the configured
     free-space headroom (not a flat step) and bounded by the effective cap.
     """
-    if not cfg.pod.disk_autogrow:
+    # Autogrow is sized against this host's free space, which says nothing
+    # about a remote pod's storage; leave it to the user there.
+    if not cfg.pod.disk_autogrow or remote.is_remote(cfg):
         return False
 
     usage = get_guest_disk_usage(cfg)

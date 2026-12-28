@@ -135,7 +135,7 @@ def test_attach_usb_live_when_running(monkeypatch, cfg, capsys):
     calls = []
     monkeypatch.setattr(DC, "_guest_running", lambda _c: True)
     monkeypatch.setattr(
-        D, "live_attach", lambda backend, container, dc: calls.append((container, dc.key))
+        D, "live_attach", lambda backend, container, dc, **_k: calls.append((container, dc.key))
     )
     DC._attach(_ns(device_command="attach", id="1234:5678", type=None, label=None, force=False))
     assert calls == [("winpodx-windows", "usb:1234:5678")]
