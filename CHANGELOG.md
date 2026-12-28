@@ -9,6 +9,10 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ## [Unreleased]
 
+### Changed
+
+- Both READMEs now open with the demo screenshot, retaken on a KDE Plasma Wayland desktop with WinPodX's built-in Windows-style title bar. The Dashboard close-up stays linked from the caption.
+
 ### Fixed
 
 - The AppImage build no longer downloads the moving `continuous` Type 2 runtime, whose binary changed and broke the checksum. The exact runtime build (upstream commit `fedfad51`, which includes the 0700 extraction-directory fix) is hosted on a dedicated release of this repository and verified by SHA256, and its static-dependency source pins (Alpine 3.21 aports) were updated to match.
